@@ -1,6 +1,6 @@
 import type { BarsRequest, BarsSubscription, DataFeed, FeedSubscriber, OHLCBar, TimeFrame } from "@tradecanvas/chart";
 import type { MarketTick, Timeframe } from "./types";
-import { TIMEFRAME_MS } from "./candles";
+import { CandleAggregator, TIMEFRAME_MS } from "./candles";
 
 interface StreamEnvelope {
   type?: string;
@@ -48,36 +48,31 @@ export class PocketOptionStreamFeed implements DataFeed {
 
     subscriber.connection("connecting");
     const socket = new WebSocket(toWebSocketUrl(symbol));
-    let current: OHLCBar | null = null;
-    let lastTimestamp = 0;
+    const aggregator = new CandleAggregator();
     let closed = false;
 
+    const toBar = (candle: ReturnType<CandleAggregator["snapshot"]>): OHLCBar | null => candle ? ({
+      time: candle.timestamp,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+      volume: candle.volume,
+    }) : null;
+
     const pushTick = (tick: MarketTick) => {
-      if (tick.symbol !== symbol || tick.timestamp < lastTimestamp) return;
-      lastTimestamp = tick.timestamp;
-      const bucket = Math.floor(tick.timestamp / interval) * interval;
-      if (!current || bucket > current.time) {
-        if (current) subscriber.bar(current, true);
-        current = {
-          time: bucket,
-          open: tick.price,
-          high: tick.price,
-          low: tick.price,
-          close: tick.price,
-          volume: Math.max(0, tick.volume ?? 0),
-        };
-      } else if (bucket === current.time) {
-        current = {
-          ...current,
-          high: Math.max(current.high, tick.price),
-          low: Math.min(current.low, tick.price),
-          close: tick.price,
-          volume: current.volume + Math.max(0, tick.volume ?? 0),
-        };
-      } else {
-        return;
-      }
-      subscriber.bar({ ...current }, false);
+      if (tick.symbol !== symbol) return;
+      const completed = aggregator.push(tick, timeframe);
+      if (completed) subscriber.bar({
+        time: completed.timestamp,
+        open: completed.open,
+        high: completed.high,
+        low: completed.low,
+        close: completed.close,
+        volume: completed.volume,
+      }, true);
+      const forming = toBar(aggregator.snapshot(symbol, timeframe));
+      if (forming) subscriber.bar(forming, false);
       this.onFirstTick?.();
     };
 

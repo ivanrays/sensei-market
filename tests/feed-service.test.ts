@@ -31,6 +31,17 @@ describe("Pocket Option tick normalization", () => {
     }]);
   });
 
+  it("parses the documented raw updateStream tuple format", () => {
+    const result = normalizeRows([
+      ["EURUSD_otc", now / 1000, 1.2345],
+      ["GBPUSD_otc", now / 1000, 1.3456],
+    ], { symbols: ["EURUSD_otc", "GBPUSD_otc"], now });
+    expect(result.map(({ symbol, price }) => [symbol, price])).toEqual([
+      ["EURUSD_otc", 1.2345],
+      ["GBPUSD_otc", 1.3456],
+    ]);
+  });
+
   it("parses Pocket Option updateStream objects using asset and value fields", () => {
     const result = normalizeRows([
       { asset: "EURUSD_otc", timestamp: now / 1000, value: 1.2345 },

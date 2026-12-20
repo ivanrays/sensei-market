@@ -1,0 +1,118 @@
+import { describe, expect, it, vi } from "vitest";
+import { CandleAggregator, bucketStart } from "../src/core/market/candles";
+import { atr, bollinger, ema, rsi } from "../src/core/market/indicators";
+import { evaluateStrategy } from "../src/core/strategies/engine";
+import type { Candle, MarketTick } from "../src/core/market/types";
+
+const tick = (timestamp: number, price: number, volume = 1): MarketTick => ({
+  symbol: "EURUSD_otc",
+  timestamp,
+  price,
+  volume,
+  source: "unit-test",
+});
+
+const candle = (timestamp: number, open: number, high: number, low: number, close: number): Candle => ({
+  symbol: "EURUSD_otc",
+  timeframe: "1m",
+  timestamp,
+  open,
+  high,
+  low,
+  close,
+  volume: 1,
+  tickCount: 1,
+  isClosed: true,
+});
+
+describe("candle aggregation", () => {
+  it("aligns buckets to UTC epoch boundaries", () => {
+    expect(bucketStart(12_345, "5s")).toBe(10_000);
+    expect(bucketStart(75_000, "1m")).toBe(60_000);
+  });
+
+  it("keeps every tick and creates correct OHLCV", () => {
+    const aggregator = new CandleAggregator();
+    aggregator.push(tick(1_000, 1.1, 2), "1m");
+    aggregator.push(tick(2_000, 1.2, 3), "1m");
+    aggregator.push(tick(3_000, 1.05, 4), "1m");
+    const current = aggregator.snapshot("EURUSD_otc", "1m");
+    expect(current).toMatchObject({
+      open: 1.1,
+      high: 1.2,
+      low: 1.05,
+      close: 1.05,
+      volume: 9,
+      tickCount: 3,
+      isClosed: false,
+    });
+  });
+
+  it("rejects out-of-order ticks within an active candle", () => {
+    const aggregator = new CandleAggregator();
+    aggregator.push(tick(2_000, 1.2), "1m");
+    aggregator.push(tick(1_000, 1.1), "1m");
+    expect(aggregator.snapshot("EURUSD_otc", "1m")?.close).toBe(1.2);
+    expect(aggregator.snapshot("EURUSD_otc", "1m")?.tickCount).toBe(1);
+  });
+
+  it("closes the previous candle when the next bucket begins", () => {
+    const onClosed = vi.fn();
+    const aggregator = new CandleAggregator(onClosed);
+    aggregator.push(tick(1_000, 1.1), "1m");
+    const closed = aggregator.push(tick(60_000, 1.3), "1m");
+    expect(closed?.isClosed).toBe(true);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(aggregator.snapshot("EURUSD_otc", "1m")?.open).toBe(1.3);
+  });
+});
+
+describe("technical indicators", () => {
+  it("calculates EMA and handles insufficient history", () => {
+    expect(ema([1, 2, 3], 2)).toBeCloseTo(2.5);
+    expect(ema([1], 2)).toBeNull();
+  });
+
+  it("calculates RSI edge cases", () => {
+    expect(rsi([1, 2, 3], 2)).toBe(100);
+    expect(rsi([3, 2, 1], 2)).toBe(0);
+    expect(rsi([2, 2, 2], 2)).toBe(50);
+  });
+
+  it("calculates ATR and Bollinger bands", () => {
+    const candles = [
+      candle(0, 10, 12, 9, 11),
+      candle(60_000, 11, 13, 10, 12),
+      candle(120_000, 12, 14, 11, 13),
+    ];
+    expect(atr(candles, 2)).toBeCloseTo(3);
+    const bands = bollinger([1, 2, 3], 3, 2);
+    expect(bands?.middle).toBe(2);
+    expect(bands?.upper).toBeGreaterThan(3);
+    expect(bands?.lower).toBeLessThan(1);
+  });
+});
+
+describe("strategy engine safety", () => {
+  it("returns WAIT when there is not enough closed history", () => {
+    const result = evaluateStrategy("ema-trend", {
+      symbol: "EURUSD_otc",
+      timeframe: "1m",
+      candles: [candle(0, 1, 1, 1, 1)],
+      now: 123,
+    });
+    expect(result.direction).toBe("WAIT");
+    expect(result.suggestedExpirySeconds).toBeNull();
+  });
+
+  it("does not produce a signal for an unknown strategy", () => {
+    const result = evaluateStrategy("not-a-strategy", {
+      symbol: "EURUSD_otc",
+      timeframe: "1m",
+      candles: [],
+      now: 123,
+    });
+    expect(result.direction).toBe("WAIT");
+    expect(result.score).toBe(0);
+  });
+});

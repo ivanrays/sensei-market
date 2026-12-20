@@ -4,7 +4,7 @@ import type { Timeframe } from "./core/market/types";
 const MarketChart = lazy(() => import("./components/MarketChart").then((module) => ({ default: module.MarketChart })));
 import {
   Activity, BarChart3, Bell, CandlestickChart, ChevronDown, CircleHelp,
-  Clock3, Crosshair, Gauge, LayoutGrid, LineChart, Search, Settings2,
+  Clock3, Crosshair, Gauge, LayoutGrid, Search, Settings2,
   ShieldCheck, SlidersHorizontal, Sparkles, Target, TrendingUp,
   UserRound, Wallet, Zap
 } from "lucide-react";

@@ -12,6 +12,7 @@ const AUTH_FRAME = process.env.POCKET_OPTION_AUTH_FRAME || "";
 const UPSTREAM_URL = process.env.POCKET_OPTION_WS_URL || "";
 const INGEST_URL = process.env.MARKET_INGEST_URL || "";
 const INGEST_TOKEN = process.env.FEED_INGEST_TOKEN || "";
+const BRIDGE_INGEST_TOKEN = process.env.BRIDGE_INGEST_TOKEN || "";
 const CLOCK_OFFSET_SETTING = process.env.POCKET_OPTION_CLOCK_OFFSET_MS || "auto";
 let clockOffsetMs = CLOCK_OFFSET_SETTING.toLowerCase() === "auto" ? null : Number(CLOCK_OFFSET_SETTING);
 if (clockOffsetMs !== null && !Number.isFinite(clockOffsetMs)) throw new Error("POCKET_OPTION_CLOCK_OFFSET_MS must be a number or auto.");
@@ -48,8 +49,50 @@ let upstream = null;
 let authTimer = null;
 let ingestInFlight = false;
 
-const server = createServer((request, response) => {
+function sendJson(response, status, value) {
+  response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+  response.end(JSON.stringify(value));
+}
+async function readJsonBody(request, maxBytes = 64 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > maxBytes) throw new Error("Request body is too large.");
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+const bridgeRate = new Map();
+const server = createServer(async (request, response) => {
   const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
+  if (request.method === "POST" && url.pathname === "/bridge/ticks") {
+    if (!BRIDGE_INGEST_TOKEN || request.headers.authorization !== `Bearer ${BRIDGE_INGEST_TOKEN}`) {
+      sendJson(response, 401, { error: "Unauthorized bridge." }); return;
+    }
+    const now = Date.now();
+    const clientKey = request.headers["x-forwarded-for"]?.split(",")[0]?.trim() || "unknown";
+    const previous = bridgeRate.get(clientKey) || { at: now, count: 0 };
+    if (now - previous.at > 60_000) { previous.at = now; previous.count = 0; }
+    previous.count += 1; bridgeRate.set(clientKey, previous);
+    if (previous.count > 180) { sendJson(response, 429, { error: "Bridge rate limit exceeded." }); return; }
+    try {
+      const body = await readJsonBody(request);
+      if (!Array.isArray(body) || body.length < 1 || body.length > 100) {
+        sendJson(response, 400, { error: "Expected 1–100 market events." }); return;
+      }
+      let accepted = 0;
+      for (const item of body) {
+        if (!item || !["updateStream", "updateHistory", "updateHistoryNewFast", "message"].includes(item.event)) continue;
+        const ticks = normalizeRows(item.payload, { symbols: SYMBOLS, clockOffsetMs: clockOffsetMs ?? 0 });
+        for (const tick of ticks) { publishTick({ ...tick, source: "pocket-option-browser-bridge" }); accepted += 1; }
+      }
+      sendJson(response, 200, { ok: true, accepted });
+    } catch (error) {
+      sendJson(response, 400, { error: error instanceof Error ? error.message : "Invalid bridge payload." });
+    }
+    return;
+  }
   if (url.pathname === "/health" || url.pathname === "/ready") {
     response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
     response.end(JSON.stringify({
@@ -61,6 +104,7 @@ const server = createServer((request, response) => {
       symbols: state.symbols,
       lastError: state.lastError,
       historyIngestConfigured: Boolean(INGEST_URL && INGEST_TOKEN),
+      browserBridgeConfigured: Boolean(BRIDGE_INGEST_TOKEN),
     }));
     return;
   }

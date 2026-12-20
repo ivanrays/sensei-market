@@ -119,9 +119,12 @@ function PageHeading({ eyebrow, title, description, action }: { eyebrow: string;
 
 function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry, enabled, health, onStrategies }: {
   symbol: string; setSymbol: (v: string) => void; timeframe: Timeframe; setTimeframe: (v: Timeframe) => void;
-  expiry: string; setExpiry: (v: string) => void; enabled: string[]; onStrategies: () => void;
+  expiry: string; setExpiry: (v: string) => void; enabled: string[]; health: MarketHealth; onStrategies: () => void;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
+  const marketSymbol = symbol.replace(/[\/ ]/g, "").replace("OTC", "_otc");
+  const connected = health.marketFeed === "connected" && health.connectedSymbols?.includes(marketSymbol) === true;
+  const feedLabel = connected ? "OTC-котировки поступают" : health.status === "checking" ? "Проверяем подключение…" : "Источник данных не подключён";
   return <>
     <PageHeading eyebrow="LIVE MARKET WORKSPACE" title="Рынок" description="График, рыночный контекст и сигналы стратегий в одном окне."
       action={<div className="feed-badge"><span className={`status-dot ${connected ? "" : "amber"}`} /> {feedLabel}</div>} />

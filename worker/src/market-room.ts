@@ -79,7 +79,14 @@ export class MarketRoom {
       }
       const prefix = `candle:${symbol}:${timeframe}:`;
       const stored = await this.state.storage.list<StoredCandle>({ prefix, reverse: true, limit: 2_000 });
-      const candles = [...stored.values()].filter((candle) => candle.time < before).slice(0, limit).sort((a, b) => a.time - b.time);
+      // A candle is not historical/closed until its timeframe bucket has ended.
+      // Excluding the active bucket prevents the UI and backtests from treating a
+      // still-changing candle as confirmed history after a page reload.
+      const currentBucketStart = Math.floor(Date.now() / FRAME_MS[timeframe]) * FRAME_MS[timeframe];
+      const candles = [...stored.values()]
+        .filter((candle) => candle.time < before && candle.time < currentBucketStart)
+        .slice(0, limit)
+        .sort((a, b) => a.time - b.time);
       return Response.json({ symbol, timeframe, candles }, { headers: { "cache-control": "no-store" } });
     }
     return new Response("Not found", { status: 404 });

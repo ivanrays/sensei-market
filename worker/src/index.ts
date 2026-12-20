@@ -2,6 +2,7 @@ export interface Env {
   ASSETS: Fetcher;
   MARKET_ROOM: DurableObjectNamespace;
   FEED_INGEST_TOKEN?: string;
+  OTCFEED_API_KEY?: string;
 }
 
 interface NormalizedTick {
@@ -158,11 +159,57 @@ export default {
       const id = env.MARKET_ROOM.idFromName("global-market-room");
       const room = env.MARKET_ROOM.get(id);
       if (parts[1] === "candles") {
-        const query = new URLSearchParams({
-          symbol,
-          timeframe: url.searchParams.get("timeframe") ?? "1m",
-          limit: url.searchParams.get("limit") ?? "500",
-        });
+        const timeframe = url.searchParams.get("timeframe") ?? "1m";
+        const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? 500)));
+        const beforeMs = Number(url.searchParams.get("before") ?? Number.MAX_SAFE_INTEGER);
+        if (!Number.isFinite(beforeMs) || !Number.isInteger(limit)) return json({ error: "Invalid candle query" }, 400);
+        if (env.OTCFEED_API_KEY) {
+          if (!symbol.endsWith("_otc")) return json({ error: "OTCFeed adapter only supports Pocket Option OTC symbols" }, 400);
+          if (!["1m", "3m", "5m", "15m"].includes(timeframe)) {
+            return json({ symbol, timeframe, candles: [], source: "OTCFeed", delayed: true, note: "This provider supplies minute candles; 5s and 15s candles are unavailable." });
+          }
+          const providerTf = timeframe === "3m" ? "1m" : timeframe;
+          const providerLimit = timeframe === "3m" ? Math.min(1500, limit * 3) : limit;
+          const providerUrl = new URL("https://otcfeed.com/v1/candles");
+          providerUrl.searchParams.set("symbol", `po.${symbol}`);
+          providerUrl.searchParams.set("tf", providerTf);
+          providerUrl.searchParams.set("limit", String(providerLimit));
+          if (beforeMs !== Number.MAX_SAFE_INTEGER) providerUrl.searchParams.set("to", String(Math.floor(beforeMs / 1000)));
+          try {
+            const upstream = await fetch(providerUrl, {
+              headers: { authorization: `Bearer ${env.OTCFEED_API_KEY}`, accept: "application/json" },
+              signal: AbortSignal.timeout(12_000),
+            });
+            const payload = await upstream.json() as { ok?: boolean; error?: string; candles?: Array<{time:number;open:number;high:number;low:number;close:number;complete?:boolean;volume?:number}> };
+            if (!upstream.ok || !payload.ok || !Array.isArray(payload.candles)) {
+              return json({ error: payload.error ?? `OTCFeed returned HTTP ${upstream.status}`, source: "OTCFeed" }, upstream.status === 401 ? 502 : upstream.status);
+            }
+            let candles = payload.candles.map((candle) => ({
+              time: candle.time * 1000, open: candle.open, high: candle.high, low: candle.low,
+              close: candle.close, volume: typeof candle.volume === "number" ? candle.volume : 0,
+            }));
+            if (timeframe === "3m") {
+              const groups = new Map<number, typeof candles>();
+              for (const candle of candles) {
+                const bucket = Math.floor(candle.time / 180_000) * 180_000;
+                const group = groups.get(bucket) ?? [];
+                group.push(candle); groups.set(bucket, group);
+              }
+              candles = [...groups.entries()].map(([time, group]) => ({
+                time, open: group[0].open, high: Math.max(...group.map((x) => x.high)),
+                low: Math.min(...group.map((x) => x.low)), close: group[group.length - 1].close,
+                volume: group.reduce((sum, x) => sum + x.volume, 0),
+              })).filter((candle) => {
+                const expected = payload.candles!.filter((item) => Math.floor(item.time * 1000 / 180_000) * 180_000 === candle.time).length;
+                return expected === 3;
+              });
+            }
+            return json({ symbol, timeframe, candles: candles.slice(-limit), source: "OTCFeed", delayed: true });
+          } catch (error) {
+            return json({ error: error instanceof Error ? error.message : "OTCFeed request failed", source: "OTCFeed" }, 502);
+          }
+        }
+        const query = new URLSearchParams({ symbol, timeframe, limit: String(limit) });
         const before = url.searchParams.get("before");
         if (before) query.set("before", before);
         return room.fetch(`https://market-room.internal/candles?${query.toString()}`);

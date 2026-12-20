@@ -31,11 +31,6 @@ describe("Pocket Option tick normalization", () => {
     }]);
   });
 
-  it("infers broker clock offsets only when the delta matches a timezone-like interval", () => {
-    const payload = [{ asset: "EURUSD_otc", timestamp: now / 1000 + 7_200, value: 1.2 }];
-    expect(inferClockOffsetMs(payload, { symbols: ["EURUSD_otc"], now })).toBe(7_200_000);
-    expect(inferClockOffsetMs([{ asset: "EURUSD_otc", timestamp: now / 1000 + 90, value: 1.2 }], { symbols: ["EURUSD_otc"], now })).toBeNull();
-  });
   it("parses Pocket Option updateStream objects using asset and value fields", () => {
     const result = normalizeRows([
       { asset: "EURUSD_otc", timestamp: now / 1000, value: 1.2345 },
@@ -46,6 +41,43 @@ describe("Pocket Option tick normalization", () => {
       price: 1.2345,
       source: "pocket-option-ws",
     }]);
+  });
+
+  it("inherits the asset for tick arrays inside updateHistoryNewFast history", () => {
+    const result = normalizeRows({
+      asset: "EURUSD_otc",
+      period: 1,
+      history: [
+        [now / 1000 - 2, 1.101],
+        [now / 1000 - 1, 1.102],
+        [now / 1000, 1.103],
+      ],
+    }, { symbols: ["EURUSD_otc"], now });
+    expect(result.map(({ symbol, price }) => [symbol, price])).toEqual([
+      ["EURUSD_otc", 1.101],
+      ["EURUSD_otc", 1.102],
+      ["EURUSD_otc", 1.103],
+    ]);
+  });
+
+  it("normalizes candle records nested under a symbol-bearing history object", () => {
+    const result = normalizeRows({
+      asset: "EURUSD_otc",
+      candles: [{ time: now / 1000, open: 1.1, high: 1.3, low: 1.0, close: 1.2, volume: 9 }],
+    }, { symbols: ["EURUSD_otc"], now });
+    expect(result).toEqual([{
+      symbol: "EURUSD_otc",
+      timestamp: now,
+      price: 1.2,
+      volume: 9,
+      source: "pocket-option-ws",
+    }]);
+  });
+
+  it("infers broker clock offsets only when the delta matches a timezone-like interval", () => {
+    const payload = [{ asset: "EURUSD_otc", timestamp: now / 1000 + 7_200, value: 1.2 }];
+    expect(inferClockOffsetMs(payload, { symbols: ["EURUSD_otc"], now })).toBe(7_200_000);
+    expect(inferClockOffsetMs([{ asset: "EURUSD_otc", timestamp: now / 1000 + 90, value: 1.2 }], { symbols: ["EURUSD_otc"], now })).toBeNull();
   });
 
   it("applies a measured broker clock offset", () => {

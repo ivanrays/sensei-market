@@ -34,7 +34,7 @@ export class MarketRoom {
       const latestWrites = new Map<string, NormalizedTick>();
       for (const tick of ticks) {
         const previous = this.latest.get(tick.symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${tick.symbol}`);
-        if (previous && tick.timestamp <= previous.timestamp) continue;
+        if (previous && tick.timestamp < previous.timestamp) continue;
         this.latest.set(tick.symbol, tick);
         latestWrites.set(tick.symbol, tick);
         await this.persistCandles(tick);

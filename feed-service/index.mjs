@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { URL } from "node:url";
 import { io } from "socket.io-client";
 import { WebSocketServer, WebSocket } from "ws";
+import { normalizeRows } from "./normalize.mjs";
 
 const PORT = Number(process.env.PORT || 8788);
 const SYMBOLS = (process.env.POCKET_OPTION_SYMBOLS || "EURUSD_otc")
@@ -28,48 +29,6 @@ function parseAuthFrame(frame) {
   return payload;
 }
 
-function toMilliseconds(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number) || number <= 0) return null;
-  return number < 1_000_000_000_000 ? Math.round(number * 1000) : Math.round(number);
-}
-
-function rowsFromPayload(payload) {
-  if (Array.isArray(payload)) {
-    if (payload.length >= 3 && typeof payload[0] === "string") return [payload];
-    return payload.flatMap(rowsFromPayload);
-  }
-  if (!payload || typeof payload !== "object") return [];
-  const object = payload;
-  if (Array.isArray(object.data)) return rowsFromPayload(object.data);
-  if (Array.isArray(object.history)) return rowsFromPayload(object.history);
-  const symbol = object.symbol ?? object.asset;
-  const time = object.time ?? object.timestamp;
-  const price = object.price ?? object.close;
-  return typeof symbol === "string" && time !== undefined && price !== undefined
-    ? [[symbol, time, price, object.volume]]
-    : [];
-}
-
-function normalizeRows(payload) {
-  const normalized = [];
-  for (const row of rowsFromPayload(payload)) {
-    const symbol = String(row[0] ?? "");
-    const timestamp = toMilliseconds(row[1]);
-    const price = Number(row[2]);
-    if (!SYMBOL_RE.test(symbol) || !SYMBOLS.includes(symbol) || timestamp === null || !Number.isFinite(price) || price <= 0) continue;
-    const adjustedTime = timestamp - CLOCK_OFFSET_MS;
-    if (adjustedTime > Date.now() + 5_000 || Date.now() - adjustedTime > 60_000) continue;
-    normalized.push({
-      symbol,
-      timestamp: adjustedTime,
-      price,
-      ...(Number.isFinite(Number(row[3])) && Number(row[3]) >= 0 ? { volume: Number(row[3]) } : {}),
-      source: "pocket-option-ws",
-    });
-  }
-  return normalized;
-}
 
 const state = {
   configured: Boolean(AUTH_FRAME && UPSTREAM_URL),
@@ -226,7 +185,7 @@ function startUpstream() {
 
   upstream.onAny((event, ...args) => {
     if (!["updateStream", "updateHistory", "updateHistoryNewFast", "message"].includes(event)) return;
-    const ticks = normalizeRows(args[0]);
+    const ticks = normalizeRows(args[0], { symbols: SYMBOLS, clockOffsetMs: CLOCK_OFFSET_MS });
     for (const tick of ticks) publishTick(tick);
   });
 }

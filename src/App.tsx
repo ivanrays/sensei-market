@@ -37,10 +37,6 @@ function App() {
   const [enabled, setEnabled] = useState<string[]>(["EMA Trend", "RSI Reversal", "SENSEI Hybrid"]);
   const [filter, setFilter] = useState("Все");
 
-  const filteredStrategies = useMemo(() => strategies.filter((s) =>
-    (filter === "Все" || s.group === filter) && s.name.toLowerCase().includes(query.toLowerCase())
-  ), [filter, query]);
-
   const toggleStrategy = (name: string) => setEnabled((current) =>
     current.includes(name) ? current.filter((x) => x !== name) : [...current, name]
   );
@@ -152,13 +148,16 @@ function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry,
   </>;
 }
 
-function Metric({ icon, label, value, foot }: { icon: React.ReactNode; label: string; value: string; foot: string }) {
+function Metric({ icon, label, value, foot }: { icon: ReactNode; label: string; value: string; foot: string }) {
   return <div className="panel metric"><div className="metric-icon">{icon}</div><span>{label}</span><b>{value}</b><small>{foot}</small></div>;
 }
 
 function Strategies({ query, setQuery, filter, setFilter, enabled, toggle }: {
   query: string; setQuery: (v: string) => void; filter: string; setFilter: (v: string) => void; enabled: string[]; toggle: (v: string) => void;
 }) {
+  const filteredStrategies = useMemo(() => strategies.filter((s) =>
+    (filter === "Все" || s.group === filter) && s.name.toLowerCase().includes(query.toLowerCase())
+  ), [filter, query]);
   const groups = ["Все", "Тренд", "Разворот", "Пробой", "Уровни", "Импульс", "Комплексная"];
   return <>
     <PageHeading eyebrow="STRATEGY LAB" title="Библиотека стратегий" description="Выбирай алгоритмы, комбинируй их и настраивай условия анализа." action={<div className="count-pill">{enabled.length} АКТИВНО</div>} />

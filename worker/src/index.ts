@@ -184,10 +184,10 @@ export default {
             if (!upstream.ok || !payload.ok || !Array.isArray(payload.candles)) {
               return json({ error: payload.error ?? `OTCFeed returned HTTP ${upstream.status}`, source: "OTCFeed" }, upstream.status === 401 ? 502 : upstream.status);
             }
-            let candles = payload.candles.map((candle) => ({
+            let candles = payload.candles.filter((candle) => candle.complete !== false && candle.time * 1000 < beforeMs).map((candle) => ({
               time: candle.time * 1000, open: candle.open, high: candle.high, low: candle.low,
               close: candle.close, volume: typeof candle.volume === "number" ? candle.volume : 0,
-            }));
+            })).sort((a, b) => a.time - b.time);
             if (timeframe === "3m") {
               const groups = new Map<number, typeof candles>();
               for (const candle of candles) {

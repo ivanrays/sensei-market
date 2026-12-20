@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CandleAggregator, bucketStart } from "../src/core/market/candles";
 import { atr, bollinger, ema, rsi } from "../src/core/market/indicators";
 import { evaluateStrategy } from "../src/core/strategies/engine";
+import { runCandleBacktest } from "../src/core/strategies/backtest";
 import type { Candle, MarketTick } from "../src/core/market/types";
 
 const tick = (timestamp: number, price: number, volume = 1): MarketTick => ({
@@ -125,5 +126,29 @@ describe("strategy engine safety", () => {
     });
     expect(result.direction).toBe("WAIT");
     expect(result.score).toBe(0);
+  });
+});
+
+describe("candle backtest", () => {
+  it("uses only past candles and reports payout-aware results", () => {
+    const history: Candle[] = [];
+    let price = 1.1;
+    for (let index = 0; index < 100; index += 1) {
+      const open = price;
+      price += 0.0001;
+      history.push(candle(index * 60_000, open, price + 0.0002, open - 0.0002, price));
+    }
+    const result = runCandleBacktest("ema-trend", history, { payoutRatio: 0.8 });
+    expect(result.totalSignals).toBeGreaterThan(0);
+    expect(result.trades.length).toBeGreaterThan(0);
+    expect(result.wins).toBe(result.trades.length);
+    expect(result.netUnits).toBeCloseTo(result.wins * 0.8);
+    expect(result.winRate).toBe(1);
+    expect(result.assumptions.join(" ")).toContain("не точное исполнение по тикам");
+    expect(result.trades[0].signalAt).toBeLessThan(result.trades[0].entryAt);
+  });
+
+  it("rejects invalid payout assumptions", () => {
+    expect(() => runCandleBacktest("ema-trend", [], { payoutRatio: 1.2 })).toThrow();
   });
 });

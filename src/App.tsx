@@ -116,7 +116,7 @@ function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry,
           <div className="chart-meta"><span className="live-indicator" /> ОЖИДАНИЕ ДАННЫХ</div>
         </div>
         <div className="chart-toolbar">
-          <div className="timeframes">{["5s", "15s", "1m", "3m", "5m", "15m"].map((t) => <button key={t} className={timeframe === t ? "chosen" : ""} onClick={() => setTimeframe(t)}>{t}</button>)}</div>
+          <div className="timeframes">{(["5s", "15s", "1m", "3m", "5m", "15m"] as Timeframe[]).map((t) => <button key={t} className={timeframe === t ? "chosen" : ""} onClick={() => setTimeframe(t)}>{t}</button>)}</div>
           <button className="tool-button"><Settings2 size={16} /></button>
         </div>
         <div className="chart-placeholder">

@@ -4,7 +4,6 @@ import type { Candle, MarketTick, StrategySignal, Timeframe } from "./core/marke
 import { CandleAggregator } from "./core/market/candles";
 import { evaluateStrategy, STRATEGIES } from "./core/strategies/engine";
 import { runCandleBacktest } from "./core/strategies/backtest";
-import type { BacktestResult } from "./core/strategies/backtest";
 const MarketChart = lazy(() => import("./components/MarketChart").then((module) => ({ default: module.MarketChart })));
 import {
   Activity, BarChart3, Bell, CandlestickChart, ChevronDown, CircleHelp,

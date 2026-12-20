@@ -64,6 +64,8 @@
     });
   }
 
+  // Capture both common WebSocket message-handler styles:
+  // addEventListener("message", ...) and socket.onmessage = ...
   const originalAdd = WebSocket.prototype.addEventListener;
   WebSocket.prototype.addEventListener = function(type, listener, options) {
     if (type !== "message" || typeof listener !== "function") {
@@ -76,6 +78,23 @@
     return originalAdd.call(this, type, wrapped, options);
   };
 
+  const onmessageDescriptor = Object.getOwnPropertyDescriptor(WebSocket.prototype, "onmessage");
+  if (onmessageDescriptor && onmessageDescriptor.configurable && onmessageDescriptor.get && onmessageDescriptor.set) {
+    Object.defineProperty(WebSocket.prototype, "onmessage", {
+      configurable: true,
+      enumerable: onmessageDescriptor.enumerable,
+      get() { return onmessageDescriptor.get.call(this); },
+      set(listener) {
+        if (typeof listener !== "function") return onmessageDescriptor.set.call(this, listener);
+        const wrapped = function(event) {
+          try { queuePacket(event.data); } catch {}
+          return listener.call(this, event);
+        };
+        return onmessageDescriptor.set.call(this, wrapped);
+      }
+    });
+  }
+
   window.setInterval(flush, 500);
-  console.info("[SENSEI bridge] Installed. Open the Pocket Option chart and keep this tab active.");
+  console.info("[SENSEI bridge] Installed. WebSocket message capture enabled. Open the Pocket Option chart and keep this tab active.");
 })();

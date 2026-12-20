@@ -15,7 +15,7 @@ export function rowsFromPayload(payload) {
   if (Array.isArray(object.history)) return rowsFromPayload(object.history);
   const symbol = object.symbol ?? object.asset;
   const time = object.time ?? object.timestamp;
-  const price = object.price ?? object.close;
+  const price = object.price ?? object.close ?? object.value;
   return typeof symbol === "string" && time !== undefined && price !== undefined
     ? [[symbol, time, price, object.volume]]
     : [];

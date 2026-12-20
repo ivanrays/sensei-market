@@ -18,9 +18,7 @@ export class MarketRoom {
   private readonly sockets = new Map<WebSocket, string>();
   private readonly latest = new Map<string, NormalizedTick>();
 
-  constructor(private readonly state: DurableObjectState) {
-    this.state = state;
-  }
+  constructor(private readonly state: DurableObjectState) {}
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -30,7 +28,9 @@ export class MarketRoom {
       const client = pair[0];
       const server = pair[1];
       const symbol = url.searchParams.get("symbol") ?? "";
-      this.state.acceptWebSocket(server);
+      server.accept();
+      server.addEventListener("close", () => this.sockets.delete(server));
+      server.addEventListener("error", () => this.sockets.delete(server));
       this.sockets.set(server, symbol);
       const latest = this.latest.get(symbol);
       server.send(JSON.stringify({ type: "status", connected: Boolean(latest), symbol, tick: latest ?? null }));
@@ -40,10 +40,12 @@ export class MarketRoom {
     if (url.pathname === "/ingest" && request.method === "POST") {
       const ticks = await request.json() as NormalizedTick[];
       let accepted = 0;
+      const latestWrites = new Map<string, NormalizedTick>();
       for (const tick of ticks) {
         const previous = this.latest.get(tick.symbol);
         if (previous && tick.timestamp < previous.timestamp) continue;
         this.latest.set(tick.symbol, tick);
+        latestWrites.set(tick.symbol, tick);
         const message = JSON.stringify({ type: "tick", tick });
         for (const [socket, symbol] of this.sockets) {
           if (symbol !== tick.symbol) continue;
@@ -55,12 +57,13 @@ export class MarketRoom {
         }
         accepted += 1;
       }
+      await Promise.all([...latestWrites].map(([symbol, tick]) => this.state.storage.put(`latest:${symbol}`, tick)));
       return Response.json({ accepted, received: ticks.length });
     }
 
     if (url.pathname === "/snapshot") {
       const symbol = url.searchParams.get("symbol") ?? "";
-      const tick = this.latest.get(symbol) ?? null;
+      const tick = this.latest.get(symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${symbol}`) ?? null;
       const fresh = tick !== null && Date.now() - tick.timestamp <= 15_000;
       const snapshot: Snapshot = {
         symbol,

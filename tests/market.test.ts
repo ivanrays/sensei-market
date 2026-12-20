@@ -161,6 +161,24 @@ describe("candle backtest", () => {
     expect(result.trades[0].signalAt).toBeLessThan(result.trades[0].entryAt);
   });
 
+  it("does not treat a later candle after a data gap as the next expiry candle", () => {
+    const history: Candle[] = [];
+    let price = 1.1;
+    for (let index = 0; index < 100; index += 1) {
+      const open = price;
+      price += 0.0001;
+      const timestamp = index < 50 ? index * 60_000 : (index + 2) * 60_000;
+      history.push(candle(timestamp, open, price + 0.0002, open - 0.0002, price));
+    }
+    const result = runCandleBacktest("ema-trend", history, { payoutRatio: 0.8 });
+    expect(result.skippedGapSignals).toBeGreaterThan(0);
+    expect(result.trades.every((trade, index) => {
+      const source = history.find((item) => item.timestamp === trade.signalAt);
+      const entry = history.find((item) => item.timestamp === trade.entryAt);
+      return Boolean(source && entry && entry.timestamp - source.timestamp === 60_000);
+    })).toBe(true);
+  });
+
   it("rejects invalid payout assumptions", () => {
     expect(() => runCandleBacktest("ema-trend", [], { payoutRatio: 1.2 })).toThrow();
   });

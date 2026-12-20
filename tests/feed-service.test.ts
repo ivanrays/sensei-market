@@ -31,6 +31,18 @@ describe("Pocket Option tick normalization", () => {
     }]);
   });
 
+  it("parses Pocket Option updateStream objects using asset and value fields", () => {
+    const result = normalizeRows([
+      { asset: "EURUSD_otc", timestamp: now / 1000, value: 1.2345 },
+    ], { symbols: ["EURUSD_otc"], now });
+    expect(result).toEqual([{
+      symbol: "EURUSD_otc",
+      timestamp: now,
+      price: 1.2345,
+      source: "pocket-option-ws",
+    }]);
+  });
+
   it("applies a measured broker clock offset", () => {
     const result = normalizeRows(["EURUSD_otc", now / 1000 + 2, 1.1], {
       symbols: ["EURUSD_otc"],

@@ -117,6 +117,19 @@ describe("strategy engine safety", () => {
     expect(result.suggestedExpirySeconds).toBeNull();
   });
 
+  it("anchors signal data time to the last closed candle, not the forming candle", () => {
+    const history: Candle[] = [];
+    let price = 1.1;
+    for (let index = 0; index < 35; index += 1) {
+      const open = price;
+      price += 0.0001;
+      history.push(candle(index * 60_000, open, price + 0.0002, open - 0.0002, price));
+    }
+    const forming = { ...history[history.length - 1], timestamp: 35 * 60_000, isClosed: false };
+    const result = evaluateStrategy("ema-trend", { symbol: "EURUSD_otc", timeframe: "1m", candles: [...history, forming] });
+    expect(result.dataThrough).toBe(history[history.length - 1].timestamp);
+  });
+
   it("does not produce a signal for an unknown strategy", () => {
     const result = evaluateStrategy("not-a-strategy", {
       symbol: "EURUSD_otc",

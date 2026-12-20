@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import type { Candle, MarketTick, StrategySignal, Timeframe } from "./core/market/types";
 import { CandleAggregator } from "./core/market/candles";
 import { evaluateStrategy, STRATEGIES } from "./core/strategies/engine";
+import { runCandleBacktest } from "./core/strategies/backtest";
+import type { BacktestResult } from "./core/strategies/backtest";
 const MarketChart = lazy(() => import("./components/MarketChart").then((module) => ({ default: module.MarketChart })));
 import {
   Activity, BarChart3, Bell, CandlestickChart, ChevronDown, CircleHelp,
@@ -158,7 +160,7 @@ function App() {
           {tab === "market" && <Market symbol={symbol} setSymbol={setSymbol} timeframe={timeframe} setTimeframe={setTimeframe} expiry={expiry} setExpiry={setExpiry} enabled={enabled} health={marketHealth} bestSignal={bestSignal} candleCount={closedCandles.length} onTick={handleMarketTick} onStrategies={() => setTab("strategies")} />}
           {tab === "strategies" && <Strategies query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} enabled={enabled} toggle={toggleStrategy} />}
           {tab === "scanner" && <Scanner enabled={enabled} onStrategies={() => setTab("strategies")} />}
-          {tab === "stats" && <Stats />}
+          {tab === "stats" && <Stats symbol={marketSymbol} timeframe={timeframe} />}
           {tab === "profile" && <Profile />}
         </div>
       </main>
@@ -260,11 +262,54 @@ function Scanner({ enabled, onStrategies }: { enabled: string[]; onStrategies: (
   </>;
 }
 
-function Stats() {
+function Stats({ symbol, timeframe }: { symbol: string; timeframe: Timeframe }) {
+  const [payout, setPayout] = useState("0.80");
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    setCandles([]);
+    fetch(`/api/market/${encodeURIComponent(symbol)}/candles?timeframe=${timeframe}&limit=1000`, { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Сервер истории пока недоступен.");
+        return response.json() as Promise<{ candles?: unknown[] }>;
+      })
+      .then((payload) => {
+        const rows = Array.isArray(payload.candles) ? payload.candles : [];
+        const parsed = rows.flatMap((item): Candle[] => {
+          if (!item || typeof item !== "object") return [];
+          const row = item as Record<string, unknown>;
+          if ([row.time, row.open, row.high, row.low, row.close, row.volume].some((v) => typeof v !== "number" || !Number.isFinite(v))) return [];
+          return [{ symbol, timeframe, timestamp: row.time as number, open: row.open as number, high: row.high as number, low: row.low as number, close: row.close as number, volume: row.volume as number, tickCount: typeof row.tickCount === "number" ? row.tickCount : 0, isClosed: true }];
+        });
+        if (active) setCandles(parsed);
+      })
+      .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Не удалось загрузить историю."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [symbol, timeframe]);
+
+  const results = useMemo(() => {
+    const ratio = Number(payout);
+    if (!candles.length) return [];
+    return STRATEGIES.map((strategy) => runCandleBacktest(strategy.id, candles, { payoutRatio: ratio, timeframe }));
+  }, [candles, payout, timeframe]);
+  const trades = results.reduce((sum, item) => sum + item.trades.length, 0);
+  const wins = results.reduce((sum, item) => sum + item.wins, 0);
+  const losses = results.reduce((sum, item) => sum + item.losses, 0);
+  const net = results.reduce((sum, item) => sum + item.netUnits, 0);
+  const winRate = wins + losses ? wins / (wins + losses) * 100 : null;
+
   return <>
-    <PageHeading eyebrow="PERFORMANCE CENTER" title="Статистика" description="Проверяемая история сигналов и эффективность каждой стратегии." />
-    <div className="stats-grid"><Metric icon={<Target />} label="Всего сигналов" value="—" foot="Данные ещё не накоплены" /><Metric icon={<TrendingUp />} label="Точность" value="—" foot="Не рассчитывается без выборки" /><Metric icon={<Wallet />} label="Ожидание" value="—" foot="Нет подтверждённых результатов" /></div>
-    <section className="panel empty-history"><BarChart3 size={28} /><h2>История пока пуста</h2><p>Здесь будут результаты с размером выборки, win rate, выплатой, математическим ожиданием и просадкой. Мы не будем рисовать фиктивные проценты.</p></section>
+    <PageHeading eyebrow="PERFORMANCE CENTER" title="Статистика" description={`Исторический тест · ${symbol} · ${timeframe}`} action={<label className="payout-control">Выплата <select value={payout} onChange={(event) => setPayout(event.target.value)}><option value="0.60">60%</option><option value="0.70">70%</option><option value="0.75">75%</option><option value="0.80">80%</option><option value="0.85">85%</option><option value="0.90">90%</option><option value="0.95">95%</option></select></label>} />
+    {loading ? <section className="panel empty-history"><Activity size={26} /><h2>Загружаем историю</h2><p>Получаем закрытые свечи с сервера для выбранной пары и таймфрейма.</p></section> : error ? <section className="panel empty-history"><BarChart3 size={28} /><h2>История недоступна</h2><p>{error}</p></section> : candles.length < 35 ? <section className="panel empty-history"><BarChart3 size={28} /><h2>Пока недостаточно истории</h2><p>Получено закрытых свечей: {candles.length}. Для запуска базовых стратегий требуется минимум 35.</p></section> : <>
+      <div className="stats-grid"><Metric icon={<Target />} label="Сделок в тесте" value={String(trades)} foot={`По ${results.length} стратегиям`} /><Metric icon={<TrendingUp />} label="Общий win rate" value={winRate === null ? "—" : `${winRate.toFixed(1)}%`} foot={`${wins} побед · ${losses} поражений`} /><Metric icon={<Wallet />} label="Итог теста" value={`${net >= 0 ? "+" : ""}${net.toFixed(2)} ед.`} foot={`Выплата ${(Number(payout) * 100).toFixed(0)}%`} /></div>
+      <section className="panel stats-table-panel"><div className="stats-table-head"><h2>Сравнение стратегий</h2><span>{candles.length} закрытых свечей</span></div><div className="stats-table-scroll"><table className="stats-table"><thead><tr><th>Стратегия</th><th>Сделки</th><th>Win rate</th><th>Ожидание</th><th>Фактор прибыли</th><th>Просадка</th></tr></thead><tbody>{results.map((item) => <tr key={item.strategyId}><td>{STRATEGIES.find((strategy) => strategy.id === item.strategyId)?.name ?? item.strategyId}</td><td>{item.trades.length}</td><td>{item.winRate === null ? "—" : `${(item.winRate * 100).toFixed(1)}%`}</td><td>{item.expectedValuePerTrade === null ? "—" : `${item.expectedValuePerTrade >= 0 ? "+" : ""}${item.expectedValuePerTrade.toFixed(3)} ед.`}</td><td>{item.profitFactor === null ? "∞" : item.profitFactor.toFixed(2)}</td><td>{item.maxDrawdownUnits.toFixed(2)} ед.</td></tr>)}</tbody></table></div></section>
+    </>}
+    <p className="stats-disclaimer">Модельный тест по свечам, не точное исполнение по тикам. Вход — open следующей свечи; выход — close расчётной свечи экспирации. Не учитываются задержка, изменение выплаты и правила брокера. Исторический результат не гарантирует будущую доходность.</p>
   </>;
 }
 

@@ -36,7 +36,7 @@ export class PocketOptionStreamFeed implements DataFeed {
   readonly supportedTimeframes = CHART_TIMEFRAMES;
   readonly pagesBack = true;
 
-  constructor(private readonly onFirstTick?: () => void) {}
+  constructor(private readonly onFirstTick?: () => void, private readonly onTick?: (tick: MarketTick) => void) {}
 
   async getBars(request: BarsRequest): Promise<OHLCBar[]> {
     const query = new URLSearchParams({
@@ -114,6 +114,7 @@ export class PocketOptionStreamFeed implements DataFeed {
       const forming = toBar(aggregator.snapshot(symbol, timeframe));
       if (forming) subscriber.bar(forming, false);
       this.onFirstTick?.();
+      this.onTick?.(tick);
     };
 
     socket.addEventListener("open", () => subscriber.connection("connecting"));

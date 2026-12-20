@@ -1,57 +1,57 @@
 // ==UserScript==
-// @name         SENSEI MARKET — Owner connection
+// @name         SENSEI MARKET — Pocket Option quote bridge
 // @namespace    https://sensei-market.app/
-// @version      0.2.0
-// @description  One-time owner session pairing for the shared read-only SENSEI market feed.
+// @version      0.3.0
+// @description  Relays read-only market quote events from the owner's active Pocket Option tab to SENSEI.
 // @match        https://pocketoption.com/*
 // @match        https://*.pocketoption.com/*
 // @run-at       document-start
 // @grant        GM_getValue
-// @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
-// @grant        GM_registerMenuCommand
-// @grant        unsafeWindow
 // @connect      sensei-market-feed.onrender.com
 // ==/UserScript==
 
 (() => {
   "use strict";
 
-  const ENDPOINT = "https://sensei-market-feed.onrender.com/bridge/session";
+  const ENDPOINT = "https://sensei-market-feed.onrender.com/bridge/ticks";
   const TOKEN = GM_getValue("sensei_bridge_token", "");
   if (!TOKEN) {
-    console.error("[SENSEI owner connection] Bridge token is missing. Set it in Tampermonkey storage first.");
+    console.error("[SENSEI bridge] Missing bridge token in userscript storage.");
     return;
   }
 
-  const page = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
-  const NativeWebSocket = page.WebSocket;
-  if (!NativeWebSocket || !NativeWebSocket.prototype) {
-    console.error("[SENSEI owner connection] Page WebSocket is unavailable.");
-    return;
-  }
+  const NativeWebSocket = window.WebSocket;
+  if (!NativeWebSocket?.prototype) return;
+  const queue = [];
+  let flushTimer = null;
+  let lastHeartbeat = 0;
+  let sent = 0;
+  let rejected = 0;
 
-  let consent = GM_getValue("sensei_share_owner_session", null);
-  if (typeof GM_registerMenuCommand === "function") {
-    GM_registerMenuCommand("SENSEI: reset session-sharing permission", () => {
-      GM_setValue("sensei_share_owner_session", null);
-      consent = null;
-      alert("SENSEI permission reset. The next Pocket Option login will ask again.");
-    });
-  }
-
-  function isPocketOptionSocket(value) {
+  function isPocketSocket(socket) {
     try {
-      const url = new URL(value);
+      const url = new URL(socket.url);
       return url.protocol === "wss:"
         && url.hostname.endsWith(".po.market")
         && url.pathname === "/socket.io/";
-    } catch {
-      return false;
-    }
+    } catch { return false; }
   }
 
-  function sendOwnerSession(authFrame, wsUrl) {
+  function parseMarketFrame(raw) {
+    if (typeof raw !== "string" || !raw.startsWith("42")) return null;
+    let packet;
+    try { packet = JSON.parse(raw.slice(2)); } catch { return null; }
+    if (!Array.isArray(packet) || typeof packet[0] !== "string") return null;
+    const event = packet[0];
+    if (!["updateStream", "updateHistory", "updateHistoryNewFast", "message"].includes(event)) return null;
+    return { event, payload: packet.length > 2 ? packet.slice(1) : packet[1] };
+  }
+
+  function flush() {
+    flushTimer = null;
+    if (!queue.length) return;
+    const batch = queue.splice(0, 100);
     GM_xmlhttpRequest({
       method: "POST",
       url: ENDPOINT,
@@ -59,45 +59,77 @@
         "Content-Type": "application/json",
         "Authorization": "Bearer " + TOKEN
       },
-      data: JSON.stringify({ authFrame, wsUrl }),
-      timeout: 12000,
-      onload: (response) => {
+      data: JSON.stringify(batch),
+      timeout: 10000,
+      onload: response => {
         if (response.status >= 200 && response.status < 300) {
-          console.info("[SENSEI owner connection] Owner session securely stored. Server will connect independently.");
+          try { sent += JSON.parse(response.responseText).accepted || 0; } catch {}
         } else {
-          console.error("[SENSEI owner connection] Server rejected owner session. HTTP", response.status);
+          rejected++;
+          console.warn("[SENSEI bridge] Quote batch rejected:", response.status);
         }
       },
-      onerror: () => console.error("[SENSEI owner connection] Could not reach SENSEI server."),
-      ontimeout: () => console.error("[SENSEI owner connection] Session transfer timed out.")
+      onerror: () => { rejected++; },
+      ontimeout: () => { rejected++; }
+    });
+    if (queue.length) flushTimer = setTimeout(flush, 250);
+  }
+
+  function handleMessage(socket, raw) {
+    if (!isPocketSocket(socket)) return;
+    const item = parseMarketFrame(raw);
+    if (!item) return;
+    if (queue.length < 1000) queue.push(item);
+    if (!flushTimer) flushTimer = setTimeout(flush, 200);
+  }
+
+  const originalAddEventListener = NativeWebSocket.prototype.addEventListener;
+  NativeWebSocket.prototype.addEventListener = function(type, listener, options) {
+    if (type !== "message" || !isPocketSocket(this) || !listener) {
+      return originalAddEventListener.call(this, type, listener, options);
+    }
+    const wrapped = function(event) {
+      try { handleMessage(this, event.data); } catch (error) {
+        console.warn("[SENSEI bridge] Could not inspect quote event.", error);
+      }
+      return typeof listener === "function"
+        ? listener.call(this, event)
+        : listener.handleEvent(event);
+    };
+    return originalAddEventListener.call(this, type, wrapped, options);
+  };
+
+  const onmessageDescriptor = Object.getOwnPropertyDescriptor(NativeWebSocket.prototype, "onmessage");
+  if (onmessageDescriptor?.set && onmessageDescriptor?.get && onmessageDescriptor.configurable) {
+    Object.defineProperty(NativeWebSocket.prototype, "onmessage", {
+      configurable: true,
+      enumerable: onmessageDescriptor.enumerable,
+      get() { return onmessageDescriptor.get.call(this); },
+      set(listener) {
+        if (typeof listener !== "function" || !isPocketSocket(this)) {
+          return onmessageDescriptor.set.call(this, listener);
+        }
+        const socket = this;
+        return onmessageDescriptor.set.call(this, function(event) {
+          try { handleMessage(socket, event.data); } catch {}
+          return listener.call(this, event);
+        });
+      }
     });
   }
 
-  const originalSend = NativeWebSocket.prototype.send;
-  NativeWebSocket.prototype.send = function(data) {
-    try {
-      if (typeof data === "string" && data.startsWith('42["auth",')) {
-        const wsUrl = this.url;
-        if (isPocketOptionSocket(wsUrl) && !this.__senseiOwnerSessionForwarded) {
-          this.__senseiOwnerSessionForwarded = true;
-          if (consent === null) {
-            consent = page.confirm(
-              "SENSEI MARKET owner setup\n\n" +
-              "Allow this browser to send the Pocket Option session from your logged-in account to your own SENSEI server?\n\n" +
-              "The server stores it encrypted and uses it only to read market quotes for all SENSEI visitors. " +
-              "It does not place trades. This is an unofficial integration; the session is sensitive and may expire.\n\n" +
-              "Continue?"
-            );
-            GM_setValue("sensei_share_owner_session", consent);
-          }
-          if (consent === true) sendOwnerSession(data, wsUrl);
-        }
-      }
-    } catch (error) {
-      console.warn("[SENSEI owner connection] Could not inspect the Pocket Option connection.", error);
-    }
-    return originalSend.call(this, data);
-  };
+  setInterval(() => {
+    const now = Date.now();
+    if (now - lastHeartbeat < 25000) return;
+    lastHeartbeat = now;
+    GM_xmlhttpRequest({
+      method: "POST",
+      url: "https://sensei-market-feed.onrender.com/bridge/heartbeat",
+      headers: { "Authorization": "Bearer " + TOKEN },
+      data: "{}",
+      timeout: 8000
+    });
+  }, 25000);
 
-  console.info("[SENSEI owner connection] Ready. Log in to Pocket Option in this browser to pair the owner session once.");
+  console.info("[SENSEI bridge] Read-only quote relay ready. It forwards market events only; authentication frames, cookies, passwords and trade actions are never sent.");
 })();

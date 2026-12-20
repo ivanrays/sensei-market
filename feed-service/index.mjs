@@ -174,7 +174,9 @@ function startUpstream() {
     return;
   }
 
-  upstream = io(UPSTREAM_URL, {
+  const upstreamAddress = new URL(UPSTREAM_URL);
+  upstream = io(upstreamAddress.origin, {
+    path: upstreamAddress.pathname || "/socket.io/",
     transports: ["websocket"],
     reconnection: true,
     reconnectionAttempts: Infinity,

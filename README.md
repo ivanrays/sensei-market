@@ -6,7 +6,7 @@ Mobile-first web platform for market analysis and strategy research. This is a w
 
 The first commit establishes the responsive interface and a clean separation between UI state and future market-data services.
 
-**Important:** live OTC quotes are not connected yet. The interface intentionally displays a waiting state instead of fabricated candles, prices, signals, or win-rate statistics.
+**Important:** the Pocket Option feed adapter is implemented as a separate read-only Node service, but it is not yet authenticated or verified against a live account. The interface continues to show a waiting state until real, fresh OTC ticks arrive.
 
 ## Run locally
 
@@ -24,12 +24,11 @@ npm run preview
 
 ## Planned architecture
 
-- `apps/web`: mobile-first React interface.
-- `services/market-feed`: server-side Pocket Option feed adapter; no broker credentials in browser code.
-- `services/market-api`: authenticated API and WebSocket/SSE fan-out to clients.
-- `packages/market-core`: tick normalization, UTC candle aggregation, indicators and market types.
-- `packages/strategies`: independently testable strategy modules and parameter schemas.
-- `packages/backtest`: historical replay, expiry evaluation, payout-aware expectancy and out-of-sample validation.
+- `src/`: mobile-first React website and chart.
+- `feed-service/`: read-only Pocket Option Socket.IO adapter and browser WebSocket fan-out.
+- `worker/`: authenticated tick ingestion, persistent OTC candles and history API.
+- `src/core/market/`: UTC candle aggregation, indicators and market types.
+- `src/core/strategies/`: independently testable strategy engine.
 
 ## Data integrity rules
 
@@ -46,7 +45,7 @@ The Pocket Option integration must be selected only after verifying protocol sta
 
 ## Market API foundation
 
-A Cloudflare Worker API and Durable Object WebSocket fan-out layer now live under `worker/src`. It provides health, latest-tick snapshot, WebSocket streaming and a private authenticated normalized-tick ingest endpoint. This is infrastructure only: the Pocket Option upstream adapter is not connected yet. See [docs/MARKET_API.md](docs/MARKET_API.md).
+A Cloudflare Worker API and Durable Object storage layer live under `worker/src`. They validate incoming ticks, persist OHLC candles for all six chart intervals, report actual feed freshness and serve historical bars. The separate Node sidecar in `feed-service/` connects to Pocket Option and broadcasts ticks to browsers. See [docs/MARKET_API.md](docs/MARKET_API.md) and [docs/FEED_SERVICE.md](docs/FEED_SERVICE.md).
 
 ## Initial modules
 

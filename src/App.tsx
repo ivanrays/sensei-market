@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import {
   Activity, BarChart3, Bell, CandlestickChart, ChevronDown, CircleHelp,
-  Clock3, Crosshair, Gauge, LayoutGrid, LineChart, Menu, Search, Settings2,
-  ShieldCheck, SlidersHorizontal, Sparkles, Target, TrendingDown, TrendingUp,
-  UserRound, Wallet, Wifi, Zap
+  Clock3, Crosshair, Gauge, LayoutGrid, LineChart, Search, Settings2,
+  ShieldCheck, SlidersHorizontal, Sparkles, Target, TrendingUp,
+  UserRound, Wallet, Zap
 } from "lucide-react";
 
 type Tab = "market" | "strategies" | "scanner" | "stats" | "profile";
@@ -95,7 +96,7 @@ function Brand() {
   return <div className="brand"><div className="brand-mark"><Activity size={19} /></div><div><strong>SENSEI<span> MARKET</span></strong><small>MARKET INTELLIGENCE</small></div></div>;
 }
 
-function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
+function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
   return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
 }
 

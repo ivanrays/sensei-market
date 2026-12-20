@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SENSEI MARKET — Pocket Option quote bridge
 // @namespace    https://sensei-market.app/
-// @version      0.3.1
+// @version      0.3.2
 // @updateURL    https://raw.githubusercontent.com/ivanrays/sensei-market/main/browser-bridge/sensei-pocket-bridge.user.js
 // @downloadURL  https://raw.githubusercontent.com/ivanrays/sensei-market/main/browser-bridge/sensei-pocket-bridge.user.js
 // @description  Relays read-only market quote events from the owner's active Pocket Option tab to SENSEI.
@@ -122,18 +122,34 @@
     });
   }
 
-  setInterval(() => {
+  function sendHeartbeat() {
     const now = Date.now();
     if (now - lastHeartbeat < 25000) return;
     lastHeartbeat = now;
     GM_xmlhttpRequest({
       method: "POST",
       url: "https://sensei-market-feed.onrender.com/bridge/heartbeat",
-      headers: { "Authorization": "Bearer " + TOKEN },
+      headers: {
+        "Authorization": "Bearer " + TOKEN,
+        "Content-Type": "application/json"
+      },
       data: "{}",
-      timeout: 8000
+      timeout: 10000,
+      onload: response => {
+        if (response.status >= 200 && response.status < 300) {
+          console.info("[SENSEI bridge] Heartbeat accepted by server.");
+        } else if (response.status === 401) {
+          console.error("[SENSEI bridge] Server rejected bridge token (HTTP 401). Check BRIDGE_INGEST_TOKEN in Render against the token saved in Tampermonkey. Do not share either token.");
+        } else {
+          console.error("[SENSEI bridge] Heartbeat rejected. HTTP", response.status, response.responseText || "");
+        }
+      },
+      onerror: error => console.error("[SENSEI bridge] Heartbeat network error.", error),
+      ontimeout: () => console.error("[SENSEI bridge] Heartbeat timed out.")
     });
-  }, 25000);
+  }
 
   console.info("[SENSEI bridge] Read-only quote relay ready. It forwards market events only; authentication frames, cookies, passwords and trade actions are never sent.");
+  sendHeartbeat();
+  setInterval(sendHeartbeat, 25000);
 })();

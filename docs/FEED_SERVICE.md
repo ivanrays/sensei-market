@@ -20,7 +20,7 @@ Set these in the Render dashboard, not in GitHub:
 - `POCKET_OPTION_WS_URL`: the WebSocket endpoint matching the active Pocket Option region, for example `wss://api-fin.po.market/socket.io/?EIO=4&transport=websocket`.
 - `POCKET_OPTION_AUTH_FRAME`: the raw auth frame from the user's own authorized session, stored only as a Render secret. Never commit it, paste it into chat, or expose it to browser code.
 - `POCKET_OPTION_SYMBOLS`: one or two OTC symbols, such as `EURUSD_otc`. The current adapter deliberately caps this at two because community protocol research reports a small concurrent subscription limit; broader scanning will rotate symbols.
-- `POCKET_OPTION_CLOCK_OFFSET_MS`: optional measured broker-clock offset in milliseconds. Keep at zero until a clock comparison is available.
+- `POCKET_OPTION_CLOCK_OFFSET_MS`: defaults to `auto`. The adapter detects a broker clock offset only when incoming OTC timestamps consistently differ from UTC by a near-15-minute interval (for example, a two-hour offset). You can override this with a measured offset in milliseconds.
 - `MARKET_INGEST_URL`: the deployed Worker URL ending in `/api/internal/ticks`.
 - `FEED_INGEST_TOKEN`: the same secret configured on the Cloudflare Worker as `FEED_INGEST_TOKEN`.
 

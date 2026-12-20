@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: sensei-market-feed
+    runtime: node
+    plan: free
+    rootDir: feed-service
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: POCKET_OPTION_WS_URL
+        sync: false
+      - key: POCKET_OPTION_AUTH_FRAME
+        sync: false
+      - key: POCKET_OPTION_SYMBOLS
+        value: EURUSD_otc
+      - key: POCKET_OPTION_CLOCK_OFFSET_MS
+        value: "0"
+      - key: MARKET_INGEST_URL
+        sync: false
+      - key: FEED_INGEST_TOKEN
+        sync: false

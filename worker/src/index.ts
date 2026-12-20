@@ -86,7 +86,7 @@ export default {
         if (!value || typeof value !== "object") return json({ error: "Invalid session payload" }, 400);
         const body = value as Record<string, unknown>;
         if (typeof body.authFrame !== "string" || body.authFrame.length > 8_000 || typeof body.wsUrl !== "string") return json({ error: "Invalid session fields" }, 400);
-        const match = body.authFrame.trim().match(/^42\\["auth",([\\s\\S]+)\\]$/);
+        const match = body.authFrame.trim().match(/^42\["auth",([\s\S]+)\]$/);
         if (!match) return json({ error: "Invalid Pocket Option auth frame" }, 400);
         let auth: Record<string, unknown>;
         try { auth = JSON.parse(match[1]) as Record<string, unknown>; } catch { return json({ error: "Invalid auth JSON" }, 400); }

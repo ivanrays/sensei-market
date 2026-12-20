@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { Timeframe } from "./core/market/types";
 const MarketChart = lazy(() => import("./components/MarketChart").then((module) => ({ default: module.MarketChart })));
@@ -11,6 +11,7 @@ import {
 
 type Tab = "market" | "strategies" | "scanner" | "stats" | "profile";
 type Strategy = { name: string; group: string; about: string; tf: string; risk: string };
+type MarketHealth = { marketFeed?: string; connectedSymbols?: string[]; lastTickAt?: number | null; status: "checking" | "online" | "offline" };
 
 const strategies: Strategy[] = [
   { name: "EMA Trend", group: "Тренд", about: "Направление тренда и пересечение быстрых EMA.", tf: "1m · 3m · 5m", risk: "Средний" },
@@ -38,6 +39,24 @@ function App() {
   const [query, setQuery] = useState("");
   const [enabled, setEnabled] = useState<string[]>(["EMA Trend", "RSI Reversal", "SENSEI Hybrid"]);
   const [filter, setFilter] = useState("Все");
+  const [marketHealth, setMarketHealth] = useState<MarketHealth>({ status: "checking" });
+
+  useEffect(() => {
+    let active = true;
+    const checkHealth = async () => {
+      try {
+        const response = await fetch("/api/health", { cache: "no-store" });
+        if (!response.ok) throw new Error("Market health unavailable");
+        const data = await response.json() as Omit<MarketHealth, "status">;
+        if (active) setMarketHealth({ ...data, status: "online" });
+      } catch {
+        if (active) setMarketHealth({ status: "offline" });
+      }
+    };
+    void checkHealth();
+    const timer = window.setInterval(() => { void checkHealth(); }, 10_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
 
   const toggleStrategy = (name: string) => setEnabled((current) =>
     current.includes(name) ? current.filter((x) => x !== name) : [...current, name]
@@ -71,7 +90,7 @@ function App() {
         </header>
 
         <div className="page-content">
-          {tab === "market" && <Market symbol={symbol} setSymbol={setSymbol} timeframe={timeframe} setTimeframe={setTimeframe} expiry={expiry} setExpiry={setExpiry} enabled={enabled} onStrategies={() => setTab("strategies")} />}
+          {tab === "market" && <Market symbol={symbol} setSymbol={setSymbol} timeframe={timeframe} setTimeframe={setTimeframe} expiry={expiry} setExpiry={setExpiry} enabled={enabled} health={marketHealth} onStrategies={() => setTab("strategies")} />}
           {tab === "strategies" && <Strategies query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} enabled={enabled} toggle={toggleStrategy} />}
           {tab === "scanner" && <Scanner enabled={enabled} onStrategies={() => setTab("strategies")} />}
           {tab === "stats" && <Stats />}
@@ -98,14 +117,14 @@ function PageHeading({ eyebrow, title, description, action }: { eyebrow: string;
   return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
 }
 
-function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry, enabled, onStrategies }: {
+function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry, enabled, health, onStrategies }: {
   symbol: string; setSymbol: (v: string) => void; timeframe: Timeframe; setTimeframe: (v: Timeframe) => void;
   expiry: string; setExpiry: (v: string) => void; enabled: string[]; onStrategies: () => void;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
   return <>
     <PageHeading eyebrow="LIVE MARKET WORKSPACE" title="Рынок" description="График, рыночный контекст и сигналы стратегий в одном окне."
-      action={<div className="feed-badge"><span className="status-dot amber" /> Источник данных не подключён</div>} />
+      action={<div className="feed-badge"><span className={`status-dot ${connected ? "" : "amber"}`} /> {feedLabel}</div>} />
     <section className="market-layout">
       <div className="panel chart-panel">
         <div className="chart-top">
@@ -113,7 +132,7 @@ function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry,
             <button className="asset-select" onClick={() => setSearchOpen(!searchOpen)}><span className="coin-icon">€</span><span><b>{symbol}</b><small>Валютная пара · OTC</small></span><ChevronDown size={16} /></button>
             {searchOpen && <div className="asset-menu">{symbols.map((s) => <button key={s} onClick={() => { setSymbol(s); setSearchOpen(false); }}>{s}</button>)}</div>}
           </div>
-          <div className="chart-meta"><span className="live-indicator" /> ОЖИДАНИЕ ДАННЫХ</div>
+          <div className="chart-meta"><span className="live-indicator" /> {connected ? "LIVE OTC" : "ОЖИДАНИЕ ДАННЫХ"}</div>
         </div>
         <div className="chart-toolbar">
           <div className="timeframes">{(["5s", "15s", "1m", "3m", "5m", "15m"] as Timeframe[]).map((t) => <button key={t} className={timeframe === t ? "chosen" : ""} onClick={() => setTimeframe(t)}>{t}</button>)}</div>
@@ -122,7 +141,7 @@ function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry,
         <div className="chart-placeholder">
           <Suspense fallback={<div className="chart-loading">Подготовка графика…</div>}><MarketChart symbol={symbol} timeframe={timeframe} /></Suspense>
         </div>
-        <div className="chart-footer"><span><span className="status-dot amber" /> Нет потока котировок</span><span>Таймфрейм графика: <b>{timeframe}</b></span></div>
+        <div className="chart-footer"><span><span className={`status-dot ${connected ? "" : "amber"}`} /> {connected ? "Поток котировок активен" : "Нет потока котировок"}</span><span>Таймфрейм графика: <b>{timeframe}</b></span></div>
       </div>
       <div className="right-column">
         <section className="panel signal-panel">
@@ -139,7 +158,7 @@ function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry,
       </div>
     </section>
     <section className="quick-stats">
-      <Metric icon={<Gauge size={17} />} label="Состояние потока" value="Не подключён" foot="Ожидает настройку источника" />
+      <Metric icon={<Gauge size={17} />} label="Состояние потока" value={connected ? "Подключён" : health.status === "checking" ? "Проверка…" : "Не подключён"} foot={connected && health.lastTickAt ? `Последняя котировка: ${new Date(health.lastTickAt).toLocaleTimeString()}` : "Ожидает реальные OTC-котировки"} />
       <Metric icon={<Target size={17} />} label="Сигналы сегодня" value="—" foot="Нет реальных наблюдений" />
       <Metric icon={<Wallet size={17} />} label="Статистика" value="Не рассчитана" foot="До накопления истории" />
     </section>

@@ -103,9 +103,16 @@ function App() {
     const definition = STRATEGIES.find((strategy) => strategy.name === name);
     return definition ? [evaluateStrategy(definition.id, { symbol: marketSymbol, timeframe, candles: closedCandles })] : [];
   }), [enabled, marketSymbol, timeframe, closedCandles]);
-  const bestSignal: StrategySignal | null = useMemo(() => activeSignals
-    .filter((item) => item.direction !== "WAIT")
-    .sort((a, b) => b.score - a.score)[0] ?? null, [activeSignals]);
+  const feedIsFresh = marketHealth.marketFeed === "connected"
+    && marketHealth.connectedSymbols?.includes(marketSymbol) === true
+    && typeof marketHealth.lastTickAt === "number"
+    && Date.now() - marketHealth.lastTickAt <= 15_000;
+  const bestSignal: StrategySignal | null = useMemo(() => {
+    if (!feedIsFresh) return null;
+    return activeSignals
+      .filter((item) => item.direction !== "WAIT")
+      .sort((a, b) => b.score - a.score)[0] ?? null;
+  }, [activeSignals, feedIsFresh]);
 
   useEffect(() => {
     let active = true;

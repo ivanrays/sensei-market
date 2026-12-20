@@ -55,7 +55,7 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
     const slow = ema(closes, 21);
     if (fast === null || slow === null) return signal(id, context, "WAIT", 0, ["Недостаточно данных для EMA."], null);
     const direction = fast > slow ? "CALL" : fast < slow ? "PUT" : "WAIT";
-    return signal(id, context, direction, direction === "WAIT" ? 0 : 58, [`EMA 9: ${fast.toPrecision(6)}`, `EMA 21: ${slow.toPrecision(6)}`, "Сигнал только по направлению пересечения средних."], direction === "WAIT" ? null : 60);
+    return signal(id, context, direction, direction === "WAIT" ? 0 : 58, [`EMA 9: ${fast.toPrecision(6)}`, `EMA 21: ${slow.toPrecision(6)}`, "Направление определяется взаимным положением EMA; это не подтверждённое пересечение."], direction === "WAIT" ? null : 60);
   }
 
   if (id === "rsi-reversal") {
@@ -85,9 +85,9 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
   return signal(id, context, "WAIT", 0, ["Стратегия пока не реализована."], null);
 }
 
-/** Expiry is deliberately separate from chart timeframe. This conservative
- * baseline selects from tested candidate horizons using ATR and bar duration.
- * It must be calibrated against historical outcomes before being promoted.
+/** Expiry is deliberately separate from chart timeframe. This is only a
+ * volatility/body-size heuristic; it is not backtested and must not be
+ * presented as an optimized or proven expiry recommendation.
  */
 export function suggestExpirySeconds(candles: Candle[], timeframe: Timeframe, candidates: number[]): number | null {
   if (candles.length < 15 || candidates.length === 0) return null;

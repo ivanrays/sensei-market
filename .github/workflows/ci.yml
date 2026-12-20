@@ -16,6 +16,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Pin npm for stable dependency resolution
+        run: npm install --global npm@10.8.2
       - name: Install dependencies
         run: npm install --no-package-lock
       - name: Dependency audit summary

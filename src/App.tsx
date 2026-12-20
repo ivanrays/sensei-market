@@ -299,6 +299,7 @@ function Stats({ symbol, timeframe }: { symbol: string; timeframe: Timeframe }) 
   const trades = results.reduce((sum, item) => sum + item.trades.length, 0);
   const wins = results.reduce((sum, item) => sum + item.wins, 0);
   const losses = results.reduce((sum, item) => sum + item.losses, 0);
+  const skippedGaps = results.reduce((sum, item) => sum + item.skippedGapSignals, 0);
   const net = results.reduce((sum, item) => sum + item.netUnits, 0);
   const winRate = wins + losses ? wins / (wins + losses) * 100 : null;
 
@@ -308,7 +309,7 @@ function Stats({ symbol, timeframe }: { symbol: string; timeframe: Timeframe }) 
       <div className="stats-grid"><Metric icon={<Target />} label="Сделок в тесте" value={String(trades)} foot={`По ${results.length} стратегиям`} /><Metric icon={<TrendingUp />} label="Общий win rate" value={winRate === null ? "—" : `${winRate.toFixed(1)}%`} foot={`${wins} побед · ${losses} поражений`} /><Metric icon={<Wallet />} label="Итог теста" value={`${net >= 0 ? "+" : ""}${net.toFixed(2)} ед.`} foot={`Выплата ${(Number(payout) * 100).toFixed(0)}%`} /></div>
       <section className="panel stats-table-panel"><div className="stats-table-head"><h2>Сравнение стратегий</h2><span>{candles.length} закрытых свечей</span></div><div className="stats-table-scroll"><table className="stats-table"><thead><tr><th>Стратегия</th><th>Сделки</th><th>Win rate</th><th>Ожидание</th><th>Фактор прибыли</th><th>Просадка</th></tr></thead><tbody>{results.map((item) => <tr key={item.strategyId}><td>{STRATEGIES.find((strategy) => strategy.id === item.strategyId)?.name ?? item.strategyId}</td><td>{item.trades.length}</td><td>{item.winRate === null ? "—" : `${(item.winRate * 100).toFixed(1)}%`}</td><td>{item.expectedValuePerTrade === null ? "—" : `${item.expectedValuePerTrade >= 0 ? "+" : ""}${item.expectedValuePerTrade.toFixed(3)} ед.`}</td><td>{item.profitFactor === null ? "∞" : item.profitFactor.toFixed(2)}</td><td>{item.maxDrawdownUnits.toFixed(2)} ед.</td></tr>)}</tbody></table></div></section>
     </>}
-    <p className="stats-disclaimer">Модельный тест по свечам, не точное исполнение по тикам. Вход — open следующей свечи; выход — close расчётной свечи экспирации. Не учитываются задержка, изменение выплаты и правила брокера. Исторический результат не гарантирует будущую доходность.</p>
+    <p className="stats-disclaimer">Модельный тест по свечам, не точное исполнение по тикам. Вход — open следующей свечи; выход — close расчётной свечи экспирации. Пропущено сигналов из-за разрывов истории: {skippedGaps}. Сводные показатели суммируют отдельные тесты стратегий, их сигналы могут пересекаться и не являются результатом единого портфеля. Не учитываются задержка, изменение выплаты и правила брокера. Исторический результат не гарантирует будущую доходность.</p>
   </>;
 }
 

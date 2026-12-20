@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { Timeframe } from "./core/market/types";
-import { MarketChart } from "./components/MarketChart";
+const MarketChart = lazy(() => import("./components/MarketChart").then((module) => ({ default: module.MarketChart })));
 import {
   Activity, BarChart3, Bell, CandlestickChart, ChevronDown, CircleHelp,
   Clock3, Crosshair, Gauge, LayoutGrid, LineChart, Search, Settings2,
@@ -120,7 +120,7 @@ function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry,
           <button className="tool-button"><Settings2 size={16} /></button>
         </div>
         <div className="chart-placeholder">
-          <MarketChart symbol={symbol} timeframe={timeframe} />
+          <Suspense fallback={<div className="chart-loading">Подготовка графика…</div>}><MarketChart symbol={symbol} timeframe={timeframe} /></Suspense>
           <div className="chart-grid" />
           <div className="chart-empty-state">
             <div className="chart-empty-icon"><LineChart size={29} /></div>

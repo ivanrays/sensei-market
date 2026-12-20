@@ -44,6 +44,10 @@ npm run preview
 
 The Pocket Option integration must be selected only after verifying protocol stability, authentication safety, redistribution terms and commercial-use permission. Some unofficial clients have restrictive licenses. Do not copy proprietary OTCharts code or reuse its private endpoints as our production backend.
 
+## Market API foundation
+
+A Cloudflare Worker API and Durable Object WebSocket fan-out layer now live under `worker/src`. It provides health, latest-tick snapshot, WebSocket streaming and a private authenticated normalized-tick ingest endpoint. This is infrastructure only: the Pocket Option upstream adapter is not connected yet. See [docs/MARKET_API.md](docs/MARKET_API.md).
+
 ## Initial modules
 
 - Market workspace

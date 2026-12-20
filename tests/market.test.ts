@@ -56,6 +56,17 @@ describe("candle aggregation", () => {
     expect(aggregator.snapshot("EURUSD_otc", "1m")?.tickCount).toBe(1);
   });
 
+  it("keeps multiple ticks with an identical timestamp", () => {
+    const aggregator = new CandleAggregator();
+    aggregator.push(tick(2_000, 1.2), "1m");
+    aggregator.push(tick(2_000, 1.25), "1m");
+    expect(aggregator.snapshot("EURUSD_otc", "1m")).toMatchObject({
+      close: 1.25,
+      high: 1.25,
+      tickCount: 2,
+    });
+  });
+
   it("closes the previous candle when the next bucket begins", () => {
     const onClosed = vi.fn();
     const aggregator = new CandleAggregator(onClosed);

@@ -79,7 +79,8 @@ server.on("upgrade", (request, socket, head) => {
 wss.on("connection", (client, _request, symbol) => {
   const record = { socket: client, symbol };
   clients.add(record);
-  const tick = latest.get(symbol) || null;
+  const candidate = latest.get(symbol) || null;
+  const tick = candidate && Date.now() - candidate.timestamp <= 15_000 ? candidate : null;
   client.send(JSON.stringify({ type: "status", connected: Boolean(tick), symbol, tick }));
   client.on("message", (raw) => {
     try {

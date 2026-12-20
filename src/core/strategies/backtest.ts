@@ -21,6 +21,7 @@ export interface BacktestResult {
   payoutRatio: number;
   trades: BacktestTrade[];
   totalSignals: number;
+  skippedGapSignals: number;
   wins: number;
   losses: number;
   pushes: number;
@@ -53,6 +54,7 @@ export function runCandleBacktest(
   const barMs = TIMEFRAME_MS[timeframe];
   const trades: BacktestTrade[] = [];
   let totalSignals = 0;
+  let skippedGapSignals = 0;
 
   for (let index = 0; index < sorted.length - 1; index += 1) {
     const history = sorted.slice(0, index + 1);
@@ -71,6 +73,17 @@ export function runCandleBacktest(
     const barsToExpiry = Math.max(1, Math.ceil((expirySeconds * 1000) / barMs));
     const exitIndex = entryIndex + barsToExpiry - 1;
     if (exitIndex >= sorted.length) continue;
+
+    // Do not compress missing market time. A later candle is not the next
+    // candle merely because it is next in the array.
+    let contiguous = sorted[entryIndex].timestamp - sorted[index].timestamp === barMs;
+    for (let cursor = entryIndex + 1; contiguous && cursor <= exitIndex; cursor += 1) {
+      contiguous = sorted[cursor].timestamp - sorted[cursor - 1].timestamp === barMs;
+    }
+    if (!contiguous) {
+      skippedGapSignals += 1;
+      continue;
+    }
 
     const entry = sorted[entryIndex];
     const exit = sorted[exitIndex];
@@ -115,6 +128,7 @@ export function runCandleBacktest(
     payoutRatio,
     trades,
     totalSignals,
+    skippedGapSignals,
     wins,
     losses,
     pushes,

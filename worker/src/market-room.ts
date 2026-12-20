@@ -1,88 +1,88 @@
-interface NormalizedTick {
-  symbol: string;
-  timestamp: number;
-  price: number;
-  volume?: number;
-  source: string;
+type Timeframe = "5s" | "15s" | "1m" | "3m" | "5m" | "15m";
+interface NormalizedTick { symbol: string; timestamp: number; price: number; volume?: number; source: string; }
+interface StoredCandle { symbol: string; timeframe: Timeframe; time: number; open: number; high: number; low: number; close: number; volume: number; tickCount: number; }
+interface Snapshot { symbol: string; connected: boolean; lastTickAt: number | null; lastPrice: number | null; source: string | null; }
+const FRAME_MS: Record<Timeframe, number> = { "5s": 5_000, "15s": 15_000, "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000 };
+const FRAMES = Object.keys(FRAME_MS) as Timeframe[];
+const FRESH_MS = 15_000;
+function candleKey(symbol: string, timeframe: Timeframe, time: number): string {
+  return `candle:${symbol}:${timeframe}:${String(time).padStart(13, "0")}`;
 }
-
-interface Snapshot {
-  symbol: string;
-  connected: boolean;
-  lastTickAt: number | null;
-  lastPrice: number | null;
-  source: string | null;
-}
-
 export class MarketRoom {
   private readonly sockets = new Map<WebSocket, string>();
   private readonly latest = new Map<string, NormalizedTick>();
-
   constructor(private readonly state: DurableObjectState) {}
-
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-
     if (url.pathname === "/stream") {
       const pair = new WebSocketPair();
-      const client = pair[0];
-      const server = pair[1];
+      const client = pair[0], server = pair[1];
       const symbol = url.searchParams.get("symbol") ?? "";
       server.accept();
       server.addEventListener("close", () => this.sockets.delete(server));
       server.addEventListener("error", () => this.sockets.delete(server));
       this.sockets.set(server, symbol);
-      const latest = this.latest.get(symbol);
-      server.send(JSON.stringify({ type: "status", connected: Boolean(latest), symbol, tick: latest ?? null }));
+      const latest = this.latest.get(symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${symbol}`) ?? null;
+      if (latest) this.latest.set(symbol, latest);
+      const fresh = latest !== null && Date.now() - latest.timestamp <= FRESH_MS;
+      server.send(JSON.stringify({ type: "status", connected: fresh, symbol, tick: fresh ? latest : null }));
       return new Response(null, { status: 101, webSocket: client });
     }
-
     if (url.pathname === "/ingest" && request.method === "POST") {
       const ticks = await request.json() as NormalizedTick[];
       let accepted = 0;
       const latestWrites = new Map<string, NormalizedTick>();
       for (const tick of ticks) {
-        const previous = this.latest.get(tick.symbol);
-        if (previous && tick.timestamp < previous.timestamp) continue;
+        const previous = this.latest.get(tick.symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${tick.symbol}`);
+        if (previous && tick.timestamp <= previous.timestamp) continue;
         this.latest.set(tick.symbol, tick);
         latestWrites.set(tick.symbol, tick);
+        await this.persistCandles(tick);
         const message = JSON.stringify({ type: "tick", tick });
         for (const [socket, symbol] of this.sockets) {
           if (symbol !== tick.symbol) continue;
-          try {
-            socket.send(message);
-          } catch {
-            this.sockets.delete(socket);
-          }
+          try { socket.send(message); } catch { this.sockets.delete(socket); }
         }
         accepted += 1;
       }
       await Promise.all([...latestWrites].map(([symbol, tick]) => this.state.storage.put(`latest:${symbol}`, tick)));
       return Response.json({ accepted, received: ticks.length });
     }
-
     if (url.pathname === "/snapshot") {
       const symbol = url.searchParams.get("symbol") ?? "";
       const tick = this.latest.get(symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${symbol}`) ?? null;
-      const fresh = tick !== null && Date.now() - tick.timestamp <= 15_000;
-      const snapshot: Snapshot = {
-        symbol,
-        connected: fresh,
-        lastTickAt: tick?.timestamp ?? null,
-        lastPrice: tick?.price ?? null,
-        source: tick?.source ?? null,
-      };
+      if (tick) this.latest.set(symbol, tick);
+      const fresh = tick !== null && Date.now() - tick.timestamp <= FRESH_MS;
+      const snapshot: Snapshot = { symbol, connected: fresh, lastTickAt: tick?.timestamp ?? null, lastPrice: fresh ? tick.price : null, source: fresh ? tick.source : null };
       return Response.json(snapshot, { headers: { "cache-control": "no-store" } });
     }
-
+    if (url.pathname === "/candles") {
+      const symbol = url.searchParams.get("symbol") ?? "";
+      const timeframe = url.searchParams.get("timeframe") as Timeframe;
+      const limit = Math.min(1_000, Math.max(1, Number(url.searchParams.get("limit") ?? 500)));
+      const before = Number(url.searchParams.get("before") ?? Number.MAX_SAFE_INTEGER);
+      if (!(timeframe in FRAME_MS) || !Number.isFinite(before) || !Number.isInteger(limit)) {
+        return Response.json({ error: "Invalid timeframe, limit or before value" }, { status: 400 });
+      }
+      const prefix = `candle:${symbol}:${timeframe}:`;
+      const stored = await this.state.storage.list<StoredCandle>({ prefix, reverse: true, limit: 2_000 });
+      const candles = [...stored.values()].filter((candle) => candle.time < before).slice(0, limit).sort((a, b) => a.time - b.time);
+      return Response.json({ symbol, timeframe, candles }, { headers: { "cache-control": "no-store" } });
+    }
     return new Response("Not found", { status: 404 });
   }
-
-  webSocketClose(socket: WebSocket): void {
-    this.sockets.delete(socket);
+  private async persistCandles(tick: NormalizedTick): Promise<void> {
+    for (const timeframe of FRAMES) {
+      const duration = FRAME_MS[timeframe];
+      const time = Math.floor(tick.timestamp / duration) * duration;
+      const key = candleKey(tick.symbol, timeframe, time);
+      const previous = await this.state.storage.get<StoredCandle>(key);
+      const candle: StoredCandle = previous
+        ? { ...previous, high: Math.max(previous.high, tick.price), low: Math.min(previous.low, tick.price), close: tick.price, volume: previous.volume + Math.max(0, tick.volume ?? 0), tickCount: previous.tickCount + 1 }
+        : { symbol: tick.symbol, timeframe, time, open: tick.price, high: tick.price, low: tick.price, close: tick.price, volume: Math.max(0, tick.volume ?? 0), tickCount: 1 };
+      await this.state.storage.put(key, candle);
+    }
   }
-
-  webSocketError(socket: WebSocket): void {
-    this.sockets.delete(socket);
-  }
+  webSocketClose(socket: WebSocket): void { this.sockets.delete(socket); }
+  webSocketError(socket: WebSocket): void { this.sockets.delete(socket); }
 }

@@ -2,10 +2,12 @@ import { atr, bollinger, ema, rsi } from "../market/indicators";
 import type { Candle, StrategyDefinition, StrategySignal, Timeframe } from "../market/types";
 
 export const STRATEGIES: StrategyDefinition[] = [
-  { id: "ema-trend", name: "EMA Trend", category: "trend", supportedTimeframes: ["1m", "3m", "5m", "15m"], defaultExpirySeconds: [60, 120, 180], minimumCandles: 30 },
-  { id: "rsi-reversal", name: "RSI Reversal", category: "reversal", supportedTimeframes: ["1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 120], minimumCandles: 20 },
-  { id: "bollinger-breakout", name: "Bollinger Breakout", category: "breakout", supportedTimeframes: ["1m", "3m", "5m", "15m"], defaultExpirySeconds: [60, 180, 300], minimumCandles: 25 },
-  { id: "macd-momentum", name: "MACD Momentum", category: "momentum", supportedTimeframes: ["1m", "3m", "5m", "15m"], defaultExpirySeconds: [60, 180, 300], minimumCandles: 35 },
+  { id: "ema-trend", name: "EMA Trend", category: "trend", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 120], minimumCandles: 30 },
+  { id: "rsi-reversal", name: "RSI Reversal", category: "reversal", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [15, 30, 60], minimumCandles: 20 },
+  { id: "bollinger-breakout", name: "Bollinger Breakout", category: "breakout", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 180], minimumCandles: 25 },
+  { id: "macd-momentum", name: "MACD Momentum", category: "momentum", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 180], minimumCandles: 35 },
+  { id: "support-resistance", name: "Support / Resistance", category: "levels", supportedTimeframes: ["15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 180], minimumCandles: 35 },
+  { id: "sensei-hybrid", name: "SENSEI Hybrid", category: "hybrid", supportedTimeframes: ["15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 120], minimumCandles: 35 },
 ];
 
 export interface StrategyContext {
@@ -13,6 +15,19 @@ export interface StrategyContext {
   timeframe: Timeframe;
   candles: Candle[];
   now?: number;
+}
+
+const EXPIRY_CANDIDATES: Record<Timeframe, number[]> = {
+  "5s": [5, 10, 15, 30],
+  "15s": [15, 30, 45, 60],
+  "1m": [30, 60, 120, 180],
+  "3m": [60, 120, 180, 300],
+  "5m": [60, 180, 300, 600],
+  "15m": [180, 300, 600, 900],
+};
+
+function expiryFor(candles: Candle[], timeframe: Timeframe): number | null {
+  return suggestExpirySeconds(candles, timeframe, EXPIRY_CANDIDATES[timeframe]);
 }
 
 function signal(
@@ -55,21 +70,21 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
     const slow = ema(closes, 21);
     if (fast === null || slow === null) return signal(id, context, "WAIT", 0, ["Недостаточно данных для EMA."], null);
     const direction = fast > slow ? "CALL" : fast < slow ? "PUT" : "WAIT";
-    return signal(id, context, direction, direction === "WAIT" ? 0 : 58, [`EMA 9: ${fast.toPrecision(6)}`, `EMA 21: ${slow.toPrecision(6)}`, "Направление определяется взаимным положением EMA; это не подтверждённое пересечение."], direction === "WAIT" ? null : 60);
+    return signal(id, context, direction, direction === "WAIT" ? 0 : 58, [`EMA 9: ${fast.toPrecision(6)}`, `EMA 21: ${slow.toPrecision(6)}`, "Направление определяется взаимным положением EMA; это не подтверждённое пересечение."], direction === "WAIT" ? null : expiryFor(candles, context.timeframe));
   }
 
   if (id === "rsi-reversal") {
     const value = rsi(closes, 14);
     if (value === null) return signal(id, context, "WAIT", 0, ["Недостаточно данных для RSI."], null);
     const direction = value < 30 ? "CALL" : value > 70 ? "PUT" : "WAIT";
-    return signal(id, context, direction, direction === "WAIT" ? 0 : 55, [`RSI(14): ${value.toFixed(1)}`, "Экстремальное значение RSI само по себе не подтверждает разворот."], direction === "WAIT" ? null : 60);
+    return signal(id, context, direction, direction === "WAIT" ? 0 : 55, [`RSI(14): ${value.toFixed(1)}`, "Экстремальное значение RSI само по себе не подтверждает разворот."], direction === "WAIT" ? null : expiryFor(candles, context.timeframe));
   }
 
   if (id === "bollinger-breakout") {
     const bands = bollinger(closes, 20, 2);
     if (!bands || latest === undefined) return signal(id, context, "WAIT", 0, ["Недостаточно данных для Bollinger Bands."], null);
     const direction = latest > bands.upper ? "CALL" : latest < bands.lower ? "PUT" : "WAIT";
-    return signal(id, context, direction, direction === "WAIT" ? 0 : 52, [`Цена: ${latest}`, `Верхняя граница: ${bands.upper.toPrecision(6)}`, `Нижняя граница: ${bands.lower.toPrecision(6)}`, "Пробой требует отдельного фильтра ложных движений."], direction === "WAIT" ? null : 60);
+    return signal(id, context, direction, direction === "WAIT" ? 0 : 52, [`Цена: ${latest}`, `Верхняя граница: ${bands.upper.toPrecision(6)}`, `Нижняя граница: ${bands.lower.toPrecision(6)}`, "Пробой требует отдельного фильтра ложных движений."], direction === "WAIT" ? null : expiryFor(candles, context.timeframe));
   }
 
   if (id === "macd-momentum") {
@@ -79,7 +94,58 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
     if (fast === null || slow === null || volatility === null) return signal(id, context, "WAIT", 0, ["Недостаточно данных для MACD/ATR."], null);
     const difference = fast - slow;
     const direction = difference > 0 ? "CALL" : difference < 0 ? "PUT" : "WAIT";
-    return signal(id, context, direction, direction === "WAIT" ? 0 : 50, [`EMA spread: ${difference.toPrecision(6)}`, `ATR(14): ${volatility.toPrecision(6)}`, "Это базовый momentum-фильтр, а не полный MACD crossover."], direction === "WAIT" ? null : 180);
+    return signal(id, context, direction, direction === "WAIT" ? 0 : 50, [`EMA spread: ${difference.toPrecision(6)}`, `ATR(14): ${volatility.toPrecision(6)}`, "Это базовый momentum-фильтр, а не полный MACD crossover."], direction === "WAIT" ? null : expiryFor(candles, context.timeframe));
+  }
+
+  if (id === "support-resistance") {
+    const volatility = atr(candles, 14);
+    if (volatility === null || latest === undefined) {
+      return signal(id, context, "WAIT", 0, ["Недостаточно данных для уровней и ATR."], null);
+    }
+    const recent = candles.slice(-50);
+    const supports: number[] = [];
+    const resistances: number[] = [];
+    for (let i = 2; i < recent.length - 2; i += 1) {
+      const current = recent[i];
+      const isPivotLow = current.low < recent[i - 1].low && current.low < recent[i - 2].low
+        && current.low <= recent[i + 1].low && current.low <= recent[i + 2].low;
+      const isPivotHigh = current.high > recent[i - 1].high && current.high > recent[i - 2].high
+        && current.high >= recent[i + 1].high && current.high >= recent[i + 2].high;
+      if (isPivotLow) supports.push(current.low);
+      if (isPivotHigh) resistances.push(current.high);
+    }
+    const support = supports.filter((level) => level <= latest).sort((a, b) => b - a)[0];
+    const resistance = resistances.filter((level) => level >= latest).sort((a, b) => a - b)[0];
+    const tolerance = volatility * 0.25;
+    const nearSupport = support !== undefined && latest - support <= tolerance;
+    const nearResistance = resistance !== undefined && resistance - latest <= tolerance;
+    const direction = nearSupport && !nearResistance ? "CALL" : nearResistance && !nearSupport ? "PUT" : "WAIT";
+    const reasons = [
+      support === undefined ? "Ближайшая поддержка не найдена." : `Поддержка: ${support.toPrecision(6)}`,
+      resistance === undefined ? "Ближайшее сопротивление не найдено." : `Сопротивление: ${resistance.toPrecision(6)}`,
+      `Зона реакции: ${tolerance.toPrecision(6)} (0.25 ATR)`,
+      "Уровень сам по себе не подтверждает отскок; нужен свечной триггер.",
+    ];
+    return signal(id, context, direction, direction === "WAIT" ? 0 : 54, reasons, direction === "WAIT" ? null : expiryFor(candles, context.timeframe));
+  }
+
+  if (id === "sensei-hybrid") {
+    const fast = ema(closes, 9);
+    const slow = ema(closes, 21);
+    const rsiValue = rsi(closes, 14);
+    const bands = bollinger(closes, 20, 2);
+    if (fast === null || slow === null || rsiValue === null || !bands || latest === undefined) {
+      return signal(id, context, "WAIT", 0, ["Недостаточно данных для комплексного анализа."], null);
+    }
+    const bullish = fast > slow && rsiValue >= 52 && latest > bands.middle;
+    const bearish = fast < slow && rsiValue <= 48 && latest < bands.middle;
+    const direction = bullish ? "CALL" : bearish ? "PUT" : "WAIT";
+    return signal(id, context, direction, direction === "WAIT" ? 0 : 68, [
+      `EMA 9/21: ${fast > slow ? "бычье" : fast < slow ? "медвежье" : "нейтральное"} положение`,
+      `RSI(14): ${rsiValue.toFixed(1)}`,
+      `Цена относительно средней Bollinger: ${latest > bands.middle ? "выше" : latest < bands.middle ? "ниже" : "на линии"}`,
+      "Комплексный фильтр требует совпадения трёх условий; результат не является вероятностью выигрыша.",
+    ], direction === "WAIT" ? null : expiryFor(candles, context.timeframe));
   }
 
   return signal(id, context, "WAIT", 0, ["Стратегия пока не реализована."], null);

@@ -26,3 +26,5 @@ jobs:
         run: npm run build
       - name: Unit tests
         run: npm run test
+      - name: Cloudflare Worker types
+        run: npm run types:worker

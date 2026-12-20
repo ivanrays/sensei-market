@@ -1,7 +1,9 @@
 // ==UserScript==
 // @name         SENSEI MARKET — Pocket Option quote bridge
 // @namespace    https://sensei-market.app/
-// @version      0.3.0
+// @version      0.3.1
+// @updateURL    https://raw.githubusercontent.com/ivanrays/sensei-market/main/browser-bridge/sensei-pocket-bridge.user.js
+// @downloadURL  https://raw.githubusercontent.com/ivanrays/sensei-market/main/browser-bridge/sensei-pocket-bridge.user.js
 // @description  Relays read-only market quote events from the owner's active Pocket Option tab to SENSEI.
 // @match        https://pocketoption.com/*
 // @match        https://*.pocketoption.com/*

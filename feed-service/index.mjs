@@ -145,8 +145,9 @@ function markAuthenticated() {
   if (authTimer) clearTimeout(authTimer);
   authTimer = null;
   for (const symbol of SYMBOLS) {
+    // changeSymbol selects the chart/history period; subscribeSymbol requests live asset updates.
     upstream?.emit("changeSymbol", { asset: symbol, period: 1 });
-    upstream?.emit("subfor", symbol);
+    upstream?.emit("subscribeSymbol", symbol);
   }
 }
 

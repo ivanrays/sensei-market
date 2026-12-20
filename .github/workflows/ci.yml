@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install
+        run: npm install --no-package-lock
       - name: Dependency audit summary
         run: |
           npm audit --json > audit-report.json || true

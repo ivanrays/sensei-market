@@ -45,6 +45,15 @@ const state = {
 const latest = new Map();
 const clients = new Set();
 const ingestQueue = [];
+const bridgeDiagnostics = {
+  lastHeartbeatAt: null,
+  lastPacketAt: null,
+  heartbeatCount: 0,
+  packetsReceived: 0,
+  acceptedTicks: 0,
+  emptyPayloadEvents: 0,
+  events: {},
+};
 let upstream = null;
 let authTimer = null;
 let ingestInFlight = false;
@@ -66,9 +75,15 @@ async function readJsonBody(request, maxBytes = 64 * 1024) {
 const bridgeRate = new Map();
 const server = createServer(async (request, response) => {
   const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
-  if (request.method === "POST" && url.pathname === "/bridge/ticks") {
+  if (request.method === "POST" && (url.pathname === "/bridge/heartbeat" || url.pathname === "/bridge/ticks")) {
     if (!BRIDGE_INGEST_TOKEN || request.headers.authorization !== `Bearer ${BRIDGE_INGEST_TOKEN}`) {
       sendJson(response, 401, { error: "Unauthorized bridge." }); return;
+    }
+    if (url.pathname === "/bridge/heartbeat") {
+      bridgeDiagnostics.lastHeartbeatAt = new Date().toISOString();
+      bridgeDiagnostics.heartbeatCount += 1;
+      sendJson(response, 200, { ok: true, bridge: "alive" });
+      return;
     }
     const now = Date.now();
     const clientKey = request.headers["x-forwarded-for"]?.split(",")[0]?.trim() || "unknown";
@@ -82,11 +97,16 @@ const server = createServer(async (request, response) => {
         sendJson(response, 400, { error: "Expected 1–100 market events." }); return;
       }
       let accepted = 0;
+      bridgeDiagnostics.lastPacketAt = new Date().toISOString();
+      bridgeDiagnostics.packetsReceived += body.length;
       for (const item of body) {
         if (!item || !["updateStream", "updateHistory", "updateHistoryNewFast", "message"].includes(item.event)) continue;
+        bridgeDiagnostics.events[item.event] = (bridgeDiagnostics.events[item.event] || 0) + 1;
         const ticks = normalizeRows(item.payload, { symbols: SYMBOLS, clockOffsetMs: clockOffsetMs ?? 0 });
+        if (ticks.length === 0) bridgeDiagnostics.emptyPayloadEvents += 1;
         for (const tick of ticks) { publishTick({ ...tick, source: "pocket-option-browser-bridge" }); accepted += 1; }
       }
+      bridgeDiagnostics.acceptedTicks += accepted;
       sendJson(response, 200, { ok: true, accepted });
     } catch (error) {
       sendJson(response, 400, { error: error instanceof Error ? error.message : "Invalid bridge payload." });
@@ -105,6 +125,10 @@ const server = createServer(async (request, response) => {
       lastError: state.lastError,
       historyIngestConfigured: Boolean(INGEST_URL && INGEST_TOKEN),
       browserBridgeConfigured: Boolean(BRIDGE_INGEST_TOKEN),
+      browserBridge: {
+        ...bridgeDiagnostics,
+        configured: Boolean(BRIDGE_INGEST_TOKEN),
+      },
     }));
     return;
   }

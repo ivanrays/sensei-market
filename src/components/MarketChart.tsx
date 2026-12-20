@@ -26,6 +26,7 @@ export function MarketChart({ symbol, timeframe }: MarketChartProps) {
         theme="dark"
         chartType="candlestick"
         feed={feed}
+        features={{ trading: false, tradingContextMenu: false, indicators: true, drawings: true }}
         stream
         style={{ width: "100%", height: "100%" }}
       />

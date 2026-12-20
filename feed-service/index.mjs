@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { URL } from "node:url";
 import { io } from "socket.io-client";
 import { WebSocketServer, WebSocket } from "ws";
-import { normalizeRows } from "./normalize.mjs";
+import { inferClockOffsetMs, normalizeRows } from "./normalize.mjs";
 
 const PORT = Number(process.env.PORT || 8788);
 const SYMBOLS = (process.env.POCKET_OPTION_SYMBOLS || "EURUSD_otc")
@@ -12,7 +12,9 @@ const AUTH_FRAME = process.env.POCKET_OPTION_AUTH_FRAME || "";
 const UPSTREAM_URL = process.env.POCKET_OPTION_WS_URL || "";
 const INGEST_URL = process.env.MARKET_INGEST_URL || "";
 const INGEST_TOKEN = process.env.FEED_INGEST_TOKEN || "";
-const CLOCK_OFFSET_MS = Number(process.env.POCKET_OPTION_CLOCK_OFFSET_MS || 0);
+const CLOCK_OFFSET_SETTING = process.env.POCKET_OPTION_CLOCK_OFFSET_MS || "auto";
+let clockOffsetMs = CLOCK_OFFSET_SETTING.toLowerCase() === "auto" ? null : Number(CLOCK_OFFSET_SETTING);
+if (clockOffsetMs !== null && !Number.isFinite(clockOffsetMs)) throw new Error("POCKET_OPTION_CLOCK_OFFSET_MS must be a number or auto.");
 const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36";
 
 if (SYMBOLS.length > 2 || SYMBOLS.some((symbol) => !SYMBOL_RE.test(symbol))) {
@@ -36,6 +38,7 @@ const state = {
   authenticated: false,
   lastTickAt: null,
   lastError: null,
+  clockOffsetMs,
   symbols: SYMBOLS,
 };
 const latest = new Map();
@@ -234,7 +237,14 @@ function startUpstream() {
   upstream.onAny((event, ...args) => {
     if (!["updateStream", "updateHistory", "updateHistoryNewFast", "message"].includes(event)) return;
     const payload = args.length > 1 ? args : args[0];
-    const ticks = normalizeRows(payload, { symbols: SYMBOLS, clockOffsetMs: CLOCK_OFFSET_MS });
+    if (clockOffsetMs === null) {
+      const inferredOffset = inferClockOffsetMs(payload, { symbols: SYMBOLS });
+      if (inferredOffset !== null) {
+        clockOffsetMs = inferredOffset;
+        state.clockOffsetMs = inferredOffset;
+      }
+    }
+    const ticks = normalizeRows(payload, { symbols: SYMBOLS, clockOffsetMs: clockOffsetMs ?? 0 });
     for (const tick of ticks) publishTick(tick);
   });
 }

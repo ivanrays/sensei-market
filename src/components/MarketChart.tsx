@@ -1,18 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { TradeCanvas } from "@tradecanvas/react";
-import type { Timeframe } from "../core/market/types";
+import type { MarketTick, Timeframe } from "../core/market/types";
 import { PocketOptionStreamFeed } from "../core/market/pocket-option-feed";
 
 interface MarketChartProps {
   symbol: string;
   timeframe: Timeframe;
+  onTick?: (tick: MarketTick) => void;
 }
 
 /** Mobile chart connected only to SENSEI's own normalized OTC stream. */
-export function MarketChart({ symbol, timeframe }: MarketChartProps) {
+export function MarketChart({ symbol, timeframe, onTick }: MarketChartProps) {
   const marketSymbol = symbol.replace("/", "").replace(" OTC", "_otc");
   const [hasTick, setHasTick] = useState(false);
-  const feed = useMemo(() => new PocketOptionStreamFeed(() => setHasTick(true)), []);
+  const onTickRef = useRef(onTick);
+  useEffect(() => { onTickRef.current = onTick; }, [onTick]);
+  const feed = useMemo(() => new PocketOptionStreamFeed(() => setHasTick(true), (tick) => onTickRef.current?.(tick)), []);
 
   useEffect(() => {
     setHasTick(false);

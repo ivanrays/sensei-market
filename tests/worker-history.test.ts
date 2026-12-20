@@ -11,7 +11,7 @@ describe("historical candle completeness", () => {
   it("handles each supported timeframe boundary", () => {
     expect(isClosedBucket(10_000, "5s", 15_000)).toBe(true);
     expect(isClosedBucket(15_000, "15s", 15_001)).toBe(false);
-    expect(isClosedBucket(0, "15m", 900_000)).toBe(false);
+    expect(isClosedBucket(900_000, "15m", 900_000)).toBe(false);
   });
 
   it("rejects invalid timestamps", () => {

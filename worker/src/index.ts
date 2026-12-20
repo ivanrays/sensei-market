@@ -29,6 +29,8 @@ function validTick(value: unknown): value is NormalizedTick {
     && typeof tick.timestamp === "number"
     && Number.isFinite(tick.timestamp)
     && tick.timestamp > 0
+    && tick.timestamp <= Date.now() + 5_000
+    && Date.now() - tick.timestamp <= 60_000
     && typeof tick.price === "number"
     && Number.isFinite(tick.price)
     && tick.price > 0
@@ -94,12 +96,23 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/market/") && request.method === "GET") {
-      const symbol = url.pathname.slice("/api/market/".length);
+      const parts = url.pathname.slice("/api/market/".length).split("/");
+      const symbol = parts[0] ?? "";
       if (!SYMBOL_PATTERN.test(symbol)) return json({ error: "Invalid symbol" }, 400);
       const id = env.MARKET_ROOM.idFromName("global-market-room");
-      return env.MARKET_ROOM.get(id).fetch(
-        `https://market-room.internal/snapshot?symbol=${encodeURIComponent(symbol)}`,
-      );
+      const room = env.MARKET_ROOM.get(id);
+      if (parts[1] === "candles") {
+        const query = new URLSearchParams({
+          symbol,
+          timeframe: url.searchParams.get("timeframe") ?? "1m",
+          limit: url.searchParams.get("limit") ?? "500",
+        });
+        const before = url.searchParams.get("before");
+        if (before) query.set("before", before);
+        return room.fetch(`https://market-room.internal/candles?${query.toString()}`);
+      }
+      if (parts.length !== 1) return json({ error: "Not found" }, 404);
+      return room.fetch(`https://market-room.internal/snapshot?symbol=${encodeURIComponent(symbol)}`);
     }
 
     if (url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);

@@ -4,21 +4,34 @@ export function toMilliseconds(value) {
   return number < 1_000_000_000_000 ? Math.round(number * 1000) : Math.round(number);
 }
 
-export function rowsFromPayload(payload) {
+// Pocket Option history events carry the symbol once on the parent object,
+// while individual history items may contain only [timestamp, price].
+export function rowsFromPayload(payload, inheritedSymbol = null) {
   if (Array.isArray(payload)) {
     if (payload.length >= 3 && typeof payload[0] === "string") return [payload];
-    return payload.flatMap(rowsFromPayload);
+    if (
+      inheritedSymbol
+      && payload.length === 2
+      && Number.isFinite(Number(payload[0]))
+      && Number.isFinite(Number(payload[1]))
+    ) {
+      return [[inheritedSymbol, payload[0], payload[1]]];
+    }
+    return payload.flatMap((item) => rowsFromPayload(item, inheritedSymbol));
   }
   if (!payload || typeof payload !== "object") return [];
   const object = payload;
-  if (Array.isArray(object.data)) return rowsFromPayload(object.data);
-  if (Array.isArray(object.history)) return rowsFromPayload(object.history);
-  const symbol = object.symbol ?? object.asset;
-  const time = object.time ?? object.timestamp;
+  const symbol = object.symbol ?? object.asset ?? inheritedSymbol;
+  const time = object.time ?? object.timestamp ?? object.t;
   const price = object.price ?? object.close ?? object.value;
-  return typeof symbol === "string" && time !== undefined && price !== undefined
-    ? [[symbol, time, price, object.volume]]
-    : [];
+  const rows = [];
+  if (typeof symbol === "string" && time !== undefined && price !== undefined) {
+    rows.push([symbol, time, price, object.volume ?? object.v]);
+  }
+  for (const key of ["data", "history", "candles"]) {
+    if (Array.isArray(object[key])) rows.push(...rowsFromPayload(object[key], symbol));
+  }
+  return rows;
 }
 
 export function inferClockOffsetMs(payload, options = {}) {

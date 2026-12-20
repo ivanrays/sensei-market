@@ -10,6 +10,12 @@ interface StreamEnvelope {
 const CHART_TIMEFRAMES: readonly TimeFrame[] = ["5s", "15s", "1m", "3m", "5m", "15m"];
 
 function toWebSocketUrl(symbol: string): string {
+  const configured = import.meta.env.VITE_MARKET_STREAM_URL?.trim();
+  if (configured) {
+    const url = new URL(configured);
+    url.searchParams.set("symbol", symbol);
+    return url.toString();
+  }
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${protocol}//${window.location.host}/api/stream?symbol=${encodeURIComponent(symbol)}`;
 }
@@ -78,6 +84,11 @@ export class PocketOptionStreamFeed implements DataFeed {
     const socket = new WebSocket(toWebSocketUrl(symbol));
     const aggregator = new CandleAggregator();
     let closed = false;
+    const keepAlive = window.setInterval(() => {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "ping", at: Date.now() }));
+      }
+    }, 5 * 60 * 1000);
 
     const toBar = (candle: ReturnType<CandleAggregator["snapshot"]>): OHLCBar | null => candle ? ({
       time: candle.timestamp,
@@ -104,12 +115,22 @@ export class PocketOptionStreamFeed implements DataFeed {
       this.onFirstTick?.();
     };
 
-    socket.addEventListener("open", () => subscriber.connection("connected"));
+    socket.addEventListener("open", () => subscriber.connection("connecting"));
     socket.addEventListener("message", (event) => {
       try {
         const envelope = JSON.parse(String(event.data)) as StreamEnvelope;
-        if (envelope.type === "tick" && validTick(envelope.tick)) pushTick(envelope.tick);
-        if (envelope.type === "status" && envelope.tick && validTick(envelope.tick)) pushTick(envelope.tick);
+        if (envelope.type === "tick" && validTick(envelope.tick)) {
+          subscriber.connection("connected");
+          pushTick(envelope.tick);
+        }
+        if (envelope.type === "status") {
+          if (envelope.connected && envelope.tick && validTick(envelope.tick)) {
+            subscriber.connection("connected");
+            pushTick(envelope.tick);
+          } else {
+            subscriber.connection("connecting");
+          }
+        }
       } catch {
         subscriber.error("Invalid message received from SENSEI market stream.");
       }
@@ -121,6 +142,7 @@ export class PocketOptionStreamFeed implements DataFeed {
 
     return () => {
       closed = true;
+      window.clearInterval(keepAlive);
       socket.close();
     };
   }

@@ -56,6 +56,7 @@ const server = createServer((request, response) => {
       lastTickAt: state.lastTickAt,
       symbols: state.symbols,
       lastError: state.lastError,
+      historyIngestConfigured: Boolean(INGEST_URL && INGEST_TOKEN),
     }));
     return;
   }
@@ -100,7 +101,10 @@ function publishTick(tick) {
     if (client.symbol !== tick.symbol || client.socket.readyState !== WebSocket.OPEN) continue;
     client.socket.send(message);
   }
-  ingestQueue.push(tick);
+  if (INGEST_URL && INGEST_TOKEN) {
+    if (ingestQueue.length < 5_000) ingestQueue.push(tick);
+    else state.lastError = "History ingest queue is full; oldest ticks are being skipped.";
+  }
 }
 
 async function flushIngest() {
@@ -134,6 +138,14 @@ function startUpstream() {
   }
 
   const upstreamAddress = new URL(UPSTREAM_URL);
+  if (
+    upstreamAddress.protocol !== "wss:"
+    || !upstreamAddress.hostname.endsWith(".po.market")
+    || upstreamAddress.pathname !== "/socket.io/"
+  ) {
+    state.lastError = "POCKET_OPTION_WS_URL must be a Pocket Option WSS /socket.io/ endpoint.";
+    return;
+  }
   upstream = io(upstreamAddress.origin, {
     path: upstreamAddress.pathname || "/socket.io/",
     transports: ["websocket"],

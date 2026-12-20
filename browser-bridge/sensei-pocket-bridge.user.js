@@ -6,6 +6,7 @@
 // @match        https://pocketoption.com/*
 // @match        https://*.pocketoption.com/*
 // @run-at       document-start
+// @grant        unsafeWindow
 // @grant        GM_getValue
 // @grant        GM_xmlhttpRequest
 // @connect      sensei-market-feed.onrender.com
@@ -21,7 +22,8 @@
     return;
   }
 
-  const NativeWebSocket = window.WebSocket;
+  const page = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+  const NativeWebSocket = page.WebSocket;
   if (!NativeWebSocket?.prototype) return;
   const queue = [];
   let flushTimer = null;

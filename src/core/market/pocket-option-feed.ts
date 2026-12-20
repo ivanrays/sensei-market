@@ -4,7 +4,8 @@ import { CandleAggregator, TIMEFRAME_MS } from "./candles";
 
 interface StreamEnvelope {
   type?: string;
-  tick?: MarketTick;
+  connected?: boolean;
+  tick?: MarketTick | null;
 }
 
 const CHART_TIMEFRAMES: readonly TimeFrame[] = ["5s", "15s", "1m", "3m", "5m", "15m"];

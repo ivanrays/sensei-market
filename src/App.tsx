@@ -121,13 +121,6 @@ function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry,
         </div>
         <div className="chart-placeholder">
           <Suspense fallback={<div className="chart-loading">Подготовка графика…</div>}><MarketChart symbol={symbol} timeframe={timeframe} /></Suspense>
-          <div className="chart-grid" />
-          <div className="chart-empty-state">
-            <div className="chart-empty-icon"><LineChart size={29} /></div>
-            <b>Ожидаем подключение OTC-котировок</b>
-            <span>Графический движок готов. Реальные свечи появятся после подключения собственного потока Pocket Option.</span>
-            <small>Публичные демо-котировки и выдуманные цены не используются.</small>
-          </div>
         </div>
         <div className="chart-footer"><span><span className="status-dot amber" /> Нет потока котировок</span><span>Таймфрейм графика: <b>{timeframe}</b></span></div>
       </div>

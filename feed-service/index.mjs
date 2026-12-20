@@ -8,8 +8,9 @@ const PORT = Number(process.env.PORT || 8788);
 const SYMBOLS = (process.env.POCKET_OPTION_SYMBOLS || "EURUSD_otc")
   .split(",").map((value) => value.trim()).filter(Boolean);
 const SYMBOL_RE = /^[A-Z]{6}_otc$/;
-const AUTH_FRAME = process.env.POCKET_OPTION_AUTH_FRAME || "";
-const UPSTREAM_URL = process.env.POCKET_OPTION_WS_URL || "";
+let authFrame = process.env.POCKET_OPTION_AUTH_FRAME || "";
+let upstreamUrl = process.env.POCKET_OPTION_WS_URL || "";
+let ownerSessionUpdatedAt = null;
 const INGEST_URL = process.env.MARKET_INGEST_URL || "";
 const INGEST_TOKEN = process.env.FEED_INGEST_TOKEN || "";
 const BRIDGE_INGEST_TOKEN = process.env.BRIDGE_INGEST_TOKEN || "";
@@ -34,7 +35,8 @@ function parseAuthFrame(frame) {
 
 
 const state = {
-  configured: Boolean(AUTH_FRAME && UPSTREAM_URL),
+  configured: Boolean(authFrame && upstreamUrl),
+  ownerSessionStored: false,
   connected: false,
   authenticated: false,
   lastTickAt: null,
@@ -75,6 +77,48 @@ async function readJsonBody(request, maxBytes = 64 * 1024) {
 const bridgeRate = new Map();
 const server = createServer(async (request, response) => {
   const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
+  if (request.method === "POST" && url.pathname === "/bridge/session") {
+    if (!BRIDGE_INGEST_TOKEN || request.headers.authorization !== `Bearer ${BRIDGE_INGEST_TOKEN}`) {
+      sendJson(response, 401, { error: "Unauthorized bridge." }); return;
+    }
+    try {
+      const body = await readJsonBody(request, 12 * 1024);
+      if (!body || typeof body.authFrame !== "string" || typeof body.wsUrl !== "string") {
+        sendJson(response, 400, { error: "Expected authFrame and wsUrl." }); return;
+      }
+      parseAuthFrame(body.authFrame);
+      const socketUrl = new URL(body.wsUrl);
+      if (socketUrl.protocol !== "wss:" || !socketUrl.hostname.endsWith(".po.market") || socketUrl.pathname !== "/socket.io/") {
+        sendJson(response, 400, { error: "Not an allowed Pocket Option WebSocket endpoint." }); return;
+      }
+      if (!INGEST_URL || !INGEST_TOKEN) {
+        sendJson(response, 503, { error: "Encrypted session storage is not configured." }); return;
+      }
+      const storeUrl = new URL(INGEST_URL);
+      storeUrl.pathname = "/api/internal/pocket-session";
+      storeUrl.search = "";
+      const stored = await fetch(storeUrl, {
+        method: "POST",
+        headers: { authorization: `Bearer ${INGEST_TOKEN}`, "content-type": "application/json" },
+        body: JSON.stringify({ authFrame: body.authFrame, wsUrl: socketUrl.toString() }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!stored.ok) {
+        sendJson(response, 502, { error: `Encrypted session storage returned HTTP ${stored.status}.` }); return;
+      }
+      authFrame = body.authFrame;
+      upstreamUrl = socketUrl.toString();
+      ownerSessionUpdatedAt = new Date().toISOString();
+      state.ownerSessionStored = true;
+      state.configured = true;
+      if (upstream) { upstream.disconnect(); upstream = null; }
+      startUpstream();
+      sendJson(response, 200, { ok: true, stored: true, encryptedAtRest: true });
+    } catch (error) {
+      sendJson(response, 400, { error: error instanceof Error ? error.message : "Invalid owner session." });
+    }
+    return;
+  }
   if (request.method === "POST" && (url.pathname === "/bridge/heartbeat" || url.pathname === "/bridge/ticks")) {
     if (!BRIDGE_INGEST_TOKEN || request.headers.authorization !== `Bearer ${BRIDGE_INGEST_TOKEN}`) {
       sendJson(response, 401, { error: "Unauthorized bridge." }); return;
@@ -129,6 +173,8 @@ const server = createServer(async (request, response) => {
         ...bridgeDiagnostics,
         configured: Boolean(BRIDGE_INGEST_TOKEN),
       },
+      ownerSessionStored: state.ownerSessionStored,
+      ownerSessionUpdatedAt,
     }));
     return;
   }
@@ -226,13 +272,13 @@ function startUpstream() {
   if (!state.configured || upstream) return;
   let auth;
   try {
-    auth = parseAuthFrame(AUTH_FRAME);
+    auth = parseAuthFrame(authFrame);
   } catch (error) {
     state.lastError = error instanceof Error ? error.message : "Invalid Pocket Option auth configuration";
     return;
   }
 
-  const upstreamAddress = new URL(UPSTREAM_URL);
+  const upstreamAddress = new URL(upstreamUrl);
   if (
     upstreamAddress.protocol !== "wss:"
     || !upstreamAddress.hostname.endsWith(".po.market")
@@ -317,8 +363,51 @@ function startUpstream() {
   });
 }
 
-if (state.configured) startUpstream();
-else state.lastError = "Feed credentials and upstream URL are not configured.";
+async function loadStoredOwnerSession() {
+  if (authFrame && upstreamUrl) {
+    state.configured = true;
+    state.ownerSessionStored = true;
+    startUpstream();
+    return;
+  }
+  if (!INGEST_URL || !INGEST_TOKEN) {
+    state.lastError = "Waiting for the owner to connect Pocket Option once.";
+    return;
+  }
+  try {
+    const storeUrl = new URL(INGEST_URL);
+    storeUrl.pathname = "/api/internal/pocket-session";
+    storeUrl.search = "";
+    const response = await fetch(storeUrl, {
+      headers: { authorization: `Bearer ${INGEST_TOKEN}` },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (response.status === 404) {
+      state.lastError = "Waiting for the owner to log in to Pocket Option and connect SENSEI.";
+      return;
+    }
+    if (!response.ok) throw new Error(`Stored session lookup returned HTTP ${response.status}.`);
+    const saved = await response.json();
+    if (typeof saved.authFrame !== "string" || typeof saved.wsUrl !== "string") {
+      throw new Error("Stored owner session has an invalid format.");
+    }
+    parseAuthFrame(saved.authFrame);
+    const socketUrl = new URL(saved.wsUrl);
+    if (socketUrl.protocol !== "wss:" || !socketUrl.hostname.endsWith(".po.market") || socketUrl.pathname !== "/socket.io/") {
+      throw new Error("Stored WebSocket URL is not an allowed Pocket Option endpoint.");
+    }
+    authFrame = saved.authFrame;
+    upstreamUrl = socketUrl.toString();
+    ownerSessionUpdatedAt = saved.updatedAt ? new Date(saved.updatedAt).toISOString() : null;
+    state.ownerSessionStored = true;
+    state.configured = true;
+    startUpstream();
+  } catch (error) {
+    state.lastError = error instanceof Error ? error.message : "Could not load stored owner session.";
+  }
+}
+
+void loadStoredOwnerSession();
 
 setInterval(() => { void flushIngest(); }, 250);
 setInterval(() => {

@@ -27,13 +27,41 @@ function validTick(value: unknown): value is MarketTick {
 export class PocketOptionStreamFeed implements DataFeed {
   readonly name = "SENSEI MARKET OTC stream";
   readonly supportedTimeframes = CHART_TIMEFRAMES;
-  readonly pagesBack = false;
+  readonly pagesBack = true;
 
   constructor(private readonly onFirstTick?: () => void) {}
 
-  async getBars(_request: BarsRequest): Promise<OHLCBar[]> {
-    // Historical OHLC endpoint will be added with persistent candle storage.
-    return [];
+  async getBars(request: BarsRequest): Promise<OHLCBar[]> {
+    const query = new URLSearchParams({
+      timeframe: String(request.timeframe),
+      limit: String(Math.min(1_000, Math.max(1, request.countBack))),
+    });
+    if (request.before !== undefined) query.set("before", String(request.before));
+    const response = await fetch(
+      `/api/market/${encodeURIComponent(request.symbol)}/candles?${query.toString()}`,
+      { signal: request.signal, headers: { accept: "application/json" } },
+    );
+    if (!response.ok) throw new Error(`Market history request failed (${response.status})`);
+    const payload = await response.json() as { candles?: unknown };
+    if (!Array.isArray(payload.candles)) return [];
+    return payload.candles.flatMap((item): OHLCBar[] => {
+      if (!item || typeof item !== "object") return [];
+      const candle = item as Record<string, unknown>;
+      if (
+        typeof candle.time !== "number" || !Number.isFinite(candle.time)
+        || typeof candle.open !== "number" || typeof candle.high !== "number"
+        || typeof candle.low !== "number" || typeof candle.close !== "number"
+        || typeof candle.volume !== "number"
+      ) return [];
+      return [{
+        time: candle.time,
+        open: candle.open,
+        high: candle.high,
+        low: candle.low,
+        close: candle.close,
+        volume: candle.volume,
+      }];
+    });
   }
 
   subscribeBars(request: BarsSubscription, subscriber: FeedSubscriber): () => void {

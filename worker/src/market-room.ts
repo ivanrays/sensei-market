@@ -48,6 +48,19 @@ export class MarketRoom {
       await Promise.all([...latestWrites].map(([symbol, tick]) => this.state.storage.put(`latest:${symbol}`, tick)));
       return Response.json({ accepted, received: ticks.length });
     }
+    if (url.pathname === "/health") {
+      const latestRows = await this.state.storage.list<NormalizedTick>({ prefix: "latest:", limit: 100 });
+      const fresh = [...latestRows.values()].filter((tick) => Date.now() - tick.timestamp <= FRESH_MS);
+      return Response.json({
+        service: "SENSEI MARKET API",
+        status: "online",
+        marketFeed: fresh.length ? "connected" : "not_connected",
+        connectedSymbols: fresh.map((tick) => tick.symbol),
+        lastTickAt: fresh.length ? Math.max(...fresh.map((tick) => tick.timestamp)) : null,
+        serverTime: Date.now(),
+      }, { headers: { "cache-control": "no-store" } });
+    }
+
     if (url.pathname === "/snapshot") {
       const symbol = url.searchParams.get("symbol") ?? "";
       const tick = this.latest.get(symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${symbol}`) ?? null;

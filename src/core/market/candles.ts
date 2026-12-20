@@ -21,6 +21,7 @@ export function bucketStart(timestamp: number, timeframe: Timeframe): number {
  */
 export class CandleAggregator {
   private readonly current = new Map<string, Candle>();
+  private readonly lastTickAt = new Map<string, number>();
 
   constructor(private readonly onClosed?: (candle: Candle) => void) {}
 
@@ -34,24 +35,28 @@ export class CandleAggregator {
 
     if (!previous) {
       this.current.set(key, this.fromTick(tick, timeframe, start));
+      this.lastTickAt.set(key, tick.timestamp);
       return null;
     }
 
-    if (start < previous.timestamp) return null;
+    // Reject out-of-order ticks, including late ticks inside the active bucket.
+    const lastTimestamp = this.lastTickAt.get(key) ?? previous.timestamp;
+    if (tick.timestamp < lastTimestamp || start < previous.timestamp) return null;
 
     if (start === previous.timestamp) {
-      if (tick.timestamp < previous.timestamp) return null;
       previous.high = Math.max(previous.high, tick.price);
       previous.low = Math.min(previous.low, tick.price);
       previous.close = tick.price;
       previous.volume += Math.max(0, tick.volume ?? 0);
       previous.tickCount += 1;
+      this.lastTickAt.set(key, tick.timestamp);
       return null;
     }
 
     const closed: Candle = { ...previous, isClosed: true };
     this.onClosed?.(closed);
     this.current.set(key, this.fromTick(tick, timeframe, start));
+    this.lastTickAt.set(key, tick.timestamp);
     return closed;
   }
 

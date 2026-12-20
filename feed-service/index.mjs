@@ -42,7 +42,7 @@ const latest = new Map();
 const clients = new Set();
 const ingestQueue = [];
 let upstream = null;
-let reconnectTimer = null;
+let authTimer = null;
 
 const server = createServer((request, response) => {
   const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
@@ -119,11 +119,29 @@ async function flushIngest() {
     });
     if (!response.ok) {
       state.lastError = `Market history ingest returned HTTP ${response.status}`;
-      ingestQueue.unshift(...batch);
+      requeueBatch(batch);
     }
   } catch (error) {
     state.lastError = error instanceof Error ? error.message : "Market history ingest failed";
     ingestQueue.unshift(...batch);
+  }
+}
+
+function requeueBatch(batch) {
+  // Preserve order while keeping the retry buffer strictly bounded.
+  for (let index = batch.length - 1; index >= 0 && ingestQueue.length < 5_000; index -= 1) {
+    ingestQueue.unshift(batch[index]);
+  }
+}
+
+function markAuthenticated() {
+  state.authenticated = true;
+  state.lastError = null;
+  if (authTimer) clearTimeout(authTimer);
+  authTimer = null;
+  for (const symbol of SYMBOLS) {
+    upstream?.emit("changeSymbol", { asset: symbol, period: 1 });
+    upstream?.emit("subfor", symbol);
   }
 }
 
@@ -165,26 +183,38 @@ function startUpstream() {
     state.connected = true;
     state.authenticated = false;
     state.lastError = null;
+    if (authTimer) clearTimeout(authTimer);
+    authTimer = setTimeout(() => {
+      if (!state.authenticated) {
+        state.lastError = "Pocket Option connection opened, but authentication was not confirmed.";
+      }
+    }, 20_000);
     upstream.emit("auth", auth);
   });
 
-  upstream.on("successauth", () => {
-    state.authenticated = true;
-    for (const symbol of SYMBOLS) {
-      upstream.emit("changeSymbol", { asset: symbol, period: 1 });
-      upstream.emit("subfor", symbol);
-    }
-  });
+  // Pocket Option deployments have used more than one auth-success event name.
+  upstream.on("successauth", markAuthenticated);
+  upstream.on("auth/success", markAuthenticated);
+  upstream.on("user_ready", markAuthenticated);
 
   upstream.on("connect_error", (error) => {
     state.connected = false;
     state.authenticated = false;
+    if (authTimer) clearTimeout(authTimer);
+    authTimer = null;
     state.lastError = error?.message || "Pocket Option connection failed";
+  });
+
+  upstream.on("auth/error", () => {
+    state.authenticated = false;
+    state.lastError = "Pocket Option returned an authentication error.";
   });
 
   upstream.on("disconnect", (reason) => {
     state.connected = false;
     state.authenticated = false;
+    if (authTimer) clearTimeout(authTimer);
+    authTimer = null;
     state.lastError = `Pocket Option disconnected: ${reason}`;
   });
 
@@ -197,7 +227,8 @@ function startUpstream() {
 
   upstream.onAny((event, ...args) => {
     if (!["updateStream", "updateHistory", "updateHistoryNewFast", "message"].includes(event)) return;
-    const ticks = normalizeRows(args[0], { symbols: SYMBOLS, clockOffsetMs: CLOCK_OFFSET_MS });
+    const payload = args.length > 1 ? args : args[0];
+    const ticks = normalizeRows(payload, { symbols: SYMBOLS, clockOffsetMs: CLOCK_OFFSET_MS });
     for (const tick of ticks) publishTick(tick);
   });
 }
@@ -217,7 +248,7 @@ server.listen(PORT, "0.0.0.0", () => {
 });
 
 process.on("SIGTERM", () => {
-  if (reconnectTimer) clearTimeout(reconnectTimer);
+  if (authTimer) clearTimeout(authTimer);
   upstream?.disconnect();
   for (const client of clients) client.socket.close(1001, "Service shutting down");
   server.close(() => process.exit(0));

@@ -21,6 +21,24 @@ export function rowsFromPayload(payload) {
     : [];
 }
 
+export function inferClockOffsetMs(payload, options = {}) {
+  const now = Number(options.now ?? Date.now());
+  const symbols = options.symbols ?? [];
+  const offsets = rowsFromPayload(payload)
+    .filter((row) => symbols.length === 0 || symbols.includes(String(row[0] ?? "")))
+    .map((row) => toMilliseconds(row[1]))
+    .filter((timestamp) => timestamp !== null)
+    .map((timestamp) => timestamp - now)
+    .filter((offset) => {
+      const rounded = Math.round(offset / 900_000) * 900_000;
+      return Math.abs(offset) >= 1_800_000
+        && Math.abs(offset) <= 50_400_000
+        && Math.abs(offset - rounded) <= 5_000;
+    })
+    .sort((a, b) => a - b);
+  if (offsets.length === 0) return null;
+  return Math.round(offsets[Math.floor(offsets.length / 2)] / 900_000) * 900_000;
+}
 export function normalizeRows(payload, options = {}) {
   const symbols = options.symbols ?? [];
   const clockOffsetMs = Number(options.clockOffsetMs ?? 0);

@@ -1,0 +1,251 @@
+import { createServer } from "node:http";
+import { URL } from "node:url";
+import { io } from "socket.io-client";
+import { WebSocketServer, WebSocket } from "ws";
+
+const PORT = Number(process.env.PORT || 8788);
+const SYMBOLS = (process.env.POCKET_OPTION_SYMBOLS || "EURUSD_otc")
+  .split(",").map((value) => value.trim()).filter(Boolean);
+const SYMBOL_RE = /^[A-Z]{6}_otc$/;
+const AUTH_FRAME = process.env.POCKET_OPTION_AUTH_FRAME || "";
+const UPSTREAM_URL = process.env.POCKET_OPTION_WS_URL || "";
+const INGEST_URL = process.env.MARKET_INGEST_URL || "";
+const INGEST_TOKEN = process.env.FEED_INGEST_TOKEN || "";
+const CLOCK_OFFSET_MS = Number(process.env.POCKET_OPTION_CLOCK_OFFSET_MS || 0);
+const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36";
+
+if (SYMBOLS.length > 2 || SYMBOLS.some((symbol) => !SYMBOL_RE.test(symbol))) {
+  throw new Error("POCKET_OPTION_SYMBOLS must contain one or two symbols like EURUSD_otc.");
+}
+
+function parseAuthFrame(frame) {
+  const match = frame.trim().match(/^42\["auth",([\s\S]+)\]$/);
+  if (!match) throw new Error('POCKET_OPTION_AUTH_FRAME must have the form 42["auth",{...}]');
+  const payload = JSON.parse(match[1]);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("Pocket Option auth payload must be a JSON object.");
+  }
+  return payload;
+}
+
+function toMilliseconds(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return null;
+  return number < 1_000_000_000_000 ? Math.round(number * 1000) : Math.round(number);
+}
+
+function rowsFromPayload(payload) {
+  if (Array.isArray(payload)) {
+    if (payload.length >= 3 && typeof payload[0] === "string") return [payload];
+    return payload.flatMap(rowsFromPayload);
+  }
+  if (!payload || typeof payload !== "object") return [];
+  const object = payload;
+  if (Array.isArray(object.data)) return rowsFromPayload(object.data);
+  if (Array.isArray(object.history)) return rowsFromPayload(object.history);
+  const symbol = object.symbol ?? object.asset;
+  const time = object.time ?? object.timestamp;
+  const price = object.price ?? object.close;
+  return typeof symbol === "string" && time !== undefined && price !== undefined
+    ? [[symbol, time, price, object.volume]]
+    : [];
+}
+
+function normalizeRows(payload) {
+  const normalized = [];
+  for (const row of rowsFromPayload(payload)) {
+    const symbol = String(row[0] ?? "");
+    const timestamp = toMilliseconds(row[1]);
+    const price = Number(row[2]);
+    if (!SYMBOL_RE.test(symbol) || !SYMBOLS.includes(symbol) || timestamp === null || !Number.isFinite(price) || price <= 0) continue;
+    const adjustedTime = timestamp - CLOCK_OFFSET_MS;
+    if (adjustedTime > Date.now() + 5_000 || Date.now() - adjustedTime > 60_000) continue;
+    normalized.push({
+      symbol,
+      timestamp: adjustedTime,
+      price,
+      ...(Number.isFinite(Number(row[3])) && Number(row[3]) >= 0 ? { volume: Number(row[3]) } : {}),
+      source: "pocket-option-ws",
+    });
+  }
+  return normalized;
+}
+
+const state = {
+  configured: Boolean(AUTH_FRAME && UPSTREAM_URL),
+  connected: false,
+  authenticated: false,
+  lastTickAt: null,
+  lastError: null,
+  symbols: SYMBOLS,
+};
+const latest = new Map();
+const clients = new Set();
+const ingestQueue = [];
+let upstream = null;
+let reconnectTimer = null;
+
+const server = createServer((request, response) => {
+  const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
+  if (url.pathname === "/health" || url.pathname === "/ready") {
+    response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    response.end(JSON.stringify({
+      service: "SENSEI MARKET feed",
+      configured: state.configured,
+      connected: state.connected,
+      authenticated: state.authenticated,
+      lastTickAt: state.lastTickAt,
+      symbols: state.symbols,
+      lastError: state.lastError,
+    }));
+    return;
+  }
+  response.writeHead(404, { "content-type": "application/json" });
+  response.end(JSON.stringify({ error: "Not found" }));
+});
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+server.on("upgrade", (request, socket, head) => {
+  const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
+  const symbol = url.searchParams.get("symbol") || "";
+  if (url.pathname !== "/stream" || !SYMBOL_RE.test(symbol) || !SYMBOLS.includes(symbol)) {
+    socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  wss.handleUpgrade(request, socket, head, (client) => wss.emit("connection", client, request, symbol));
+});
+
+wss.on("connection", (client, _request, symbol) => {
+  const record = { socket: client, symbol };
+  clients.add(record);
+  const tick = latest.get(symbol) || null;
+  client.send(JSON.stringify({ type: "status", connected: Boolean(tick), symbol, tick }));
+  client.on("message", (raw) => {
+    try {
+      const message = JSON.parse(String(raw));
+      if (message?.type === "ping" && client.readyState === WebSocket.OPEN) {
+        client.send(JSON.stringify({ type: "pong", at: Date.now() }));
+      }
+    } catch { /* Ignore malformed client keepalive messages. */ }
+  });
+  client.on("close", () => clients.delete(record));
+  client.on("error", () => clients.delete(record));
+});
+
+function publishTick(tick) {
+  latest.set(tick.symbol, tick);
+  state.lastTickAt = tick.timestamp;
+  const message = JSON.stringify({ type: "tick", tick });
+  for (const client of clients) {
+    if (client.symbol !== tick.symbol || client.socket.readyState !== WebSocket.OPEN) continue;
+    client.socket.send(message);
+  }
+  ingestQueue.push(tick);
+}
+
+async function flushIngest() {
+  if (!ingestQueue.length || !INGEST_URL || !INGEST_TOKEN) return;
+  const batch = ingestQueue.splice(0, 250);
+  try {
+    const response = await fetch(INGEST_URL, {
+      method: "POST",
+      headers: { authorization: `Bearer ${INGEST_TOKEN}`, "content-type": "application/json" },
+      body: JSON.stringify(batch),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) {
+      state.lastError = `Market history ingest returned HTTP ${response.status}`;
+      ingestQueue.unshift(...batch);
+    }
+  } catch (error) {
+    state.lastError = error instanceof Error ? error.message : "Market history ingest failed";
+    ingestQueue.unshift(...batch);
+  }
+}
+
+function startUpstream() {
+  if (!state.configured || upstream) return;
+  let auth;
+  try {
+    auth = parseAuthFrame(AUTH_FRAME);
+  } catch (error) {
+    state.lastError = error instanceof Error ? error.message : "Invalid Pocket Option auth configuration";
+    return;
+  }
+
+  upstream = io(UPSTREAM_URL, {
+    transports: ["websocket"],
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 2_000,
+    reconnectionDelayMax: 20_000,
+    timeout: 15_000,
+    extraHeaders: {
+      Origin: "https://pocketoption.com",
+      "User-Agent": USER_AGENT,
+      "Cache-Control": "no-cache",
+    },
+  });
+
+  upstream.on("connect", () => {
+    state.connected = true;
+    state.authenticated = false;
+    state.lastError = null;
+    upstream.emit("auth", auth);
+  });
+
+  upstream.on("successauth", () => {
+    state.authenticated = true;
+    for (const symbol of SYMBOLS) {
+      upstream.emit("changeSymbol", { asset: symbol, period: 1 });
+      upstream.emit("subfor", symbol);
+    }
+  });
+
+  upstream.on("connect_error", (error) => {
+    state.connected = false;
+    state.authenticated = false;
+    state.lastError = error?.message || "Pocket Option connection failed";
+  });
+
+  upstream.on("disconnect", (reason) => {
+    state.connected = false;
+    state.authenticated = false;
+    state.lastError = `Pocket Option disconnected: ${reason}`;
+  });
+
+  upstream.on("NotAuthorized", () => {
+    state.connected = false;
+    state.authenticated = false;
+    state.lastError = "Pocket Option rejected the session. Refresh the session securely.";
+    upstream.disconnect();
+  });
+
+  upstream.onAny((event, ...args) => {
+    if (!["updateStream", "updateHistory", "updateHistoryNewFast", "message"].includes(event)) return;
+    const ticks = normalizeRows(args[0]);
+    for (const tick of ticks) publishTick(tick);
+  });
+}
+
+if (state.configured) startUpstream();
+else state.lastError = "Feed credentials and upstream URL are not configured.";
+
+setInterval(() => { void flushIngest(); }, 250);
+setInterval(() => {
+  for (const client of clients) {
+    if (client.socket.readyState !== WebSocket.OPEN) clients.delete(client);
+  }
+}, 30_000);
+
+server.listen(PORT, "0.0.0.0", () => {
+  process.stdout.write(`SENSEI MARKET feed listening on ${PORT}\n`);
+});
+
+process.on("SIGTERM", () => {
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  upstream?.disconnect();
+  for (const client of clients) client.socket.close(1001, "Service shutting down");
+  server.close(() => process.exit(0));
+});

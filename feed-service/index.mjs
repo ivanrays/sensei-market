@@ -146,6 +146,13 @@ const server = createServer(async (request, response) => {
       for (const item of body) {
         if (!item || !["updateStream", "updateHistory", "updateHistoryNewFast", "message"].includes(item.event)) continue;
         bridgeDiagnostics.events[item.event] = (bridgeDiagnostics.events[item.event] || 0) + 1;
+        if (clockOffsetMs === null) {
+          const inferredOffset = inferClockOffsetMs(item.payload, { symbols: SYMBOLS });
+          if (inferredOffset !== null) {
+            clockOffsetMs = inferredOffset;
+            state.clockOffsetMs = inferredOffset;
+          }
+        }
         const ticks = normalizeRows(item.payload, { symbols: SYMBOLS, clockOffsetMs: clockOffsetMs ?? 0 });
         if (ticks.length === 0) bridgeDiagnostics.emptyPayloadEvents += 1;
         for (const tick of ticks) { publishTick({ ...tick, source: "pocket-option-browser-bridge" }); accepted += 1; }

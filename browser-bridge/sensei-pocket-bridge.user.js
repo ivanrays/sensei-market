@@ -95,6 +95,19 @@
     });
   }
 
+  function heartbeat() {
+    GM_xmlhttpRequest({
+      method: "POST",
+      url: "https://sensei-market-feed.onrender.com/bridge/heartbeat",
+      headers: { "Authorization": "Bearer " + token },
+      timeout: 8000,
+      onerror: () => console.warn("[SENSEI bridge] Heartbeat failed."),
+      ontimeout: () => console.warn("[SENSEI bridge] Heartbeat timed out.")
+    });
+  }
+
+  heartbeat();
   window.setInterval(flush, 500);
-  console.info("[SENSEI bridge] Installed. WebSocket message capture enabled. Open the Pocket Option chart and keep this tab active.");
+  window.setInterval(heartbeat, 20_000);
+  console.info("[SENSEI bridge] Installed. Heartbeat and WebSocket message capture enabled.");
 })();

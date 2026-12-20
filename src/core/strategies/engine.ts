@@ -38,7 +38,7 @@ function signal(
   reasons: string[],
   expiry: number | null,
 ): StrategySignal {
-  const last = context.candles[context.candles.length - 1];
+  const last = [...context.candles].reverse().find((candle) => candle.isClosed);
   return {
     strategyId,
     symbol: context.symbol,

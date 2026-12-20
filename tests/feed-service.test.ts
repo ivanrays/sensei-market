@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeRows, rowsFromPayload, toMilliseconds } from "../feed-service/normalize.mjs";
+import { inferClockOffsetMs, normalizeRows, rowsFromPayload, toMilliseconds } from "../feed-service/normalize.mjs";
 
 describe("Pocket Option tick normalization", () => {
   const now = 1_800_000_000_000;
@@ -31,6 +31,11 @@ describe("Pocket Option tick normalization", () => {
     }]);
   });
 
+  it("infers broker clock offsets only when the delta matches a timezone-like interval", () => {
+    const payload = [{ asset: "EURUSD_otc", timestamp: now / 1000 + 7_200, value: 1.2 }];
+    expect(inferClockOffsetMs(payload, { symbols: ["EURUSD_otc"], now })).toBe(7_200_000);
+    expect(inferClockOffsetMs([{ asset: "EURUSD_otc", timestamp: now / 1000 + 90, value: 1.2 }], { symbols: ["EURUSD_otc"], now })).toBeNull();
+  });
   it("parses Pocket Option updateStream objects using asset and value fields", () => {
     const result = normalizeRows([
       { asset: "EURUSD_otc", timestamp: now / 1000, value: 1.2345 },

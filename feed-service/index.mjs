@@ -43,6 +43,7 @@ const clients = new Set();
 const ingestQueue = [];
 let upstream = null;
 let authTimer = null;
+let ingestInFlight = false;
 
 const server = createServer((request, response) => {
   const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
@@ -109,7 +110,8 @@ function publishTick(tick) {
 }
 
 async function flushIngest() {
-  if (!ingestQueue.length || !INGEST_URL || !INGEST_TOKEN) return;
+  if (ingestInFlight || !ingestQueue.length || !INGEST_URL || !INGEST_TOKEN) return;
+  ingestInFlight = true;
   const batch = ingestQueue.splice(0, 250);
   try {
     const response = await fetch(INGEST_URL, {
@@ -125,6 +127,8 @@ async function flushIngest() {
   } catch (error) {
     state.lastError = error instanceof Error ? error.message : "Market history ingest failed";
     requeueBatch(batch);
+  } finally {
+    ingestInFlight = false;
   }
 }
 

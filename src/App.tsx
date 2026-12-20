@@ -1,0 +1,192 @@
+import { useMemo, useState } from "react";
+import {
+  Activity, BarChart3, Bell, CandlestickChart, ChevronDown, CircleHelp,
+  Clock3, Crosshair, Gauge, LayoutGrid, LineChart, Menu, Search, Settings2,
+  ShieldCheck, SlidersHorizontal, Sparkles, Target, TrendingDown, TrendingUp,
+  UserRound, Wallet, Wifi, Zap
+} from "lucide-react";
+
+type Tab = "market" | "strategies" | "scanner" | "stats" | "profile";
+type Strategy = { name: string; group: string; about: string; tf: string; risk: string };
+
+const strategies: Strategy[] = [
+  { name: "EMA Trend", group: "Тренд", about: "Направление тренда и пересечение быстрых EMA.", tf: "1m · 3m · 5m", risk: "Средний" },
+  { name: "RSI Reversal", group: "Разворот", about: "Поиск выхода из зон перекупленности и перепроданности.", tf: "1m · 5m · 15m", risk: "Высокий" },
+  { name: "Bollinger Breakout", group: "Пробой", about: "Расширение полос и подтверждение импульса.", tf: "1m · 3m · 5m", risk: "Высокий" },
+  { name: "Support / Resistance", group: "Уровни", about: "Реакция цены на локальные уровни и зоны.", tf: "1m · 5m · 15m", risk: "Средний" },
+  { name: "MACD Momentum", group: "Импульс", about: "Смена импульса с фильтром направления.", tf: "3m · 5m · 15m", risk: "Средний" },
+  { name: "SENSEI Hybrid", group: "Комплексная", about: "Комбинация тренда, структуры и волатильности.", tf: "1m · 3m · 5m · 15m", risk: "Настраиваемый" },
+];
+
+const symbols = ["EUR/USD OTC", "GBP/USD OTC", "USD/JPY OTC", "AUD/USD OTC", "EUR/GBP OTC"];
+const nav: { id: Tab; label: string; icon: typeof LayoutGrid }[] = [
+  { id: "market", label: "Рынок", icon: CandlestickChart },
+  { id: "strategies", label: "Стратегии", icon: SlidersHorizontal },
+  { id: "scanner", label: "Сканер", icon: Crosshair },
+  { id: "stats", label: "Статистика", icon: BarChart3 },
+  { id: "profile", label: "Профиль", icon: UserRound },
+];
+
+function App() {
+  const [tab, setTab] = useState<Tab>("market");
+  const [symbol, setSymbol] = useState(symbols[0]);
+  const [timeframe, setTimeframe] = useState("1m");
+  const [expiry, setExpiry] = useState("1 мин");
+  const [query, setQuery] = useState("");
+  const [enabled, setEnabled] = useState<string[]>(["EMA Trend", "RSI Reversal", "SENSEI Hybrid"]);
+  const [filter, setFilter] = useState("Все");
+
+  const filteredStrategies = useMemo(() => strategies.filter((s) =>
+    (filter === "Все" || s.group === filter) && s.name.toLowerCase().includes(query.toLowerCase())
+  ), [filter, query]);
+
+  const toggleStrategy = (name: string) => setEnabled((current) =>
+    current.includes(name) ? current.filter((x) => x !== name) : [...current, name]
+  );
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <Brand />
+        <div className="side-label">ПЛАТФОРМА</div>
+        {nav.map(({ id, label, icon: Icon }) => (
+          <button key={id} className={`side-link ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
+            <Icon size={18} /><span>{label}</span>
+          </button>
+        ))}
+        <div className="sidebar-bottom">
+          <div className="connection"><span className="status-dot" /> Интерфейс запущен</div>
+          <div className="side-help"><CircleHelp size={17} /> Центр помощи</div>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div className="mobile-brand"><Brand /></div>
+          <div className="breadcrumb">SENSEI <span>/</span> {nav.find((n) => n.id === tab)?.label}</div>
+          <div className="top-actions">
+            <div className="mode-pill"><span className="status-dot muted" /> DEMO UI</div>
+            <button className="icon-button" aria-label="Уведомления"><Bell size={18} /></button>
+            <button className="avatar">IR</button>
+          </div>
+        </header>
+
+        <div className="page-content">
+          {tab === "market" && <Market symbol={symbol} setSymbol={setSymbol} timeframe={timeframe} setTimeframe={setTimeframe} expiry={expiry} setExpiry={setExpiry} enabled={enabled} onStrategies={() => setTab("strategies")} />}
+          {tab === "strategies" && <Strategies query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} enabled={enabled} toggle={toggleStrategy} />}
+          {tab === "scanner" && <Scanner enabled={enabled} onStrategies={() => setTab("strategies")} />}
+          {tab === "stats" && <Stats />}
+          {tab === "profile" && <Profile />}
+        </div>
+      </main>
+
+      <nav className="mobile-nav">
+        {nav.map(({ id, label, icon: Icon }) => (
+          <button key={id} className={tab === id ? "selected" : ""} onClick={() => setTab(id)}>
+            <Icon size={19} /><span>{label}</span>
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+function Brand() {
+  return <div className="brand"><div className="brand-mark"><Activity size={19} /></div><div><strong>SENSEI<span> MARKET</span></strong><small>MARKET INTELLIGENCE</small></div></div>;
+}
+
+function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
+  return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
+}
+
+function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry, enabled, onStrategies }: {
+  symbol: string; setSymbol: (v: string) => void; timeframe: string; setTimeframe: (v: string) => void;
+  expiry: string; setExpiry: (v: string) => void; enabled: string[]; onStrategies: () => void;
+}) {
+  const [searchOpen, setSearchOpen] = useState(false);
+  return <>
+    <PageHeading eyebrow="LIVE MARKET WORKSPACE" title="Рынок" description="График, рыночный контекст и сигналы стратегий в одном окне."
+      action={<div className="feed-badge"><span className="status-dot amber" /> Источник данных не подключён</div>} />
+    <section className="market-layout">
+      <div className="panel chart-panel">
+        <div className="chart-top">
+          <div className="asset-select-wrap">
+            <button className="asset-select" onClick={() => setSearchOpen(!searchOpen)}><span className="coin-icon">€</span><span><b>{symbol}</b><small>Валютная пара · OTC</small></span><ChevronDown size={16} /></button>
+            {searchOpen && <div className="asset-menu">{symbols.map((s) => <button key={s} onClick={() => { setSymbol(s); setSearchOpen(false); }}>{s}</button>)}</div>}
+          </div>
+          <div className="chart-meta"><span className="live-indicator" /> ОЖИДАНИЕ ДАННЫХ</div>
+        </div>
+        <div className="chart-toolbar">
+          <div className="timeframes">{["5s", "15s", "1m", "3m", "5m", "15m"].map((t) => <button key={t} className={timeframe === t ? "chosen" : ""} onClick={() => setTimeframe(t)}>{t}</button>)}</div>
+          <button className="tool-button"><Settings2 size={16} /></button>
+        </div>
+        <div className="chart-placeholder">
+          <div className="chart-grid" />
+          <div className="chart-empty-icon"><LineChart size={29} /></div>
+          <b>Ожидаем подключение OTC-котировок</b>
+          <span>Здесь появятся реальные свечи, объём и индикаторы.</span>
+          <small>Демо-свечи не используются — мы не показываем выдуманные цены.</small>
+        </div>
+        <div className="chart-footer"><span><span className="status-dot amber" /> Нет потока котировок</span><span>Таймфрейм графика: <b>{timeframe}</b></span></div>
+      </div>
+      <div className="right-column">
+        <section className="panel signal-panel">
+          <div className="panel-heading"><div><span className="eyebrow">SENSEI SIGNAL</span><h2>Решение системы</h2></div><Sparkles size={18} className="purple" /></div>
+          <div className="signal-wait"><div className="wait-icon"><Clock3 size={22} /></div><b>ОЖИДАНИЕ ДАННЫХ</b><span>Сигнал появится после подключения реального потока и расчёта стратегий.</span></div>
+          <div className="signal-details"><div><span>Активных стратегий</span><b>{enabled.length}</b></div><div><span>Экспирация</span><select value={expiry} onChange={(e) => setExpiry(e.target.value)}><option>15 сек</option><option>30 сек</option><option>1 мин</option><option>2 мин</option><option>3 мин</option><option>5 мин</option></select></div></div>
+          <div className="note">Экспирация выбирается отдельно от таймфрейма графика.</div>
+        </section>
+        <section className="panel active-strategies">
+          <div className="panel-heading"><h2>Мои стратегии</h2><button className="text-button" onClick={onStrategies}>Настроить</button></div>
+          {strategies.filter((s) => enabled.includes(s.name)).slice(0, 4).map((s) => <div className="mini-strategy" key={s.name}><span className="strategy-dot" /><span>{s.name}</span><small>Включена</small></div>)}
+          {enabled.length === 0 && <div className="muted-copy">Стратегии пока не выбраны.</div>}
+        </section>
+      </div>
+    </section>
+    <section className="quick-stats">
+      <Metric icon={<Gauge size={17} />} label="Состояние потока" value="Не подключён" foot="Ожидает настройку источника" />
+      <Metric icon={<Target size={17} />} label="Сигналы сегодня" value="—" foot="Нет реальных наблюдений" />
+      <Metric icon={<Wallet size={17} />} label="Статистика" value="Не рассчитана" foot="До накопления истории" />
+    </section>
+  </>;
+}
+
+function Metric({ icon, label, value, foot }: { icon: React.ReactNode; label: string; value: string; foot: string }) {
+  return <div className="panel metric"><div className="metric-icon">{icon}</div><span>{label}</span><b>{value}</b><small>{foot}</small></div>;
+}
+
+function Strategies({ query, setQuery, filter, setFilter, enabled, toggle }: {
+  query: string; setQuery: (v: string) => void; filter: string; setFilter: (v: string) => void; enabled: string[]; toggle: (v: string) => void;
+}) {
+  const groups = ["Все", "Тренд", "Разворот", "Пробой", "Уровни", "Импульс", "Комплексная"];
+  return <>
+    <PageHeading eyebrow="STRATEGY LAB" title="Библиотека стратегий" description="Выбирай алгоритмы, комбинируй их и настраивай условия анализа." action={<div className="count-pill">{enabled.length} АКТИВНО</div>} />
+    <div className="panel strategy-tools"><div className="search-box"><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Найти стратегию..." /></div><div className="filter-row">{groups.map((g) => <button key={g} className={filter === g ? "filter-active" : ""} onClick={() => setFilter(g)}>{g}</button>)}</div></div>
+    <div className="strategy-grid">{filteredStrategies.map((s, i) => <article className="panel strategy-card" key={s.name}><div className="strategy-card-top"><div className={`strategy-symbol symbol-${i % 4}`}>{i === 0 ? <TrendingUp /> : i === 1 ? <Activity /> : i === 2 ? <Zap /> : <Crosshair />}</div><span className="tag">{s.group}</span></div><h3>{s.name}</h3><p>{s.about}</p><div className="strategy-info"><span>Таймфреймы</span><b>{s.tf}</b></div><div className="strategy-info"><span>Профиль риска</span><b>{s.risk}</b></div><button className={enabled.includes(s.name) ? "toggle-button enabled" : "toggle-button"} onClick={() => toggle(s.name)}><span />{enabled.includes(s.name) ? "Стратегия включена" : "Включить стратегию"}</button></article>)}</div>
+    <div className="disclaimer"><ShieldCheck size={17} /> Результаты стратегий будут отображаться только после тестирования на реальных исторических OTC-данных. Сейчас статистика намеренно не подставляется.</div>
+  </>;
+}
+
+function Scanner({ enabled, onStrategies }: { enabled: string[]; onStrategies: () => void }) {
+  return <>
+    <PageHeading eyebrow="MARKET SCANNER" title="Сканер рынка" description="Поиск сетапов по выбранным инструментам и активным стратегиям." action={<span className="count-pill">{enabled.length} СТРАТЕГИЙ</span>} />
+    <section className="panel scanner-panel"><div className="scanner-visual"><div className="scanner-orbit orbit-one" /><div className="scanner-orbit orbit-two" /><div className="scanner-core"><Crosshair size={30} /></div></div><h2>Сканер ждёт подключение рынка</h2><p>Когда сервер получит OTC-котировки, сканер начнёт проверять выбранные пары и таймфреймы.</p><div className="scanner-checks"><span><i /> Инструменты: {symbols.length}</span><span><i /> Стратегии: {enabled.length}</span><span><i className="pending" /> Котировки: не подключены</span></div><button className="primary-button" onClick={onStrategies}>Настроить стратегии</button></section>
+  </>;
+}
+
+function Stats() {
+  return <>
+    <PageHeading eyebrow="PERFORMANCE CENTER" title="Статистика" description="Проверяемая история сигналов и эффективность каждой стратегии." />
+    <div className="stats-grid"><Metric icon={<Target />} label="Всего сигналов" value="—" foot="Данные ещё не накоплены" /><Metric icon={<TrendingUp />} label="Точность" value="—" foot="Не рассчитывается без выборки" /><Metric icon={<Wallet />} label="Ожидание" value="—" foot="Нет подтверждённых результатов" /></div>
+    <section className="panel empty-history"><BarChart3 size={28} /><h2>История пока пуста</h2><p>Здесь будут результаты с размером выборки, win rate, выплатой, математическим ожиданием и просадкой. Мы не будем рисовать фиктивные проценты.</p></section>
+  </>;
+}
+
+function Profile() {
+  return <>
+    <PageHeading eyebrow="ACCOUNT & CONTROL" title="Профиль" description="Настройки платформы и состояние подключения." />
+    <div className="profile-grid"><section className="panel profile-card"><div className="profile-avatar">IR</div><h2>Владелец платформы</h2><p>Администратор SENSEI MARKET</p><div className="admin-label"><ShieldCheck size={15} /> ADMIN CONSOLE</div></section><section className="panel settings-card"><h2>Состояние системы</h2><div className="setting-line"><span>Веб-интерфейс</span><b className="good">Готов</b></div><div className="setting-line"><span>OTC feed</span><b className="warning">Не подключён</b></div><div className="setting-line"><span>Модуль стратегий</span><b className="good">Базовая структура</b></div><div className="setting-line"><span>Историческая база</span><b className="warning">Не подключена</b></div></section></div>
+  </>;
+}
+
+export default App;

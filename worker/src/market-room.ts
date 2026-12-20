@@ -1,3 +1,4 @@
+import { isClosedBucket } from "./candle-history";
 type Timeframe = "5s" | "15s" | "1m" | "3m" | "5m" | "15m";
 interface NormalizedTick { symbol: string; timestamp: number; price: number; volume?: number; source: string; }
 interface StoredCandle { symbol: string; timeframe: Timeframe; time: number; open: number; high: number; low: number; close: number; volume: number; tickCount: number; }
@@ -82,9 +83,8 @@ export class MarketRoom {
       // A candle is not historical/closed until its timeframe bucket has ended.
       // Excluding the active bucket prevents the UI and backtests from treating a
       // still-changing candle as confirmed history after a page reload.
-      const currentBucketStart = Math.floor(Date.now() / FRAME_MS[timeframe]) * FRAME_MS[timeframe];
       const candles = [...stored.values()]
-        .filter((candle) => candle.time < before && candle.time < currentBucketStart)
+        .filter((candle) => candle.time < before && isClosedBucket(candle.time, timeframe))
         .slice(0, limit)
         .sort((a, b) => a.time - b.time);
       return Response.json({ symbol, timeframe, candles }, { headers: { "cache-control": "no-store" } });

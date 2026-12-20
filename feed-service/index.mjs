@@ -168,6 +168,7 @@ const server = createServer(async (request, response) => {
       symbols: state.symbols,
       lastError: state.lastError,
       historyIngestConfigured: Boolean(INGEST_URL && INGEST_TOKEN),
+      ownerSessionStoreConfigured: Boolean(INGEST_URL && INGEST_TOKEN),
       browserBridgeConfigured: Boolean(BRIDGE_INGEST_TOKEN),
       browserBridge: {
         ...bridgeDiagnostics,

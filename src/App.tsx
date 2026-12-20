@@ -1,6 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { Timeframe } from "./core/market/types";
+import type { Candle, MarketTick, StrategySignal, Timeframe } from "./core/market/types";
+import { CandleAggregator } from "./core/market/candles";
+import { evaluateStrategy, STRATEGIES } from "./core/strategies/engine";
 const MarketChart = lazy(() => import("./components/MarketChart").then((module) => ({ default: module.MarketChart })));
 import {
   Activity, BarChart3, Bell, CandlestickChart, ChevronDown, CircleHelp,
@@ -40,6 +42,32 @@ function App() {
   const [enabled, setEnabled] = useState<string[]>(["EMA Trend", "RSI Reversal", "SENSEI Hybrid"]);
   const [filter, setFilter] = useState("Все");
   const [marketHealth, setMarketHealth] = useState<MarketHealth>({ status: "checking" });
+  const [closedCandles, setClosedCandles] = useState<Candle[]>([]);
+  const aggregatorRef = useRef<{ key: string; aggregator: CandleAggregator } | null>(null);
+  const marketSymbol = symbol.replace(/[\\/ ]/g, "").replace("OTC", "_otc");
+
+  useEffect(() => {
+    aggregatorRef.current = { key: `${marketSymbol}:${timeframe}`, aggregator: new CandleAggregator() };
+    setClosedCandles([]);
+  }, [marketSymbol, timeframe]);
+
+  const handleMarketTick = useCallback((tick: MarketTick) => {
+    if (tick.symbol !== marketSymbol) return;
+    const key = `${marketSymbol}:${timeframe}`;
+    if (!aggregatorRef.current || aggregatorRef.current.key !== key) {
+      aggregatorRef.current = { key, aggregator: new CandleAggregator() };
+    }
+    const completed = aggregatorRef.current.aggregator.push(tick, timeframe);
+    if (completed) setClosedCandles((current) => [...current.slice(-499), completed]);
+  }, [marketSymbol, timeframe]);
+
+  const activeSignals = useMemo(() => enabled.flatMap((name) => {
+    const definition = STRATEGIES.find((strategy) => strategy.name === name);
+    return definition ? [evaluateStrategy(definition.id, { symbol: marketSymbol, timeframe, candles: closedCandles })] : [];
+  }), [enabled, marketSymbol, timeframe, closedCandles]);
+  const bestSignal: StrategySignal | null = useMemo(() => activeSignals
+    .filter((item) => item.direction !== "WAIT")
+    .sort((a, b) => b.score - a.score)[0] ?? null, [activeSignals]);
 
   useEffect(() => {
     let active = true;
@@ -90,7 +118,7 @@ function App() {
         </header>
 
         <div className="page-content">
-          {tab === "market" && <Market symbol={symbol} setSymbol={setSymbol} timeframe={timeframe} setTimeframe={setTimeframe} expiry={expiry} setExpiry={setExpiry} enabled={enabled} health={marketHealth} onStrategies={() => setTab("strategies")} />}
+          {tab === "market" && <Market symbol={symbol} setSymbol={setSymbol} timeframe={timeframe} setTimeframe={setTimeframe} expiry={expiry} setExpiry={setExpiry} enabled={enabled} health={marketHealth} bestSignal={bestSignal} candleCount={closedCandles.length} onTick={handleMarketTick} onStrategies={() => setTab("strategies")} />}
           {tab === "strategies" && <Strategies query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} enabled={enabled} toggle={toggleStrategy} />}
           {tab === "scanner" && <Scanner enabled={enabled} onStrategies={() => setTab("strategies")} />}
           {tab === "stats" && <Stats />}
@@ -117,9 +145,10 @@ function PageHeading({ eyebrow, title, description, action }: { eyebrow: string;
   return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
 }
 
-function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry, enabled, health, onStrategies }: {
+function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry, enabled, health, bestSignal, candleCount, onTick, onStrategies }: {
   symbol: string; setSymbol: (v: string) => void; timeframe: Timeframe; setTimeframe: (v: Timeframe) => void;
-  expiry: string; setExpiry: (v: string) => void; enabled: string[]; health: MarketHealth; onStrategies: () => void;
+  expiry: string; setExpiry: (v: string) => void; enabled: string[]; health: MarketHealth;
+  bestSignal: StrategySignal | null; candleCount: number; onTick: (tick: MarketTick) => void; onStrategies: () => void;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const marketSymbol = symbol.replace(/[\/ ]/g, "").replace("OTC", "_otc");
@@ -142,16 +171,16 @@ function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry,
           <button className="tool-button"><Settings2 size={16} /></button>
         </div>
         <div className="chart-placeholder">
-          <Suspense fallback={<div className="chart-loading">Подготовка графика…</div>}><MarketChart symbol={symbol} timeframe={timeframe} /></Suspense>
+          <Suspense fallback={<div className="chart-loading">Подготовка графика…</div>}><MarketChart symbol={symbol} timeframe={timeframe} onTick={onTick} /></Suspense>
         </div>
         <div className="chart-footer"><span><span className={`status-dot ${connected ? "" : "amber"}`} /> {connected ? "Поток котировок активен" : "Нет потока котировок"}</span><span>Таймфрейм графика: <b>{timeframe}</b></span></div>
       </div>
       <div className="right-column">
         <section className="panel signal-panel">
           <div className="panel-heading"><div><span className="eyebrow">SENSEI SIGNAL</span><h2>Решение системы</h2></div><Sparkles size={18} className="purple" /></div>
-          <div className="signal-wait"><div className="wait-icon"><Clock3 size={22} /></div><b>ОЖИДАНИЕ ДАННЫХ</b><span>Сигнал появится после подключения реального потока и расчёта стратегий.</span></div>
+          <div className={`signal-wait ${bestSignal ? "signal-ready" : ""}`}><div className="wait-icon"><Clock3 size={22} /></div><b>{bestSignal ? (bestSignal.direction === "CALL" ? "ПОКУПАТЬ" : "ПРОДАВАТЬ") : candleCount < 35 ? "НАКОПЛЕНИЕ ИСТОРИИ" : "НЕТ СИГНАЛА"}</b><span>{bestSignal ? `${bestSignal.strategyId} · совпадение условий ${bestSignal.score}/100. ${bestSignal.reasons.slice(0, 2).join(" · ")}` : `Закрытых свечей: ${candleCount}. Для первых расчётов стратегии нужно накопить историю.`}</span></div>
           <div className="signal-details"><div><span>Активных стратегий</span><b>{enabled.length}</b></div><div><span>Экспирация</span><select value={expiry} onChange={(e) => setExpiry(e.target.value)}><option>15 сек</option><option>30 сек</option><option>1 мин</option><option>2 мин</option><option>3 мин</option><option>5 мин</option></select></div></div>
-          <div className="note">Экспирация выбирается отдельно от таймфрейма графика.</div>
+          <div className="note">{bestSignal?.suggestedExpirySeconds ? `Подсказка стратегии: ${bestSignal.suggestedExpirySeconds >= 60 ? `${Math.round(bestSignal.suggestedExpirySeconds / 60)} мин` : `${bestSignal.suggestedExpirySeconds} сек`}. Таймфрейм графика ${timeframe} не меняет выбранную экспирацию.` : "Экспирация выбирается отдельно от таймфрейма графика. Подсказка появится вместе с сигналом."}</div>
         </section>
         <section className="panel active-strategies">
           <div className="panel-heading"><h2>Мои стратегии</h2><button className="text-button" onClick={onStrategies}>Настроить</button></div>

@@ -68,6 +68,7 @@ export class MarketRoom {
       return Response.json({
         service: "SENSEI MARKET API",
         status: "online",
+        ownerSessionStorage: "encrypted-durable-object",
         marketFeed: fresh.length ? "connected" : "not_connected",
         connectedSymbols: fresh.map((tick) => tick.symbol),
         lastTickAt: fresh.length ? Math.max(...fresh.map((tick) => tick.timestamp)) : null,

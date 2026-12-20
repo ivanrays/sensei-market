@@ -45,13 +45,8 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({
-        service: "SENSEI MARKET API",
-        status: "online",
-        marketFeed: "not_connected",
-        message: "API доступен. Источник OTC-котировок ещё не подключён.",
-        serverTime: Date.now(),
-      });
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/health");
     }
 
     if (url.pathname === "/api/internal/ticks" && request.method === "POST") {

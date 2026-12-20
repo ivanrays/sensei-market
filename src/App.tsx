@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import type { Timeframe } from "./core/market/types";
+import { MarketChart } from "./components/MarketChart";
 import {
   Activity, BarChart3, Bell, CandlestickChart, ChevronDown, CircleHelp,
   Clock3, Crosshair, Gauge, LayoutGrid, LineChart, Search, Settings2,
@@ -31,7 +33,7 @@ const nav: { id: Tab; label: string; icon: typeof LayoutGrid }[] = [
 function App() {
   const [tab, setTab] = useState<Tab>("market");
   const [symbol, setSymbol] = useState(symbols[0]);
-  const [timeframe, setTimeframe] = useState("1m");
+  const [timeframe, setTimeframe] = useState<Timeframe>("1m");
   const [expiry, setExpiry] = useState("1 мин");
   const [query, setQuery] = useState("");
   const [enabled, setEnabled] = useState<string[]>(["EMA Trend", "RSI Reversal", "SENSEI Hybrid"]);
@@ -97,7 +99,7 @@ function PageHeading({ eyebrow, title, description, action }: { eyebrow: string;
 }
 
 function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry, enabled, onStrategies }: {
-  symbol: string; setSymbol: (v: string) => void; timeframe: string; setTimeframe: (v: string) => void;
+  symbol: string; setSymbol: (v: string) => void; timeframe: Timeframe; setTimeframe: (v: Timeframe) => void;
   expiry: string; setExpiry: (v: string) => void; enabled: string[]; onStrategies: () => void;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -118,11 +120,14 @@ function Market({ symbol, setSymbol, timeframe, setTimeframe, expiry, setExpiry,
           <button className="tool-button"><Settings2 size={16} /></button>
         </div>
         <div className="chart-placeholder">
+          <MarketChart symbol={symbol} timeframe={timeframe} />
           <div className="chart-grid" />
-          <div className="chart-empty-icon"><LineChart size={29} /></div>
-          <b>Ожидаем подключение OTC-котировок</b>
-          <span>Здесь появятся реальные свечи, объём и индикаторы.</span>
-          <small>Демо-свечи не используются — мы не показываем выдуманные цены.</small>
+          <div className="chart-empty-state">
+            <div className="chart-empty-icon"><LineChart size={29} /></div>
+            <b>Ожидаем подключение OTC-котировок</b>
+            <span>Графический движок готов. Реальные свечи появятся после подключения собственного потока Pocket Option.</span>
+            <small>Публичные демо-котировки и выдуманные цены не используются.</small>
+          </div>
         </div>
         <div className="chart-footer"><span><span className="status-dot amber" /> Нет потока котировок</span><span>Таймфрейм графика: <b>{timeframe}</b></span></div>
       </div>

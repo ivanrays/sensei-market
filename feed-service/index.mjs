@@ -123,7 +123,7 @@ async function flushIngest() {
     }
   } catch (error) {
     state.lastError = error instanceof Error ? error.message : "Market history ingest failed";
-    ingestQueue.unshift(...batch);
+    requeueBatch(batch);
   }
 }
 

@@ -74,7 +74,7 @@
       onerror: () => { rejected++; },
       ontimeout: () => { rejected++; }
     });
-    if (queue.length) flushTimer = setTimeout(flush, 250);
+    if (queue.length) flushTimer = setTimeout(flush, 1000);
   }
 
   function handleMessage(socket, raw) {
@@ -82,7 +82,7 @@
     const item = parseMarketFrame(raw);
     if (!item) return;
     if (queue.length < 1000) queue.push(item);
-    if (!flushTimer) flushTimer = setTimeout(flush, 200);
+    if (!flushTimer) flushTimer = setTimeout(flush, 1000);
   }
 
   const originalAddEventListener = NativeWebSocket.prototype.addEventListener;

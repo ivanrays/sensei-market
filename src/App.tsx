@@ -47,8 +47,45 @@ function App() {
   const marketSymbol = symbol.replace(/[\\/ ]/g, "").replace("OTC", "_otc");
 
   useEffect(() => {
+    let active = true;
     aggregatorRef.current = { key: `${marketSymbol}:${timeframe}`, aggregator: new CandleAggregator() };
     setClosedCandles([]);
+    const loadStoredHistory = async () => {
+      try {
+        const response = await fetch(`/api/market/${encodeURIComponent(marketSymbol)}/candles?timeframe=${timeframe}&limit=500`, { cache: "no-store" });
+        if (!response.ok) return;
+        const payload = await response.json() as { candles?: unknown[] };
+        if (!Array.isArray(payload.candles)) return;
+        const history = payload.candles.flatMap((item): Candle[] => {
+          if (!item || typeof item !== "object") return [];
+          const row = item as Record<string, unknown>;
+          if ([row.time, row.open, row.high, row.low, row.close, row.volume].some((value) => typeof value !== "number" || !Number.isFinite(value))) return [];
+          return [{
+            symbol: marketSymbol,
+            timeframe,
+            timestamp: row.time as number,
+            open: row.open as number,
+            high: row.high as number,
+            low: row.low as number,
+            close: row.close as number,
+            volume: row.volume as number,
+            tickCount: typeof row.tickCount === "number" ? row.tickCount : 0,
+            isClosed: true,
+          }];
+        });
+        if (active && history.length) {
+          setClosedCandles((current) => {
+            const byTime = new Map(current.map((candle) => [candle.timestamp, candle]));
+            for (const candle of history) if (!byTime.has(candle.timestamp)) byTime.set(candle.timestamp, candle);
+            return [...byTime.values()].sort((a, b) => a.timestamp - b.timestamp).slice(-500);
+          });
+        }
+      } catch {
+        // The live feed can still build a fresh candle history if stored bars are unavailable.
+      }
+    };
+    void loadStoredHistory();
+    return () => { active = false; };
   }, [marketSymbol, timeframe]);
 
   const handleMarketTick = useCallback((tick: MarketTick) => {

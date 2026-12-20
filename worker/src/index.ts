@@ -58,6 +58,8 @@ export default {
       if (!expected || authorization !== `Bearer ${expected}`) {
         return json({ error: "Unauthorized" }, 401);
       }
+      const contentLength = Number(request.headers.get("content-length") ?? 0);
+      if (contentLength > 128_000) return json({ error: "Payload too large" }, 413);
       let payload: unknown;
       try {
         payload = await request.json();

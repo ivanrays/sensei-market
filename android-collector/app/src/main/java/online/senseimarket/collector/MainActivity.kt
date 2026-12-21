@@ -386,7 +386,8 @@ class MainActivity : Activity() {
                     val id = value.optInt("id", value.optInt("assetId", -1))
                     val rawSymbol = sequenceOf("name", "symbol", "asset", "ticker")
                         .map { value.optString(it, "") }.firstOrNull { it.isNotBlank() }.orEmpty()
-                    val symbol = rawSymbol.removePrefix("#").uppercase()
+                    val upperSymbol = rawSymbol.removePrefix("#").uppercase()
+                    val symbol = if (upperSymbol.endsWith("_OTC")) upperSymbol.dropLast(4) + "_otc" else upperSymbol
                     if (id >= 0 && ASSET_SYMBOL.matches(symbol)) {
                         synchronized(assetNames) { assetNames[id] = symbol }
                     }
@@ -564,7 +565,7 @@ class MainActivity : Activity() {
     companion object {
         private const val POCKET_TIMESTAMP_OFFSET_SECONDS = 0L
         private val SYMBOL = Regex("^[A-Z]{6}(?:_otc)?$")
-        private val ASSET_SYMBOL = Regex("^[A-Z0-9]{1,20}(?:_OTC)?$")
+        private val ASSET_SYMBOL = Regex("^[A-Z0-9]{1,20}(?:_otc|_OTC)?$")
         private const val BRIDGE_SCRIPT = """
 (() => {
   if (window.__SENSEI_PTR_MARKET_BRIDGE__) return;
@@ -583,7 +584,7 @@ class MainActivity : Activity() {
     const start = text.indexOf('['); if (start < 0) return null;
     try { const prefix = text.slice(0, start), packet = JSON.parse(text.slice(start)); if (!Array.isArray(packet) || typeof packet[0] !== 'string') return null; const match = prefix.match(/^45(\d+)-/); return { event: packet[0], payload: packet[1], packet, attachments: match ? Number(match[1]) : 0 }; } catch (_) { return null; }
   }
-  function normalizeSymbol(value) { const s = String(value || '').replace(/^#/, '').trim().toUpperCase(); return /^[A-Z]{6}(?:_OTC)?$/.test(s) ? s : ''; }
+  function normalizeSymbol(value) { const s = String(value || '').replace(/^#/, '').trim().toUpperCase(); if (/^[A-Z]{6}_OTC$/.test(s)) return s.slice(0, 6) + '_otc'; return /^[A-Z]{6}$/.test(s) ? s : ''; }
   function rememberAssets(value, depth = 0) {
     if (depth > 12 || value == null) return;
     if (Array.isArray(value)) {
@@ -597,7 +598,7 @@ class MainActivity : Activity() {
     }
   }
   function collectSymbols() {
-    scanAssets = [...new Set(assetNames.values())].filter(s => s.endsWith('_OTC')).sort();
+    scanAssets = [...new Set(assetNames.values())].filter(s => s.endsWith('_otc')).sort();
     if (scanIndex >= scanAssets.length) scanIndex = 0;
     diag('ptr-assets', 'OTC assets=' + scanAssets.length);
     if (scannerReady && !pendingAsset) scanNext();

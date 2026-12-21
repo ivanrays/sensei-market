@@ -650,7 +650,7 @@ class MainActivity : Activity() {
   }
   function findSymbol(v, depth = 0) {
     if (depth > 8 || v == null) return '';
-    if (Array.isArray(v)) { for (const item of v) { const found = findSymbol(item, depth + 1); if (found) return found; } return ''; }
+    if (Array.isArray(v)) { if (v.length >= 3 && typeof v[0] === 'string') { const direct = normalizeSymbol(v[0]); if (direct) return direct; } for (const item of v) { const found = findSymbol(item, depth + 1); if (found) return found; } return ''; }
     if (typeof v === 'object') {
       const own = normalizeSymbol(v.asset ?? v.symbol ?? v.ticker);
       if (own) return own;

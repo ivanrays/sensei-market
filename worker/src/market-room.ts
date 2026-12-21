@@ -187,7 +187,6 @@ export class MarketRoom {
                 const idx = candidate.index;
                 const entryIndex = idx + 1, exitIndex = entryIndex + barsToExpiry - 1;
                 if (exitIndex >= candles.length) { skippedExpirations += 1; continue; }
-                if (exitIndex >= candles.length) { skippedExpirations += 1; continue; }
                 let contiguous = candles[entryIndex].timestamp - candles[idx].timestamp === barMs;
                 for (let cursor = entryIndex + 1; contiguous && cursor <= exitIndex; cursor += 1) contiguous = candles[cursor].timestamp - candles[cursor - 1].timestamp === barMs;
                 if (!contiguous) { skippedGaps += 1; row.skippedGaps += 1; continue; }

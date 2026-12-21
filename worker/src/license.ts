@@ -32,7 +32,7 @@ export function hasPremiumDevicePair(
   return new Set(String(configuredPairs ?? "").split(",").map((value) => value.trim()).filter(Boolean)).has(target);
 }
 
-/** Automated execution stays disabled until the original signal protocol is ported and validated. */
+/** Premium automated execution is restricted to DEMO; real-account execution remains disabled. */
 export function buildSenseiEntitlement(premium: boolean): SenseiEntitlement {
   return {
     plan: premium ? "PREMIUM" : "FREE",

@@ -59,6 +59,8 @@ class MainActivity : Activity() {
     private val chaforBinaryCount = AtomicInteger(0)
     private val unmappedBinaryCount = AtomicInteger(0)
     @Volatile private var lastBinaryLength = 0
+    @Volatile private var lastBinaryHex = "нет"
+    @Volatile private var lastBinaryHeader = "нет"
     @Volatile private var lastPayloadShape = "нет"
     @Volatile private var lastDiagnostic = "ожидание"
     @Volatile private var documentStartSupported = false
@@ -185,6 +187,8 @@ class MainActivity : Activity() {
             appendLine("Chafor frames: ${chaforBinaryCount.get()}")
             appendLine("Неизвестный asset ID: ${unmappedBinaryCount.get()}")
             appendLine("Последний размер бинарного пакета: $lastBinaryLength")
+            appendLine("Первые 38 байт (HEX): $lastBinaryHex")
+            appendLine("Заголовок binary Socket.IO: $lastBinaryHeader")
             appendLine("Активов сопоставлено: ${assetNames.size}")
             appendLine("Кандидатов тиков: ${tickCandidates.get()}")
             appendLine("Без символа: ${missingSymbolCandidates.get()}")
@@ -219,6 +223,7 @@ class MainActivity : Activity() {
             when (kind) {
                 "ws-created" -> socketCount.incrementAndGet()
                 "ws-message", "ws-binary" -> messageCount.incrementAndGet()
+                "binary-event-header" -> lastBinaryHeader = detail.take(500)
                 "event-seen" -> {
                     parsedEventCount.incrementAndGet()
                     lastEventName = detail.take(48)
@@ -260,7 +265,9 @@ class MainActivity : Activity() {
                 val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
                 binaryFrameCount.incrementAndGet()
                 lastBinaryLength = bytes.size
-                val prefix = bytes.take(12).joinToString(" ") { "%02x".format(it) }
+                val prefix = bytes.take(38).joinToString(" ") { "%02x".format(it) }
+                lastBinaryHex = prefix
+                lastBinaryHeader = "$eventName payload=${payload.take(400)}"
                 lastDiagnostic = "$eventName attachment: ${bytes.size} байт [$prefix]"
                 val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
                 if (bytes.size >= 36) {
@@ -545,7 +552,7 @@ class MainActivity : Activity() {
                   if (binaryHeader) {
                     const attachments = Number(binaryHeader[1]);
                     const name = parsed[0];
-                    diag('binary-event-header', name + ' attachments=' + attachments);
+                    diag('binary-event-header', name + ' attachments=' + attachments + ' payload=' + JSON.stringify(parsed[1]).slice(0, 400));
                     if (allowed.has(name) && attachments > 0 && attachments < 16) {
                       wsState.pendingBinary = { name, payload: parsed[1], remaining: attachments };
                     }

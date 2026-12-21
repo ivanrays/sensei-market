@@ -492,7 +492,7 @@ class MainActivity : Activity() {
 
     private fun normalizeMarketTime(value: Double, sourceEvent: String): Long {
         val raw = value.toLong()
-        val rawSeconds = if (raw > 99_999_999_999L) raw / 1000L else raw
+        val rawSeconds = when { raw > 1_000_000_000_000_000L -> raw / 1_000_000L; raw > 99_999_999_999L -> raw / 1000L; else -> raw }
         val nowMs = System.currentTimeMillis()
         val rawOffset = rawSeconds - nowMs / 1000L
         val live = sourceEvent == "updateStream"

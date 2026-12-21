@@ -75,6 +75,10 @@ bridge = replaceRequired(bridge,
   "fetch('https://api.pockettraderobot.online/api/v1/trading/consume',",
   "fetch('" + apiBase + "/api/v1/trading/consume',",
   "MAIN-world execution consume");
+bridge = replaceRequired(bridge,
+  "    if (state.account.isDemo == null) throw new Error('Не удалось определить режим счёта DEMO/REAL. Переключите счёт в терминале и подключитесь повторно.');",
+  "    if (permit.isDemo !== true || permit.accountMode !== 'DEMO' || state.account.isDemo !== true) throw new Error('SENSEI: автоматическое исполнение разрешено только на DEMO-счёте. Сделка не отправлена.');",
+  "DEMO-only broker execution guard");
 write("page-bridge.js", bridge);
 
 let background = read("background.js");

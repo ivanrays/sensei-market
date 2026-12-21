@@ -1,7 +1,7 @@
 import { isClosedBucket } from "./candle-history";
 type Timeframe = "5s" | "15s" | "1m" | "3m" | "5m" | "15m";
 interface NormalizedTick { symbol: string; timestamp: number; price: number; volume?: number; source: string; }
-interface StoredCandle { symbol: string; timeframe: Timeframe; time: number; open: number; high: number; low: number; close: number; volume: number; tickCount: number; }
+interface StoredCandle { symbol: string; timeframe: Timeframe; time: number; open: number; high: number; low: number; close: number; volume: number; tickCount: number; firstTickAt?: number; lastTickAt?: number; }
 interface Snapshot { symbol: string; connected: boolean; lastTickAt: number | null; lastPrice: number | null; source: string | null; }
 const FRAME_MS: Record<Timeframe, number> = { "5s": 5_000, "15s": 15_000, "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000 };
 const FRAMES = Object.keys(FRAME_MS) as Timeframe[];
@@ -12,6 +12,8 @@ function candleKey(symbol: string, timeframe: Timeframe, time: number): string {
 export class MarketRoom {
   private readonly sockets = new Map<WebSocket, string>();
   private readonly latest = new Map<string, NormalizedTick>();
+  private readonly historySeen = new Set<string>();
+  private readonly historySeenQueue: string[] = [];
   constructor(private readonly state: DurableObjectState) {}
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -37,7 +39,15 @@ export class MarketRoom {
         // Historical scanner batches backfill OHLC storage only. They must never
         // replace the live snapshot or make the feed appear connected.
         if (tick.source === "pocket-option-history") {
-          await this.persistCandles(tick);
+          const key = `${tick.symbol}|${tick.timestamp}|${tick.price}`;
+          if (this.historySeen.has(key)) continue;
+          this.historySeen.add(key);
+          this.historySeenQueue.push(key);
+          if (this.historySeenQueue.length > 50_000) {
+            const expired = this.historySeenQueue.shift();
+            if (expired) this.historySeen.delete(expired);
+          }
+          await this.persistCandles(tick, true);
           accepted += 1;
           continue;
         }
@@ -98,15 +108,41 @@ export class MarketRoom {
     }
     return new Response("Not found", { status: 404 });
   }
-  private async persistCandles(tick: NormalizedTick): Promise<void> {
+  private async persistCandles(tick: NormalizedTick, historical = false): Promise<void> {
     for (const timeframe of FRAMES) {
       const duration = FRAME_MS[timeframe];
       const time = Math.floor(tick.timestamp / duration) * duration;
       const key = candleKey(tick.symbol, timeframe, time);
       const previous = await this.state.storage.get<StoredCandle>(key);
+      const firstTickAt = previous?.firstTickAt ?? (historical ? Number.MAX_SAFE_INTEGER : time);
+      const lastTickAt = previous?.lastTickAt ?? (historical ? Number.MAX_SAFE_INTEGER : time);
+      const earlier = tick.timestamp < firstTickAt;
+      const later = !historical || tick.timestamp >= lastTickAt;
       const candle: StoredCandle = previous
-        ? { ...previous, high: Math.max(previous.high, tick.price), low: Math.min(previous.low, tick.price), close: tick.price, volume: previous.volume + Math.max(0, tick.volume ?? 0), tickCount: previous.tickCount + 1 }
-        : { symbol: tick.symbol, timeframe, time, open: tick.price, high: tick.price, low: tick.price, close: tick.price, volume: Math.max(0, tick.volume ?? 0), tickCount: 1 };
+        ? {
+            ...previous,
+            open: earlier ? tick.price : previous.open,
+            high: Math.max(previous.high, tick.price),
+            low: Math.min(previous.low, tick.price),
+            close: later ? tick.price : previous.close,
+            volume: previous.volume + (historical ? 0 : Math.max(0, tick.volume ?? 0)),
+            tickCount: previous.tickCount + (historical ? 0 : 1),
+            firstTickAt: earlier ? tick.timestamp : firstTickAt,
+            lastTickAt: historical && lastTickAt === Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : Math.max(lastTickAt, tick.timestamp),
+          }
+        : {
+            symbol: tick.symbol,
+            timeframe,
+            time,
+            open: tick.price,
+            high: tick.price,
+            low: tick.price,
+            close: tick.price,
+            volume: historical ? 0 : Math.max(0, tick.volume ?? 0),
+            tickCount: historical ? 0 : 1,
+            firstTickAt: tick.timestamp,
+            lastTickAt: tick.timestamp,
+          };
       await this.state.storage.put(key, candle);
     }
   }

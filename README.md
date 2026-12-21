@@ -64,3 +64,30 @@ The Worker aggregates accepted ticks into 5s, 15s, 1m, 3m, 5m and 15m candles an
 ## Feed provider gate
 
 The ingestion endpoint is a transport boundary, not a market-data source. A production upstream provider still has to be identified and verified for freshness, stability, redistribution and commercial-use permission. Until then, real-time OTC quotes are unavailable; the application must not pretend otherwise.
+
+## Pocket TRADE ROBOT compatibility port (in progress)
+
+The `pocket-trade-robot-port` branch adds the first server-side compatibility layer:
+
+- `POST /api/v1/device/bootstrap` creates a SENSEI-owned device session.
+- `POST /api/v1/device/heartbeat` validates that session and returns its server-owned entitlement.
+- Premium is never accepted from a client-supplied `premium` or `plan` field. It is granted only when the Pocket UID or installation ID appears in a server-side allowlist.
+- The initial entitlement intentionally keeps `autoTrading`, `realTrading`, and `remoteControl` disabled. Trade permits, ticket consumption, signal-ticket delivery, custom strategies, remote control and Strategy Tester are not yet ported; the compatibility layer must not pretend those systems are operational.
+
+### Server-side Premium allowlist
+
+Configure these Cloudflare Worker environment variables (comma-separated values):
+
+- `SENSEI_PREMIUM_POCKET_UIDS`
+- `SENSEI_PREMIUM_INSTALLATION_IDS`
+
+Do not put these values in browser code. Do not enable public self-service Premium claims. For a private personal deployment, add only the intended Pocket UID or installation ID to the Worker secret/configuration and redeploy.
+
+### Porting sequence
+
+1. Preserve the original MV3 extension files and add a SENSEI server profile.
+2. Point the original API client at the SENSEI Worker; remove all fallback requests to the vendor's API/remote hosts.
+3. Complete and test account/session, entitlement, strategies, strategy tester, notifications and signal streaming contracts.
+4. Implement trade permits and ticket consumption only after a separate server-side risk/authorization design and Demo validation.
+5. Package and test the original extension in a real MV3-capable browser. A WebView wrapper is not a substitute for an MV3 service worker.
+

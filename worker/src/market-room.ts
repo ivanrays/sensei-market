@@ -80,7 +80,7 @@ export class MarketRoom {
       }
       const ticket = `snt_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
       const expiresAt = Date.now() + 30_000;
-      const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, asset, action, amount, duration, expiresAt, consumed: false };
+      const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, asset, action, amount, duration, accountMode: "DEMO", isDemo: true, expiresAt, consumed: false };
       await this.state.storage.put(`license:ticket:${ticket}`, ticketData);
       await this.state.storage.put(duplicateKey, { ticket, expiresAt });
       await this.scheduleCleanupAt(expiresAt);
@@ -92,14 +92,31 @@ export class MarketRoom {
       if (!ticket.startsWith("snt_")) return Response.json({ ok: false, error: "TRADE_TICKET_REJECTED" }, { status: 403 });
       const key = `license:ticket:${ticket}`;
       const data = await this.state.storage.transaction(async (txn) => {
-        const current = await txn.get<{ expiresAt: number; consumed: boolean; requestId: string; pocketUid: string }>(key);
+        const current = await txn.get<{
+          expiresAt: number; consumed: boolean; requestId: string; pocketUid: string;
+          asset: string; action: string; amount: number; duration: number;
+          accountMode: "DEMO"; isDemo: true;
+        }>(key);
         if (!current || current.consumed || current.expiresAt <= Date.now()) return null;
         current.consumed = true;
         await txn.put(key, current);
         return current;
       });
       if (!data) return Response.json({ ok: false, error: "TRADE_TICKET_EXPIRED_OR_USED" }, { status: 403 });
-      return Response.json({ ok: true, requestId: data.requestId, consumedAt: Date.now() });
+      // The MAIN-world broker bridge validates every field against the request
+      // before it sends openOrder. Return the exact server-authorized payload;
+      // returning only requestId made the original execution client reject it.
+      return Response.json({
+        ok: true,
+        requestId: data.requestId,
+        asset: data.asset,
+        action: data.action === "PUT" || data.action === "DOWN" || data.action === "SELL" ? "put" : "call",
+        amount: data.amount,
+        duration: data.duration,
+        accountMode: data.accountMode,
+        isDemo: data.isDemo,
+        consumedAt: Date.now()
+      });
     }
     if (url.pathname === "/license/report" && request.method === "POST") {
       const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();

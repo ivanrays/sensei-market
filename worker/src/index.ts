@@ -167,6 +167,31 @@ export default {
     }
 
 
+
+    if (url.pathname === "/api/v1/strategies/custom" && request.method === "POST") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
+      let payload: Record<string, unknown>;
+      try { payload = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      const response = await env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/strategies/custom", {
+        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      return new Response(response.body, { status: response.status, headers: response.headers });
+    }
+
+    if (url.pathname.startsWith("/api/v1/strategies/custom/") && request.method === "DELETE") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
+      const strategyId = decodeURIComponent(url.pathname.slice("/api/v1/strategies/custom/".length));
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/strategies/custom/" + encodeURIComponent(strategyId), {
+        method: "DELETE", headers: { authorization: `Bearer ${token}` }
+      });
+    }
+
     if (url.pathname === "/api/v1/ws/ticket" && request.method === "POST") {
       const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       if (!token) return json({ error: "SESSION_REQUIRED" }, 401);

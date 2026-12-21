@@ -28,9 +28,10 @@ export class MarketRoom {
       await this.state.storage.put(`license:session:${sessionToken}`, {
         pocketUid, installationId, entitlement: body.entitlement, createdAt: now, lastSeenAt: now
       });
+      const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${pocketUid}:` });
       return Response.json({
         ok: true, sessionToken, entitlement: body.entitlement,
-        strategies: [], deletedCustomStrategyIds: [], notifications: [],
+        strategies: [...storedStrategies.values()], deletedCustomStrategyIds: [], notifications: [],
         wsUrl: null
       }, { headers: { "cache-control": "no-store" } });
     }
@@ -44,7 +45,8 @@ export class MarketRoom {
       }
       session.lastSeenAt = Date.now();
       await this.state.storage.put(key, session);
-      return Response.json({ ok: true, entitlement: session.entitlement, strategies: [], deletedCustomStrategyIds: [], notifications: [] }, {
+      const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${session.pocketUid}:` });
+      return Response.json({ ok: true, entitlement: session.entitlement, strategies: [...storedStrategies.values()], deletedCustomStrategyIds: [], notifications: [] }, {
         headers: { "cache-control": "no-store" }
       });
     }

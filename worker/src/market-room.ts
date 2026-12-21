@@ -303,7 +303,7 @@ export class MarketRoom {
       const ticket = url.searchParams.get("ticket") ?? "";
       const ticketKey = `license:ws-ticket:${ticket}`;
       const ticketData = await this.state.storage.transaction(async (txn) => {
-        const current = await txn.get<{ expiresAt: number; used: boolean }>(ticketKey);
+        const current = await txn.get<{ expiresAt: number; used: boolean; pocketUid: string; entitlement?: Record<string, unknown> }>(ticketKey);
         if (!current || current.used || current.expiresAt <= Date.now()) return null;
         current.used = true;
         await txn.put(ticketKey, current);
@@ -315,11 +315,14 @@ export class MarketRoom {
       server.accept();
       server.addEventListener("close", () => this.sockets.delete(server));
       server.addEventListener("error", () => this.sockets.delete(server));
-      this.sockets.set(server, symbol);
-      const latest = this.latest.get(symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${symbol}`) ?? null;
+      const socketState = { symbol, pocketUid: ticketData.pocketUid, assets: symbol ? [symbol] : [], strategyIds: [] as string[], period: 60, duration: 60, strategyMode: "best" as const, revision: 0, lastDataThrough: new Map<string, number>() };
+      this.sockets.set(server, socketState);
+      server.addEventListener("message", (event) => { void this.handleSignalSocketMessage(server, String(event.data ?? "")); });
+      const latest = symbol ? (this.latest.get(symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${symbol}`) ?? null) : null;
       if (latest) this.latest.set(symbol, latest);
       const fresh = latest !== null && Date.now() - latest.timestamp <= FRESH_MS;
-      server.send(JSON.stringify({ type: "status", connected: fresh, symbol, tick: fresh ? latest : null }));
+      server.send(JSON.stringify({ type: "hello", pocketUid: ticketData.pocketUid, entitlement: ticketData.entitlement ?? null, strategies: STRATEGIES.map((item) => ({ id: item.id, title: item.name, category: item.category })) }));
+      if (fresh && latest) server.send(JSON.stringify({ type: "market_status", connected: true, symbol, tick: latest }));
       return new Response(null, { status: 101, webSocket: client });
     }
     if (url.pathname === "/ingest" && request.method === "POST") {
@@ -348,9 +351,9 @@ export class MarketRoom {
         latestWrites.set(tick.symbol, tick);
         await this.persistCandles(tick);
         const message = JSON.stringify({ type: "tick", tick });
-        for (const [socket, symbol] of this.sockets) {
-          if (symbol !== tick.symbol) continue;
-          try { socket.send(message); } catch { this.sockets.delete(socket); }
+        for (const [socket, subscription] of this.sockets) {
+          if (!subscription.assets.includes(tick.symbol)) continue;
+          try { socket.send(message); void this.evaluateSocketSubscription(socket); } catch { this.sockets.delete(socket); }
         }
         accepted += 1;
       }

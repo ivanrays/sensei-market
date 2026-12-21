@@ -397,7 +397,8 @@ class MainActivity : Activity() {
                 is JSONArray -> {
                     if (value.length() >= 2 && value.opt(0) is Number && value.opt(1) is String) {
                         val id = value.optInt(0, -1)
-                        val symbol = value.optString(1).removePrefix("#").uppercase()
+                        val upperSymbol = value.optString(1).removePrefix("#").uppercase()
+                        val symbol = if (upperSymbol.endsWith("_OTC")) upperSymbol.dropLast(4) + "_otc" else upperSymbol
                         if (id >= 0 && ASSET_SYMBOL.matches(symbol)) {
                             synchronized(assetNames) { assetNames[id] = symbol }
                         }

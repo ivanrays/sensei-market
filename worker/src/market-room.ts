@@ -29,6 +29,7 @@ export class MarketRoom {
       await this.state.storage.put(`license:session:${sessionToken}`, {
         pocketUid, installationId, entitlement: body.entitlement, createdAt: now, lastSeenAt: now
       });
+      await this.scheduleCleanupAt(now + 30 * 24 * 60 * 60 * 1000);
       const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${pocketUid}:` });
       return Response.json({
         ok: true, sessionToken, entitlement: body.entitlement,
@@ -80,8 +81,9 @@ export class MarketRoom {
       const ticket = `snt_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
       const expiresAt = Date.now() + 30_000;
       const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, asset, action, amount, duration, expiresAt, consumed: false };
-      await this.state.storage.put(`license:ticket:${ticket}`, ticketData, { expirationTtl: 60 });
-      await this.state.storage.put(duplicateKey, { ticket, expiresAt }, { expirationTtl: 60 });
+      await this.state.storage.put(`license:ticket:${ticket}`, ticketData);
+      await this.state.storage.put(duplicateKey, { ticket, expiresAt });
+      await this.scheduleCleanupAt(expiresAt);
       return Response.json({ ok: true, allowed: true, duplicate: false, executionTicket: ticket, expiresInSeconds: 30, entitlement: session.entitlement });
     }
     if (url.pathname === "/license/consume" && request.method === "POST") {
@@ -93,7 +95,7 @@ export class MarketRoom {
         const current = await txn.get<{ expiresAt: number; consumed: boolean; requestId: string; pocketUid: string }>(key);
         if (!current || current.consumed || current.expiresAt <= Date.now()) return null;
         current.consumed = true;
-        await txn.put(key, current, { expirationTtl: 60 });
+        await txn.put(key, current);
         return current;
       });
       if (!data) return Response.json({ ok: false, error: "TRADE_TICKET_EXPIRED_OR_USED" }, { status: 403 });
@@ -105,7 +107,10 @@ export class MarketRoom {
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ ok: false, error: "SESSION_EXPIRED" }, { status: 401 });
       const payload = await request.json() as Record<string, unknown>;
       const id = crypto.randomUUID();
-      await this.state.storage.put(`license:report:${session.pocketUid}:${Date.now()}:${id}`, { ...payload, receivedAt: Date.now(), pocketUid: session.pocketUid }, { expirationTtl: 60 * 60 * 24 * 30 });
+      const receivedAt = Date.now();
+      const expiresAt = receivedAt + 30 * 24 * 60 * 60 * 1000;
+      await this.state.storage.put(`license:report:${session.pocketUid}:${receivedAt}:${id}`, { ...payload, receivedAt, expiresAt, pocketUid: session.pocketUid });
+      await this.scheduleCleanupAt(expiresAt);
       return Response.json({ ok: true, received: true });
     }
 
@@ -247,7 +252,7 @@ export class MarketRoom {
       const title = String(payload.title ?? payload.name ?? "").trim().slice(0, 100);
       if (!title) return Response.json({ error: "STRATEGY_TITLE_REQUIRED" }, { status: 400 });
       const suppliedConfig = payload.config && typeof payload.config === "object" && !Array.isArray(payload.config) ? payload.config as Record<string, unknown> : {};
-      const config = { ...suppliedConfig, decisionMode: "direction_only" };
+      const config: Record<string, unknown> = { ...suppliedConfig, decisionMode: "direction_only" };
       for (const key of ["amountMode","fixedAmount","amount","balancePercent","duration","execution","expirationMode","expirationMultiplier","minPayout","maxAmount","maxConcurrent","maxTrades","maxLossStreak","maxWinStreak","takeProfit","stopLoss","onePerAsset","confidence","minConfidence","martingale","recovery","recoveryConfig","recoveryDurationMode","recoveryMode","recoveryValue","recoverySteps","recoveryPlan","recoveryAfterMax","recoveryStartedAt","recoveryFollowSignal","recoveryAllowConcurrent","recoveryScopeStrategyId","recoveryScopeAsset"]) delete config[key];
       const id = String(payload.id ?? `custom-${crypto.randomUUID()}`).trim().slice(0, 128);
       const strategy = { ...payload, id, title, config, custom: true, updatedAt: new Date().toISOString() };
@@ -272,7 +277,8 @@ export class MarketRoom {
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
       const ticket = `sws_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
       const expiresAt = Date.now() + 30_000;
-      await this.state.storage.put(`license:ws-ticket:${ticket}`, { pocketUid: session.pocketUid, expiresAt, used: false }, { expirationTtl: 60 });
+      await this.state.storage.put(`license:ws-ticket:${ticket}`, { pocketUid: session.pocketUid, expiresAt, used: false });
+      await this.scheduleCleanupAt(expiresAt);
       return Response.json({ ticket, expiresAt });
     }
     if (url.pathname === "/stream") {
@@ -283,7 +289,7 @@ export class MarketRoom {
         const current = await txn.get<{ expiresAt: number; used: boolean }>(ticketKey);
         if (!current || current.used || current.expiresAt <= Date.now()) return null;
         current.used = true;
-        await txn.put(ticketKey, current, { expirationTtl: 60 });
+        await txn.put(ticketKey, current);
         return current;
       });
       if (!ticketData) return Response.json({ error: "WS_TICKET_EXPIRED_OR_USED" }, { status: 401 });
@@ -377,6 +383,29 @@ export class MarketRoom {
     }
     return new Response("Not found", { status: 404 });
   }
+  private async scheduleCleanupAt(timestamp: number): Promise<void> {
+    const currentAlarm = await this.state.storage.getAlarm();
+    if (currentAlarm === null || currentAlarm > timestamp) await this.state.storage.setAlarm(timestamp);
+  }
+
+  async alarm(): Promise<void> {
+    const now = Date.now();
+    const prefixes = ["license:session:", "license:ticket:", "license:permit-request:", "license:ws-ticket:", "license:report:"];
+    let nextExpiry: number | null = null;
+    for (const prefix of prefixes) {
+      const records = await this.state.storage.list<Record<string, unknown>>({ prefix, limit: 1000 });
+      for (const [key, value] of records) {
+        const expiry = prefix === "license:session:"
+          ? Number(value.createdAt) + 30 * 24 * 60 * 60 * 1000
+          : Number(value.expiresAt);
+        if (!Number.isFinite(expiry)) continue;
+        if (expiry <= now) await this.state.storage.delete(key);
+        else if (nextExpiry === null || expiry < nextExpiry) nextExpiry = expiry;
+      }
+    }
+    if (nextExpiry !== null) await this.state.storage.setAlarm(nextExpiry);
+  }
+
   private async persistCandles(tick: NormalizedTick, historical = false): Promise<void> {
     for (const timeframe of FRAMES) {
       const duration = FRAME_MS[timeframe];

@@ -345,15 +345,22 @@ class MainActivity : Activity() {
               }
               function decodeFrame(data) {
                 if (typeof data !== 'string') return;
-                let text = data;
-                if (text.startsWith('42')) text = text.slice(2);
-                else if (text.startsWith('451-')) return;
+                // Robot parses Socket.IO packets from the first JSON array,
+                // including namespace/id prefixes and binary-event headers.
+                const start = data.indexOf('[');
+                if (start < 0) {
+                  if (data === '40' || data.startsWith('0{')) diag('engine-handshake', data.slice(0, 24));
+                  return;
+                }
                 try {
-                  const parsed = JSON.parse(text);
-                  if (Array.isArray(parsed) && typeof parsed[0] === 'string') sendEvent(parsed[0], parsed[1]);
-                  else diag('non-market-frame', 'json');
+                  const parsed = JSON.parse(data.slice(start));
+                  if (Array.isArray(parsed) && typeof parsed[0] === 'string') {
+                    sendEvent(parsed[0], parsed[1]);
+                  } else {
+                    diag('non-market-frame', data.slice(0, 24));
+                  }
                 } catch (_) {
-                  diag('unparsed-frame', 'text-frame-not-socketio-json');
+                  diag('unparsed-frame', data.slice(0, 48));
                 }
               }
               function WrappedWebSocket(url, protocols) {

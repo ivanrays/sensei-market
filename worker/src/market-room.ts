@@ -431,7 +431,8 @@ export class MarketRoom {
     state.strategyDurations = Object.fromEntries(strategyIds.map((id) => [id, Number.isFinite(Number(rawDurations[id])) && Number(rawDurations[id]) > 0 ? Math.min(86_400, Number(rawDurations[id])) : duration]));
     state.revision = revision; state.lastDataThrough.clear();
     socket.send(JSON.stringify({ type: "subscribed", pocketUid: state.pocketUid, assets, strategyIds, strategyMode: state.strategyMode, subscriptionRevision: revision }));
-    // The original client sends its current candle snapshot after this ACK.\n    // Analysis is performed against that snapshot, not stale server-side candles.
+    // The original client sends its current candle snapshot after this ACK.
+    // Analysis is performed against that snapshot, not stale server-side candles.
   }
 
   private async handleMarketSnapshot(socket: WebSocket, rawSnapshot?: Record<string, unknown>): Promise<void> {

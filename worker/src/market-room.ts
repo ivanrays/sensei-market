@@ -140,7 +140,8 @@ export class MarketRoom {
       const history = payload.history && typeof payload.history === "object" ? payload.history : {};
       const amount = Math.max(0.01, Math.min(1_000_000, Number(payload.amount) || 1));
       const minPayout = Math.max(0, Math.min(100, Number(payload.minPayout) || 0));
-      if (!strategyIds.length || !assets.length || !periods.length || !expirations.length) return Response.json({ error: "STRATEGY_ASSET_TIMEFRAME_AND_EXPIRY_REQUIRED" }, { status: 400 });\n      if (strategyIds.length * assets.length * periods.length * expirations.length > 720) return Response.json({ error: "TEST_MATRIX_TOO_LARGE", limits: { maxAssets: 5, maxCandlesPerSet: 800, maxStrategies: STRATEGIES.length } }, { status: 413 });
+      if (!strategyIds.length || !assets.length || !periods.length || !expirations.length) return Response.json({ error: "STRATEGY_ASSET_TIMEFRAME_AND_EXPIRY_REQUIRED" }, { status: 400 });
+      if (strategyIds.length * assets.length * periods.length * expirations.length > 720) return Response.json({ error: "TEST_MATRIX_TOO_LARGE", limits: { maxAssets: 5, maxCandlesPerSet: 800, maxStrategies: STRATEGIES.length } }, { status: 413 });
       const frameBySeconds: Record<number, "1m" | "3m" | "5m" | "15m"> = { 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
       const detailResults: Record<string, any>[] = [];
       const aggregates = new Map<string, Record<string, any>>();

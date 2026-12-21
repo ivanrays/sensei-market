@@ -109,6 +109,8 @@ jobs:
               apkroot / "assets/extension/android-platform-adapter.js",
               apkroot / "assets/extension/android-server-runtime.js",
               apkroot / "assets/extension/server-client.js",
+    apkroot / "assets/extension/android-server-runtime.js",
+    apkroot / "assets/extension/background.js",
               next(pathlib.Path("/tmp/pockettrade-jadx/sources").rglob("MainActivity.java"), pathlib.Path("/nonexistent/MainActivity.java")),
               next(pathlib.Path("/tmp/pockettrade-jadx/sources").rglob("TradingForegroundService.java"), pathlib.Path("/nonexistent/TradingForegroundService.java")),
           ]

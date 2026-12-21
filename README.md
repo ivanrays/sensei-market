@@ -79,12 +79,13 @@ This branch is the first SENSEI-owned backend compatibility milestone for the au
 - `POST /api/v1/trading/report`: stores account-linked execution reports.
 - `POST /api/v1/ws/ticket`: issues short-lived single-use WebSocket tickets; `/api/stream` requires one.
 - `POST /api/v1/strategies/custom` and `DELETE /api/v1/strategies/custom/:id`: save and delete Premium custom strategies, scoped to Pocket UID.
+- `GET /api/v1/strategy-tester/config` and `POST /api/v1/strategy-tester/run`: expose a bounded Premium Strategy Tester matrix using the SENSEI built-in strategy engine and submitted closed OHLC history. The current port supports six SENSEI strategies, up to 5 assets, 800 candles per asset/timeframe, and OHLC approximations only.
 
 ### Deliberate limits / not yet ported
 
 - Real-money execution remains disabled (`realTrading: false`). Demo ticket authorization is not proof of correct broker execution; validate the full flow on a Demo account before considering any live capability.
 - The current market WebSocket broadcasts normalized market ticks. It is **not yet compatible** with the original robot's signal-engine WebSocket protocol (`hello`, `subscribed`, `engine_status`, signal delivery, snapshot acknowledgements). Do not point the original signal client at it until that adapter is implemented.
-- Strategy Tester PRO, the full original strategy catalogue / strategy engine, remote control, referrals, release management, notifications, and account deletion are not yet ported.
+- The original vendor Strategy Tester catalog and its proprietary engine are not yet ported. The current tester uses SENSEI built-in strategies and an OHLC approximation; custom strategy execution is not yet included. Remote control, referrals, release management, notifications, and account deletion are also not yet ported.
 - The original MV3 extension files have not yet been imported into this repository or configured to use the SENSEI endpoints. The existing Android WebView wrapper is not a substitute for a real Manifest V3 service worker.
 
 ### Server-side Premium allowlist

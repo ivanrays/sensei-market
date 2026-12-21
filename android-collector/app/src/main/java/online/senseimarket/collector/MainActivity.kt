@@ -236,7 +236,7 @@ class MainActivity : Activity() {
                 "updateAssets" -> updateAssetsCount.incrementAndGet()
                 "updateHistoryNewFast" -> historyFastCount.incrementAndGet()
             }
-            lastMarketPayloadPreview = payload.take(700).replace('\\n', ' ')
+            lastMarketPayloadPreview = payload.take(700).replace('\n', ' ')
             lastDiagnostic = "событие $eventName"
             runOnUiThread { renderDiagnostics() }
             try {

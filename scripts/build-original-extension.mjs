@@ -1,0 +1,121 @@
+import fs from "node:fs";
+import path from "node:path";
+
+const root = path.resolve(process.env.SOURCE_DIR || "source");
+const apiRaw = String(process.env.SENSEI_API_BASE || "").trim();
+if (!apiRaw) throw new Error("SENSEI_API_BASE is required; set it to the deployed SENSEI Worker HTTPS origin.");
+const api = new URL(apiRaw);
+if (api.protocol !== "https:" || api.username || api.password || api.search || api.hash || api.pathname !== "/") {
+  throw new Error("SENSEI_API_BASE must be a clean HTTPS origin, for example https://your-worker.workers.dev");
+}
+const apiBase = api.origin;
+const apiHost = api.hostname;
+const wsBase = "wss://" + apiHost + "/api/stream";
+
+function read(name) { return fs.readFileSync(path.join(root, name), "utf8"); }
+function write(name, value) { fs.writeFileSync(path.join(root, name), value); }
+function replaceRequired(source, from, to, label) {
+  if (!source.includes(from)) throw new Error("Source contract changed; cannot safely patch: " + label);
+  return source.replace(from, to);
+}
+
+// Keep the supplied original UI, dashboard, content UI and page bridge intact.
+// Only re-point network clients and disable third-party-only integrations.
+let server = read("server-client.js");
+server = replaceRequired(server, "const API_BASE = 'https://api.pockettraderobot.online';", "const API_BASE = '" + apiBase + "';", "API origin");
+server = replaceRequired(server, "const ADMIN_URL = 'https://admin.pockettraderobot.online';", "const ADMIN_URL = '" + apiBase + "';", "admin origin");
+server = replaceRequired(server, "const SUPPORT_URL = 'https://t.me/TradeRobotSoftwareSupport';", "const SUPPORT_URL = 'https://t.me/senseiwip';", "support URL");
+server = replaceRequired(server, "const DEFAULT_WS_URL = 'wss://ws.pockettraderobot.online/ws/v1/signals';", "const DEFAULT_WS_URL = '" + wsBase + "';", "WebSocket fallback");
+server = replaceRequired(server,
+  "const bases = [API_BASE, 'https://ws.pockettraderobot.online'];",
+  "const bases = [API_BASE];",
+  "API fallback list");
+server = replaceRequired(server,
+  "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === 'ws.pockettraderobot.online') {",
+  "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === '" + apiHost + "') {",
+  "WebSocket host allowlist");
+server = replaceRequired(server,
+  "if (!rawWs.startsWith('wss://ws.pockettraderobot.online/')) throw new Error('Недопустимый адрес WebSocket');",
+  "if (!rawWs.startsWith('wss://" + apiHost + "/')) throw new Error('Недопустимый адрес WebSocket');",
+  "WebSocket ticket validation");
+server = replaceRequired(server,
+  "const REMOTE_CONTROL_URL = 'https://remote.pockettraderobot.online';\nconst REMOTE_API_BASE = 'https://remote.pockettraderobot.online';",
+  "const REMOTE_CONTROL_URL = API_BASE;\nconst REMOTE_API_BASE = API_BASE;",
+  "remote API origins");
+server = replaceRequired(server,
+  "const CURRENT_AFFILIATE_REGISTRATION_URL = 'https://u3.shortink.io/register?utm_campaign=863136&utm_source=affiliate&utm_medium=sr&a=2ZMIhcmXbAnA1h&al=1791102&ac=softwaretraffic&cid=976392';",
+  "const CURRENT_AFFILIATE_REGISTRATION_URL = '';",
+  "third-party affiliate URL");
+server = replaceRequired(server, "const CURRENT_AFFILIATE_CAMPAIGN_ID = '863136';", "const CURRENT_AFFILIATE_CAMPAIGN_ID = '';", "affiliate campaign id");
+server = replaceRequired(server, "const CURRENT_AFFILIATE_CODE = '2ZMIhcmXbAnA1h';", "const CURRENT_AFFILIATE_CODE = '';", "affiliate code");
+write("server-client.js", server);
+
+let bridge = read("page-bridge.js");
+bridge = replaceRequired(bridge,
+  "fetch('https://api.pockettraderobot.online/api/v1/trading/consume',",
+  "fetch('" + apiBase + "/api/v1/trading/consume',",
+  "MAIN-world execution consume");
+write("page-bridge.js", bridge);
+
+let background = read("background.js");
+background = replaceRequired(background,
+  "'https://cache.pockettraderobot.online',\n  'https://cashe.pockettraderobot.online'",
+  "",
+  "third-party candle cache hosts");
+background = replaceRequired(background,
+  "const PT_CACHE_BRIDGE_API_KEY = '0148fd3d1c769b7b85043c3d1484f87fe0bb82f915b055470f7e08333d8a4e7c';",
+  "const PT_CACHE_BRIDGE_API_KEY = '';",
+  "third-party cache credential");
+background = background.replaceAll("'wss://ws.pockettraderobot.online/ws/v1/signals'", "'" + wsBase + "'");
+write("background.js", background);
+
+let content = read("content.js");
+content = replaceRequired(content,
+  "enabled: true,\n    baseUrl: 'https://cache.pockettraderobot.online'",
+  "enabled: false,\n    baseUrl: ''",
+  "third-party candle cache client");
+write("content.js", content);
+
+const manifest = JSON.parse(read("manifest.json"));
+delete manifest.update_url;
+delete manifest.key;
+manifest.name = "SENSEI Pocket Terminal";
+manifest.short_name = "SENSEI";
+manifest.description = "SENSEI terminal for Pocket Option";
+manifest.homepage_url = "https://github.com/ivanrays/sensei-market";
+manifest.host_permissions = [
+  "https://*.pocketoption.com/*",
+  "https://*.po.trade/*",
+  "wss://ws.partners-po.com/*",
+  apiBase + "/*",
+  "wss://" + apiHost + "/*"
+];
+write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+
+const remaining = [];
+for (const name of ["server-client.js", "page-bridge.js", "background.js", "content.js", "manifest.json"]) {
+  const text = read(name);
+  for (const host of [
+    "api.pockettraderobot.online",
+    "ws.pockettraderobot.online",
+    "remote.pockettraderobot.online",
+    "cache.pockettraderobot.online",
+    "cashe.pockettraderobot.online"
+  ]) {
+    if (text.includes(host)) remaining.push(name + ": " + host);
+  }
+}
+if (remaining.length) throw new Error("Vendor network host remains in runtime files: " + remaining.join(", "));
+
+const status = [
+  "SENSEI ORIGINAL EXTENSION PORT — TEST BUILD",
+  "Original supplied MV3 source and UI preserved; server network profile redirected to SENSEI.",
+  "SENSEI API: " + apiBase,
+  "Signal WebSocket: " + wsBase,
+  "Third-party cache bridge disabled; market data must use the Pocket Option page bridge until a SENSEI candle service is implemented.",
+  "Original signal-engine WebSocket protocol is not ported. The SENSEI /api/v1/ws/ticket route intentionally returns FEATURE_NOT_PORTED.",
+  "Automated execution is disabled server-side. This archive is for integration testing only, not live trading or public distribution.",
+  "Original legal/disclosure copy remains in the UI and requires review/replacement before redistribution."
+].join("\n") + "\n";
+fs.writeFileSync(path.join(root, "SENSEI_PORT_STATUS.txt"), status);
+console.log("Patched original extension. API=" + apiBase + " files=" + fs.readdirSync(root).length);

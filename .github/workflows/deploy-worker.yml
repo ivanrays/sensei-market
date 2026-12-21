@@ -44,3 +44,27 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: npx --yes wrangler@4 deploy --config wrangler.jsonc
+      - name: Verify live Worker health endpoint
+        run: |
+          node --input-type=module <<'NODE'
+          const url = "https://sensei-market.ivanrayspocket.workers.dev/api/health";
+          let lastError = "No response";
+          for (let attempt = 1; attempt <= 10; attempt += 1) {
+            try {
+              const response = await fetch(url, { headers: { accept: "application/json" } });
+              const body = await response.json();
+              console.log("HTTP", response.status, JSON.stringify(body));
+              if (response.ok && body.status === "online" && body.service === "SENSEI MARKET API") {
+                console.log("Worker health check passed.");
+                process.exit(0);
+              }
+              lastError = `Unexpected health response: HTTP ${response.status} ${JSON.stringify(body)}`;
+            } catch (error) {
+              lastError = String(error);
+            }
+            console.log(`Health check attempt ${attempt}/10 failed: ${lastError}`);
+            await new Promise((resolve) => setTimeout(resolve, 3000));
+          }
+          console.error("Worker health check failed:", lastError);
+          process.exit(1);
+          NODE

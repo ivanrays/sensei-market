@@ -7,7 +7,7 @@ This is the first Android collector implementation. It opens the official Pocket
 - User signs in manually inside the Pocket Option page.
 - A document-start WebSocket observer forwards only market event names: `updateAssets`, `updateStream`, `updateHistoryNewFast`, and `updateHistoryNew`.
 - Parsed fresh ticks are sent to the existing SENSEI Worker ingestion endpoint.
-- The Worker token is entered at runtime and held only in Activity memory; it is not embedded in the APK or committed.
+- The dedicated `COLLECTOR_INGEST_TOKEN` Worker secret is entered at runtime and held only in Activity memory; it is not embedded in the APK or committed. It is separate from the server-side `FEED_INGEST_TOKEN`.
 - A foreground notification and partial wake lock keep the user-started collector process active while the Activity remains open.
 
 ## Important limitations of v0.1

@@ -8,7 +8,26 @@ export const STRATEGIES: StrategyDefinition[] = [
   { id: "macd-momentum", name: "MACD Momentum", category: "momentum", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 180], minimumCandles: 35 },
   { id: "support-resistance", name: "Support / Resistance", category: "levels", supportedTimeframes: ["15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 180], minimumCandles: 35 },
   { id: "sensei-hybrid", name: "SENSEI Hybrid", category: "hybrid", supportedTimeframes: ["15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 120], minimumCandles: 35 },
+  { id: "builtin-trend", name: "Trend Fusion (SENSEI adaptation)", category: "trend", supportedTimeframes: ["15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 120], minimumCandles: 35 },
+  { id: "builtin-smartflow", name: "M1 SmartFlow (SENSEI adaptation)", category: "hybrid", supportedTimeframes: ["1m"], defaultExpirySeconds: [60, 120, 180], minimumCandles: 35 },
+  { id: "builtin-liquidity", name: "Liquidity Sniper (SENSEI levels adaptation)", category: "levels", supportedTimeframes: ["1m", "3m", "5m"], defaultExpirySeconds: [30, 60, 120], minimumCandles: 35 },
+  { id: "builtin-otc", name: "Impulse Breakout (SENSEI adaptation)", category: "breakout", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m"], defaultExpirySeconds: [15, 30, 60], minimumCandles: 25 },
+  { id: "builtin-smart", name: "Heiken Ashi Reversal (SENSEI RSI adaptation)", category: "reversal", supportedTimeframes: ["15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 120], minimumCandles: 20 },
+  { id: "builtin-pattern", name: "Pattern Pulse (SENSEI momentum adaptation)", category: "momentum", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m"], defaultExpirySeconds: [5, 15, 30], minimumCandles: 35 },
+  { id: "builtin-lab-compression", name: "Volatility Compression (SENSEI Bollinger adaptation)", category: "breakout", supportedTimeframes: ["30s", "1m", "5m"], defaultExpirySeconds: [30, 60, 300], minimumCandles: 25 },
+  { id: "builtin-lab-rejection", name: "Range Rejection (SENSEI levels adaptation)", category: "levels", supportedTimeframes: ["30s", "1m", "5m"], defaultExpirySeconds: [30, 60, 300], minimumCandles: 35 },
 ];
+
+const STRATEGY_ENGINE_ALIAS: Record<string, string> = {
+  "builtin-trend": "ema-trend",
+  "builtin-smartflow": "sensei-hybrid",
+  "builtin-liquidity": "support-resistance",
+  "builtin-otc": "bollinger-breakout",
+  "builtin-smart": "rsi-reversal",
+  "builtin-pattern": "macd-momentum",
+  "builtin-lab-compression": "bollinger-breakout",
+  "builtin-lab-rejection": "support-resistance",
+};
 
 export interface StrategyContext {
   symbol: string;
@@ -53,6 +72,7 @@ function signal(
 }
 
 export function evaluateStrategy(id: string, context: StrategyContext): StrategySignal {
+  const engineId = STRATEGY_ENGINE_ALIAS[id] ?? id;
   const definition = STRATEGIES.find((item) => item.id === id);
   const candles = context.candles.filter((candle) => candle.isClosed);
   const closes = candles.map((candle) => candle.close);
@@ -65,7 +85,7 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
     return signal(id, context, "WAIT", 0, [`Недостаточно закрытых свечей: нужно ${definition.minimumCandles}, получено ${candles.length}.`], null);
   }
 
-  if (id === "ema-trend") {
+  if (engineId === "ema-trend") {
     const fast = ema(closes, 9);
     const slow = ema(closes, 21);
     if (fast === null || slow === null) return signal(id, context, "WAIT", 0, ["Недостаточно данных для EMA."], null);
@@ -73,21 +93,21 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
     return signal(id, context, direction, direction === "WAIT" ? 0 : 58, [`EMA 9: ${fast.toPrecision(6)}`, `EMA 21: ${slow.toPrecision(6)}`, "Направление определяется взаимным положением EMA; это не подтверждённое пересечение."], direction === "WAIT" ? null : expiryFor(candles, context.timeframe));
   }
 
-  if (id === "rsi-reversal") {
+  if (engineId === "rsi-reversal") {
     const value = rsi(closes, 14);
     if (value === null) return signal(id, context, "WAIT", 0, ["Недостаточно данных для RSI."], null);
     const direction = value < 30 ? "CALL" : value > 70 ? "PUT" : "WAIT";
     return signal(id, context, direction, direction === "WAIT" ? 0 : 55, [`RSI(14): ${value.toFixed(1)}`, "Экстремальное значение RSI само по себе не подтверждает разворот."], direction === "WAIT" ? null : expiryFor(candles, context.timeframe));
   }
 
-  if (id === "bollinger-breakout") {
+  if (engineId === "bollinger-breakout") {
     const bands = bollinger(closes, 20, 2);
     if (!bands || latest === undefined) return signal(id, context, "WAIT", 0, ["Недостаточно данных для Bollinger Bands."], null);
     const direction = latest > bands.upper ? "CALL" : latest < bands.lower ? "PUT" : "WAIT";
     return signal(id, context, direction, direction === "WAIT" ? 0 : 52, [`Цена: ${latest}`, `Верхняя граница: ${bands.upper.toPrecision(6)}`, `Нижняя граница: ${bands.lower.toPrecision(6)}`, "Пробой требует отдельного фильтра ложных движений."], direction === "WAIT" ? null : expiryFor(candles, context.timeframe));
   }
 
-  if (id === "macd-momentum") {
+  if (engineId === "macd-momentum") {
     const fast = ema(closes, 12);
     const slow = ema(closes, 26);
     const volatility = atr(candles, 14);
@@ -97,7 +117,7 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
     return signal(id, context, direction, direction === "WAIT" ? 0 : 50, [`EMA spread: ${difference.toPrecision(6)}`, `ATR(14): ${volatility.toPrecision(6)}`, "Это базовый momentum-фильтр, а не полный MACD crossover."], direction === "WAIT" ? null : expiryFor(candles, context.timeframe));
   }
 
-  if (id === "support-resistance") {
+  if (engineId === "support-resistance") {
     const volatility = atr(candles, 14);
     if (volatility === null || latest === undefined) {
       return signal(id, context, "WAIT", 0, ["Недостаточно данных для уровней и ATR."], null);
@@ -129,7 +149,7 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
     return signal(id, context, direction, direction === "WAIT" ? 0 : 54, reasons, direction === "WAIT" ? null : expiryFor(candles, context.timeframe));
   }
 
-  if (id === "sensei-hybrid") {
+  if (engineId === "sensei-hybrid") {
     const fast = ema(closes, 9);
     const slow = ema(closes, 21);
     const rsiValue = rsi(closes, 14);

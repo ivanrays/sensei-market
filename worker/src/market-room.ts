@@ -112,9 +112,17 @@ export class MarketRoom {
       return Response.json({ ticket, expiresAt });
     }
     if (url.pathname === "/stream") {
+      const symbol = url.searchParams.get("symbol") ?? "";
+      const ticket = url.searchParams.get("ticket") ?? "";
+      const ticketKey = `license:ws-ticket:${ticket}`;
+      const ticketData = await this.state.storage.get<{ expiresAt: number; used: boolean }>(ticketKey);
+      if (!ticketData || ticketData.used || ticketData.expiresAt <= Date.now()) {
+        return Response.json({ error: "WS_TICKET_EXPIRED_OR_USED" }, { status: 401 });
+      }
+      ticketData.used = true;
+      await this.state.storage.put(ticketKey, ticketData, { expirationTtl: 60 });
       const pair = new WebSocketPair();
       const client = pair[0], server = pair[1];
-      const symbol = url.searchParams.get("symbol") ?? "";
       server.accept();
       server.addEventListener("close", () => this.sockets.delete(server));
       server.addEventListener("error", () => this.sockets.delete(server));

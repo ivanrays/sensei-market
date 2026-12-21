@@ -186,9 +186,11 @@ export default {
       }
       const symbol = url.searchParams.get("symbol") ?? "";
       if (!SYMBOL_PATTERN.test(symbol)) return json({ error: "Invalid symbol" }, 400);
+      const ticket = url.searchParams.get("ticket") ?? "";
+      if (!ticket) return json({ error: "WebSocket ticket required" }, 401);
       const id = env.MARKET_ROOM.idFromName("global-market-room");
       return env.MARKET_ROOM.get(id).fetch(
-        `https://market-room.internal/stream?symbol=${encodeURIComponent(symbol)}`,
+        `https://market-room.internal/stream?symbol=${encodeURIComponent(symbol)}&ticket=${encodeURIComponent(ticket)}`,
         request,
       );
     }

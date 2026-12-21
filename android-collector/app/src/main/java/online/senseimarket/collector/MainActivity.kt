@@ -551,7 +551,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        private const val POCKET_TIMESTAMP_OFFSET_SECONDS = -7200L
+        private const val POCKET_TIMESTAMP_OFFSET_SECONDS = 0L
         private val SYMBOL = Regex("^[A-Z]{6}(?:_otc)?$")
         private val ASSET_SYMBOL = Regex("^[A-Z0-9]{1,20}(?:_OTC)?$")
         private const val BRIDGE_SCRIPT = """

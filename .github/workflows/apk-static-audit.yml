@@ -1,0 +1,105 @@
+name: PocketTradeRobot APK static audit
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install APK inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apktool unzip python3
+          curl -fsSL https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip -o /tmp/jadx.zip
+          mkdir -p /tmp/jadx-bin
+          unzip -q /tmp/jadx.zip -d /tmp/jadx-bin
+          echo "/tmp/jadx-bin/bin" >> "$GITHUB_PATH"
+          chmod +x /tmp/jadx-bin/bin/jadx
+      - name: Decode APK
+        run: |
+          test -s research-apk/PocketTradeRobot.apk
+          apktool d -f research-apk/PocketTradeRobot.apk -o /tmp/pockettrade-apktool
+          jadx --no-res -d /tmp/pockettrade-jadx research-apk/PocketTradeRobot.apk
+      - name: Build redacted static findings
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, xml.etree.ElementTree as ET
+          out = pathlib.Path("audit-output")
+          out.mkdir(exist_ok=True)
+          manifest = pathlib.Path("/tmp/pockettrade-apktool/AndroidManifest.xml")
+          manifest_text = manifest.read_text(errors="replace") if manifest.exists() else ""
+          (out / "AndroidManifest.xml").write_text(manifest_text)
+          report = ["# PocketTradeRobot APK — static audit", "", "Static inspection only. The APK was not installed or executed.", ""]
+          if manifest_text:
+              try:
+                  root = ET.fromstring(manifest_text)
+                  android = "{http://schemas.android.com/apk/res/android}"
+                  report += ["## Package and SDK", "- Package: " + root.attrib.get("package","unknown")]
+                  uses = root.find("uses-sdk")
+                  if uses is not None:
+                      report += ["- minSdkVersion: " + uses.attrib.get(android+"minSdkVersion","unknown"), "- targetSdkVersion: " + uses.attrib.get(android+"targetSdkVersion","unknown")]
+                  report += ["", "## Permissions"]
+                  for node in root.findall("uses-permission"):
+                      report.append("- " + node.attrib.get(android+"name","unknown"))
+                  report += ["", "## Application and exported components"]
+                  app = root.find("application")
+                  if app is not None:
+                      report.append("- usesCleartextTraffic: " + str(app.attrib.get(android+"usesCleartextTraffic","default")))
+                      for tag in ("activity","activity-alias","service","receiver","provider"):
+                          for node in app.findall(tag):
+                              report.append("- " + tag + ": " + node.attrib.get(android+"name","?") + " (exported=" + node.attrib.get(android+"exported","implicit") + ")")
+              except Exception as e:
+                  report += ["Manifest XML parse warning: " + str(e)]
+          src = pathlib.Path("/tmp/pockettrade-jadx")
+          patterns = {
+              "WebSocket / realtime networking": re.compile(r"WebSocket|newWebSocket|wss?://|socket\.io|STOMP", re.I),
+              "WebView / JavaScript bridge": re.compile(r"WebView|addJavascriptInterface|evaluateJavascript|loadUrl\(|shouldInterceptRequest|onPageFinished|setJavaScriptEnabled", re.I),
+              "Cookies / web session handling": re.compile(r"CookieManager|setCookie\(|getCookie\(|removeAllCookies|WebStorage", re.I),
+              "HTTP clients / API requests": re.compile(r"OkHttp|Retrofit|HttpURLConnection|Request\.Builder|\.enqueue\(|\.execute\(", re.I),
+              "Background execution": re.compile(r"WorkManager|JobScheduler|ForegroundService|startForeground|AlarmManager", re.I),
+          }
+          url_re = re.compile(r"https?://[^\s\"'<>\\)]+|wss?://[^\s\"'<>\\)]+", re.I)
+          domains = set()
+          findings = {k: [] for k in patterns}
+          secret_re = re.compile(r"(?i)(authorization|bearer|password|passwd|cookie|ssid|session.?token|access.?token|api.?key)(\s*[:=]\s*)([^,;\s\"']+)")
+          for f in src.rglob("*.java"):
+              try:
+                  lines = f.read_text(errors="replace").splitlines()
+              except Exception:
+                  continue
+              for i, line in enumerate(lines):
+                  clean = secret_re.sub(r"\1\2[REDACTED]", line.strip())
+                  for u in url_re.findall(line):
+                      host = re.sub(r"^wss?://", "", u, flags=re.I).split("/")[0].split("?")[0]
+                      if host:
+                          domains.add(host[:180])
+                  for category, pattern in patterns.items():
+                      if pattern.search(line):
+                          item = "- " + str(f.relative_to(src)) + ":" + str(i+1) + ": " + clean[:260]
+                          if item not in findings[category] and len(findings[category]) < 100:
+                              findings[category].append(item)
+          report += ["", "## Network hosts and URL literals"]
+          report += ["- " + d for d in sorted(domains)] or ["- No literal URL hosts found."]
+          for category, items in findings.items():
+              report += ["", "## " + category]
+              report += items or ["- No matching code locations found."]
+          report += ["", "## Interpretation limits", "- Static strings do not prove an endpoint is active or accessible.", "- A server-side cache endpoint does not reveal how its backend obtains data.", "- Credentials, cookies, session identifiers and authorization headers are intentionally redacted."]
+          (out / "findings.md").write_text("\n".join(report) + "\n")
+          print("\n".join(report[:80]))
+          PY
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: pockettraderobot-static-audit
+          path: audit-output/
+          retention-days: 3

@@ -88,10 +88,14 @@ export class MarketRoom {
       const ticket = String(payload.ticket ?? "").trim();
       if (!ticket.startsWith("snt_")) return Response.json({ ok: false, error: "TRADE_TICKET_REJECTED" }, { status: 403 });
       const key = `license:ticket:${ticket}`;
-      const data = await this.state.storage.get<{ expiresAt: number; consumed: boolean; requestId: string; pocketUid: string }>(key);
-      if (!data || data.consumed || data.expiresAt <= Date.now()) return Response.json({ ok: false, error: "TRADE_TICKET_EXPIRED_OR_USED" }, { status: 403 });
-      data.consumed = true;
-      await this.state.storage.put(key, data, { expirationTtl: 60 });
+      const data = await this.state.storage.transaction(async (txn) => {
+        const current = await txn.get<{ expiresAt: number; consumed: boolean; requestId: string; pocketUid: string }>(key);
+        if (!current || current.consumed || current.expiresAt <= Date.now()) return null;
+        current.consumed = true;
+        await txn.put(key, current, { expirationTtl: 60 });
+        return current;
+      });
+      if (!data) return Response.json({ ok: false, error: "TRADE_TICKET_EXPIRED_OR_USED" }, { status: 403 });
       return Response.json({ ok: true, requestId: data.requestId, consumedAt: Date.now() });
     }
     if (url.pathname === "/license/report" && request.method === "POST") {
@@ -146,12 +150,14 @@ export class MarketRoom {
       const symbol = url.searchParams.get("symbol") ?? "";
       const ticket = url.searchParams.get("ticket") ?? "";
       const ticketKey = `license:ws-ticket:${ticket}`;
-      const ticketData = await this.state.storage.get<{ expiresAt: number; used: boolean }>(ticketKey);
-      if (!ticketData || ticketData.used || ticketData.expiresAt <= Date.now()) {
-        return Response.json({ error: "WS_TICKET_EXPIRED_OR_USED" }, { status: 401 });
-      }
-      ticketData.used = true;
-      await this.state.storage.put(ticketKey, ticketData, { expirationTtl: 60 });
+      const ticketData = await this.state.storage.transaction(async (txn) => {
+        const current = await txn.get<{ expiresAt: number; used: boolean }>(ticketKey);
+        if (!current || current.used || current.expiresAt <= Date.now()) return null;
+        current.used = true;
+        await txn.put(ticketKey, current, { expirationTtl: 60 });
+        return current;
+      });
+      if (!ticketData) return Response.json({ error: "WS_TICKET_EXPIRED_OR_USED" }, { status: 401 });
       const pair = new WebSocketPair();
       const client = pair[0], server = pair[1];
       server.accept();

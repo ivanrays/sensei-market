@@ -112,7 +112,7 @@ export class MarketRoom {
 
 
     if (url.pathname === "/license/strategy-tester/config" && request.method === "GET") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       const session = await this.state.storage.get<{ createdAt: number; entitlement: Record<string, any> }>(`license:session:${token}`);
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
       if (session.entitlement?.premium !== true || session.entitlement?.features?.strategyTester !== true) return Response.json({ error: "PREMIUM_REQUIRED" }, { status: 403 });
@@ -128,7 +128,7 @@ export class MarketRoom {
       });
     }
     if (url.pathname === "/license/strategy-tester/run" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       const session = await this.state.storage.get<{ createdAt: number; entitlement: Record<string, any> }>(`license:session:${token}`);
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
       if (session.entitlement?.premium !== true || session.entitlement?.features?.strategyTester !== true) return Response.json({ error: "PREMIUM_REQUIRED" }, { status: 403 });

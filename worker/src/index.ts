@@ -3,8 +3,7 @@ export interface Env {
   MARKET_ROOM: DurableObjectNamespace;
   FEED_INGEST_TOKEN?: string;
   COLLECTOR_INGEST_TOKEN?: string;
-  SENSEI_PREMIUM_POCKET_UIDS?: string;
-  SENSEI_PREMIUM_INSTALLATION_IDS?: string;
+  SENSEI_PREMIUM_DEVICE_PAIRS?: string;
 }
 
 interface NormalizedTick {
@@ -65,9 +64,10 @@ export default {
       const pocketUid = String(body.pocketUid ?? "").trim().slice(0, 128);
       const installationId = String(body.installationId ?? "").trim().slice(0, 128);
       if (!pocketUid || !installationId) return json({ error: "POCKET_UID_AND_INSTALLATION_ID_REQUIRED" }, 400);
-      const premiumUids = new Set((env.SENSEI_PREMIUM_POCKET_UIDS ?? "").split(",").map((v) => v.trim()).filter(Boolean));
-      const premiumInstallations = new Set((env.SENSEI_PREMIUM_INSTALLATION_IDS ?? "").split(",").map((v) => v.trim()).filter(Boolean));
-      const premium = premiumUids.has(pocketUid) || premiumInstallations.has(installationId);
+      // A Pocket UID alone is not proof of device ownership. Require the exact
+      // UID + installation pair so a copied UID cannot claim another user's Premium.
+      const premiumDevicePairs = new Set((env.SENSEI_PREMIUM_DEVICE_PAIRS ?? "").split(",").map((v) => v.trim()).filter(Boolean));
+      const premium = premiumDevicePairs.has(pocketUid + ":" + installationId);
       const entitlement = {
         plan: premium ? "PREMIUM" : "FREE",
         premium,
@@ -219,16 +219,10 @@ export default {
     }
 
     if (url.pathname === "/api/v1/ws/ticket" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-      if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
-      const id = env.MARKET_ROOM.idFromName("global-market-room");
-      const response = await env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/ws-ticket", {
-        method: "POST", headers: { authorization: `Bearer ${token}` }
-      });
-      const data = await response.json() as { ticket?: string; expiresAt?: number; error?: string };
-      if (!response.ok || !data.ticket) return json({ error: data.error ?? "WS_TICKET_UNAVAILABLE" }, response.status || 503);
-      const wsProtocol = url.protocol === "https:" ? "wss:" : "ws:";
-      return json({ ticket: data.ticket, expiresAt: data.expiresAt, wsUrl: `${wsProtocol}//${url.host}/api/stream` });
+      // The original Robot expects a proprietary signal-engine protocol. The
+      // SENSEI market stream currently carries ticks only; never issue a ticket
+      // that would make the original extension treat the incompatible stream as ready.
+      return json({ error: "SIGNAL_ENGINE_NOT_PORTED", code: "FEATURE_NOT_PORTED" }, 501);
     }
 
     if (url.pathname === "/api/stream" && request.method === "GET") {

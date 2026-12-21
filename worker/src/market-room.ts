@@ -120,7 +120,7 @@ export class MarketRoom {
     }
     if (url.pathname === "/license/report" && request.method === "POST") {
       const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-      const session = await this.state.storage.get<{ pocketUid: string; createdAt: number }>(`license:session:${token}`);
+      const session = await this.state.storage.get<{ pocketUid: string; createdAt: number; entitlement: Record<string, unknown> }>(`license:session:${token}`);
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ ok: false, error: "SESSION_EXPIRED" }, { status: 401 });
       const payload = await request.json() as Record<string, unknown>;
       const id = crypto.randomUUID();

@@ -21,19 +21,27 @@ This note records findings from a static inspection of the supplied Android APK 
 - Therefore, the APK alone cannot prove that Robot has an independent 24/7 OTC collector, nor how its backend obtains or redistributes OTC prices.
 - A client market scanner is not an independent public data source: in the inspected design it relies on a live authorized Pocket Option terminal connection.
 
-## SENSEI implementation decision
+## SENSEI implementation decision — authorized market-module port
 
-SENSEI will reuse the safe, provider-neutral architecture pattern, not Robot's broker-session interception:
+The user confirmed that the Pocket TRADE ROBOT authors granted permission to adapt the supplied source. SENSEI now ports the market-capture and serial history-scanner mechanism from the supplied `page-bridge.js` into the Android Collector.
 
-- one verified upstream collector/provider;
-- one authenticated server-side ingestion boundary;
-- a shared central latest-tick store and OHLC history;
-- one public read-only WebSocket stream for all SENSEI users;
-- strict source/timestamp/freshness checks;
-- separate chart timeframe and trade expiry;
-- no broker passwords, cookies, auth frames, or user browser sessions stored by SENSEI.
+Ported behavior:
+- intercept the terminal WebSocket in the WebView's page context;
+- observe the outgoing Pocket Option `auth` payload in local memory only;
+- open a dedicated history WebSocket using that same terminal connection context;
+- complete the Engine.IO / Socket.IO handshake and mark the helper socket with `isFastHistory: true`;
+- map broker asset IDs to symbols from `updateAssets`;
+- request history sequentially with `changeSymbol`, one pending asset at a time, following the Robot scanner's 4.2-second stale-request guard;
+- parse `updateStream`, `updateHistoryNewFast`, `updateHistoryNew`, including Socket.IO binary attachments;
+- pass only normalized symbol, timestamp, price, and volume into the SENSEI ingestion queue.
 
-The current SENSEI Worker already implements the ingestion boundary, shared Durable Object market room, candle aggregation, history API, and WebSocket fan-out. The missing component is still the verified upstream source/collector. Until that is available, the UI must remain disconnected rather than invent or relabel prices as LIVE.
+Security boundary:
+- the auth payload is retained only inside the Android WebView to authenticate the helper socket directly with Pocket Option;
+- it is not passed to Kotlin, written to disk, included in diagnostics, or sent to the SENSEI Worker;
+- no Robot licensing, remote-control, trade-execution, or proprietary API-client code is included in this port;
+- SENSEI Worker continues to receive normalized market ticks only.
+
+The Worker remains the shared fan-out and candle-aggregation layer. The new port is not considered verified LIVE until a fresh OTC tick reaches the Worker and passes the health/freshness checks on a real device.
 
 ## Next technical gate
 

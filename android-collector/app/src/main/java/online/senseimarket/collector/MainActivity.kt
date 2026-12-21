@@ -441,7 +441,7 @@ class MainActivity : Activity() {
                     if (price != null && time != null) {
                         tickCandidates.incrementAndGet()
                         if (resolved == null) missingSymbolCandidates.incrementAndGet()
-                        else addTick(resolved, normalizeJsonTime(time, sourceEvent), price, firstNumber(value, listOf("volume")) ?: 0.0)
+                        else addTick(resolved, normalizeJsonTime(time, sourceEvent), price, firstNumber(value, listOf("volume")) ?: 0.0, sourceEvent)
                     }
                     val keys = value.keys()
                     while (keys.hasNext()) walk(value.opt(keys.next()), resolved, depth + 1)
@@ -453,7 +453,7 @@ class MainActivity : Activity() {
                         val price = value.optDouble(2, Double.NaN)
                         if (SYMBOL.matches(symbol) && time.isFinite() && price.isFinite()) {
                             tickCandidates.incrementAndGet()
-                            addTick(symbol, normalizeTime(time, sourceEvent), price, 0.0)
+                            addTick(symbol, normalizeTime(time, sourceEvent), price, 0.0, sourceEvent)
                         }
                     } else if (value.length() == 2) {
                         tickCandidates.incrementAndGet()
@@ -461,7 +461,7 @@ class MainActivity : Activity() {
                         val time = value.optDouble(0, Double.NaN)
                         val price = value.optDouble(1, Double.NaN)
                         if (inheritedSymbol != null && time.isFinite() && price.isFinite()) {
-                            addTick(inheritedSymbol, normalizeTime(time, sourceEvent), price, 0.0)
+                            addTick(inheritedSymbol, normalizeTime(time, sourceEvent), price, 0.0, sourceEvent)
                         } else if (!time.isFinite()) invalidTimeCandidates.incrementAndGet()
                     }
                     for (i in 0 until value.length()) walk(value.opt(i), inheritedSymbol, depth + 1)
@@ -469,6 +469,7 @@ class MainActivity : Activity() {
             }
         }
         walk(node)
+        if (sourceEvent != "updateStream") flushIfReady()
     }
 
     private fun firstNumber(obj: JSONObject, names: List<String>): Double? {
@@ -515,22 +516,24 @@ class MainActivity : Activity() {
         return result
     }
 
-    private fun addTick(symbol: String, timestamp: Long, price: Double, volume: Double) {
+    private fun addTick(symbol: String, timestamp: Long, price: Double, volume: Double, sourceEvent: String = "updateStream") {
         val now = System.currentTimeMillis()
+        val historical = sourceEvent != "updateStream"
         if (!SYMBOL.matches(symbol)) { missingSymbolCandidates.incrementAndGet(); return }
         if (!price.isFinite() || price <= 0.0) { invalidPriceCandidates.incrementAndGet(); return }
         if (timestamp <= 0L) { invalidTimeCandidates.incrementAndGet(); return }
-        if (abs(now - timestamp) > 60_000L) { staleTimeCandidates.incrementAndGet(); return }
+        val maxAge = if (historical) 7L * 24L * 60L * 60L * 1000L else 60_000L
+        if (timestamp > now + 5_000L || now - timestamp > maxAge) { staleTimeCandidates.incrementAndGet(); return }
         synchronized(pending) {
             pending.add(JSONObject()
                 .put("symbol", symbol)
                 .put("timestamp", timestamp)
                 .put("price", price)
                 .put("volume", volume.coerceAtLeast(0.0))
-                .put("source", "pocket-option-android-collector"))
+                .put("source", if (historical) "pocket-option-history" else "pocket-option-android-collector"))
         }
         lastTickAt = now
-        if (pending.size >= 25 || now - lastUploadAt >= 1000L) flushIfReady()
+        if (!historical && (pending.size >= 25 || now - lastUploadAt >= 1000L)) flushIfReady()
         runOnUiThread {
             status.text = "Котировки обнаружены: ${sentCount.get()} отправлено · очередь ${pending.size} · активов ${assetNames.size}"
         }
@@ -541,6 +544,7 @@ class MainActivity : Activity() {
         if (token.isEmpty()) return
         val batch = synchronized(pending) {
             if (pending.isEmpty()) return
+            pending.sortWith(compareBy<JSONObject> { it.optString("symbol") }.thenBy { it.optLong("timestamp") })
             val copy = JSONArray()
             pending.take(100).forEach { copy.put(it) }
             repeat(minOf(100, pending.size)) { pending.removeAt(0) }
@@ -563,6 +567,7 @@ class MainActivity : Activity() {
                         status.text = if (response.isSuccessful)
                             "Передано в SENSEI: ${sentCount.get()} тиков. Последний тик: ${lastTickAt}"
                         else "Worker отклонил пакет: HTTP ${response.code}. Проверьте ключ и свежесть котировок."
+                        if (response.isSuccessful && synchronized(pending) { pending.isNotEmpty() }) flushIfReady()
                     }
                 }
             } catch (_: Exception) {

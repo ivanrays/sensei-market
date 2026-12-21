@@ -61,6 +61,8 @@ class MainActivity : Activity() {
     @Volatile private var lastBinaryLength = 0
     @Volatile private var lastBinaryHex = "нет"
     @Volatile private var lastBinaryHeader = "нет"
+    @Volatile private var lastBinaryTextPreview = "нет"
+    private val binaryAssetEventCount = AtomicInteger(0)
     @Volatile private var lastPayloadShape = "нет"
     @Volatile private var lastDiagnostic = "ожидание"
     @Volatile private var documentStartSupported = false
@@ -189,6 +191,8 @@ class MainActivity : Activity() {
             appendLine("Последний размер бинарного пакета: $lastBinaryLength")
             appendLine("Первые 38 байт (HEX): $lastBinaryHex")
             appendLine("Заголовок binary Socket.IO: $lastBinaryHeader")
+            appendLine("Бинарных событий updateAssets: ${binaryAssetEventCount.get()}")
+            appendLine("Текст бинарного вложения: $lastBinaryTextPreview")
             appendLine("Активов сопоставлено: ${assetNames.size}")
             appendLine("Кандидатов тиков: ${tickCandidates.get()}")
             appendLine("Без символа: ${missingSymbolCandidates.get()}")
@@ -260,7 +264,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun onBinaryMarketEvent(eventName: String, payload: String, base64: String) {
             // Only parse binary attachments explicitly paired with market event headers.
-            if (eventName != "updateStream" && eventName != "updateHistoryNewFast" && eventName != "updateHistoryNew") return
+            if (eventName != "updateAssets" && eventName != "updateStream" && eventName != "updateHistoryNewFast" && eventName != "updateHistoryNew") return
             try {
                 val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
                 binaryFrameCount.incrementAndGet()
@@ -269,6 +273,21 @@ class MainActivity : Activity() {
                 lastBinaryHex = prefix
                 lastBinaryHeader = "$eventName payload=${payload.take(400)}"
                 lastDiagnostic = "$eventName attachment: ${bytes.size} байт [$prefix]"
+                if (eventName == "updateAssets") {
+                    binaryAssetEventCount.incrementAndGet()
+                    val decoded = String(bytes, Charsets.UTF_8).trim()
+                    lastBinaryTextPreview = decoded.take(700)
+                    try {
+                        val assets = if (decoded.startsWith("[")) JSONArray(decoded)
+                            else JSONArray().put(JSONObject(decoded))
+                        rememberAssets(assets)
+                        lastDiagnostic = "updateAssets binary: разобрано, активов=${assetNames.size}"
+                    } catch (_: Exception) {
+                        lastDiagnostic = "updateAssets binary: вложение не JSON; сохранён HEX и текстовый фрагмент"
+                    }
+                    runOnUiThread { renderDiagnostics() }
+                    return
+                }
                 val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
                 if (bytes.size >= 36) {
                     streamBinaryCount.incrementAndGet()

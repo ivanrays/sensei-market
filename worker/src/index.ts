@@ -213,6 +213,17 @@ export default {
       return json({ error: "SIGNAL_ENGINE_NOT_PORTED", code: "FEATURE_NOT_PORTED" }, 501);
     }
 
+    const notYetPorted = new Set([
+      "/api/v1/account/data",
+      "/api/v1/public/affiliate-link",
+      "/api/v1/referral-program",
+      "/api/v1/releases/current",
+      "/api/v1/trial/activate",
+    ]);
+    if (notYetPorted.has(url.pathname) || url.pathname.startsWith("/api/v1/remote/")) {
+      return json({ error: "FEATURE_NOT_PORTED", code: "FEATURE_NOT_PORTED", path: url.pathname }, 501);
+    }
+
     if (url.pathname === "/api/stream" && request.method === "GET") {
       if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
         return json({ error: "WebSocket upgrade required" }, 426);

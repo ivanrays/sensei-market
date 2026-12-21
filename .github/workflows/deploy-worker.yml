@@ -68,3 +68,30 @@ jobs:
           console.error("Worker health check failed:", lastError);
           process.exit(1);
           NODE
+      - name: Verify live API authentication and validation
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://sensei-market.ivanrayspocket.workers.dev";
+          const checks = [
+            { name: "bootstrap rejects missing device identity", method: "POST", path: "/api/v1/device/bootstrap", body: {}, status: 400 },
+            { name: "heartbeat requires bearer session", method: "POST", path: "/api/v1/device/heartbeat", body: {}, status: 401 },
+            { name: "WebSocket ticket requires bearer session", method: "POST", path: "/api/v1/ws/ticket", body: {}, status: 401 },
+            { name: "trading permit requires bearer session", method: "POST", path: "/api/v1/trading/permit", body: {}, status: 401 },
+            { name: "unknown execution ticket is rejected", method: "POST", path: "/api/v1/trading/consume", body: { ticket: "snt_smoke_test_nonexistent_20261221" }, status: 403 },
+            { name: "invalid market symbol is rejected", method: "GET", path: "/api/market/INVALID", status: 400 },
+            { name: "invalid candle timeframe is rejected", method: "GET", path: "/api/market/EURUSD/candles?timeframe=invalid", status: 400 },
+          ];
+          let failed = 0;
+          for (const check of checks) {
+            const response = await fetch(base + check.path, {
+              method: check.method,
+              headers: { accept: "application/json", ...(check.body ? { "content-type": "application/json" } : {}) },
+              ...(check.body ? { body: JSON.stringify(check.body) } : {}),
+            });
+            const text = await response.text();
+            console.log((response.status === check.status ? "PASS" : "FAIL"), check.name, "expected", check.status, "got", response.status, text.slice(0, 300));
+            if (response.status !== check.status) failed += 1;
+          }
+          if (failed) process.exit(1);
+          console.log("All live API authentication and validation checks passed.");
+          NODE

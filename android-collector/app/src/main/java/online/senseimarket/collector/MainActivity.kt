@@ -1,0 +1,341 @@
+package online.senseimarket.collector
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
+
+class MainActivity : Activity() {
+    private lateinit var webView: WebView
+    private lateinit var status: TextView
+    private lateinit var tokenInput: EditText
+    private val http = OkHttpClient.Builder()
+        .callTimeout(12, TimeUnit.SECONDS)
+        .build()
+    private val pending = mutableListOf<JSONObject>()
+    private val sentCount = AtomicInteger(0)
+    private val frameCount = AtomicInteger(0)
+    private val assetNames = mutableMapOf<Int, String>()
+    private var lastUploadAt = 0L
+    private var lastTickAt = 0L
+
+    private val workerBase = "https://sensei-market.ivanrayspocket.workers.dev"
+    private val mediaType = "application/json; charset=utf-8".toMediaType()
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        buildUi()
+        ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
+
+        webView = WebView(this)
+        webView.settings.javaScriptEnabled = true
+        webView.settings.domStorageEnabled = true
+        webView.settings.databaseEnabled = true
+        webView.settings.mediaPlaybackRequiresUserGesture = true
+        webView.webChromeClient = WebChromeClient()
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) {
+                status.text = "Терминал открыт. Войдите в Pocket Option вручную. Сборщик ждёт рыночные события."
+            }
+        }
+        webView.addJavascriptInterface(MarketBridge(), "SenseiNative")
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(webView, BRIDGE_SCRIPT, setOf(
+                "https://pocketoption.com",
+                "https://*.pocketoption.com",
+                "https://po.trade",
+                "https://*.po.trade"
+            ))
+        } else {
+            status.text = "Нужна более новая версия Android System WebView."
+        }
+        root.addView(webView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        webView.loadUrl("https://pocketoption.com")
+    }
+
+    private lateinit var root: LinearLayout
+
+    private fun buildUi() {
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(13, 18, 30))
+            setPadding(12, 12, 12, 8)
+        }
+        status = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            text = "Запуск SENSEI Collector…"
+            setPadding(4, 8, 4, 8)
+        }
+        tokenInput = EditText(this).apply {
+            hint = "FEED_INGEST_TOKEN из Cloudflare"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+            setBackgroundColor(Color.rgb(30, 39, 56))
+        }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val apply = Button(this).apply {
+            text = "Подключить поток"
+            setOnClickListener {
+                if (tokenInput.text.isNullOrBlank()) {
+                    status.text = "Вставьте ключ FEED_INGEST_TOKEN. Он остаётся только в памяти приложения."
+                } else {
+                    status.text = "Ключ принят в памяти. Ожидаю рыночные события Pocket Option."
+                    flushIfReady()
+                }
+            }
+        }
+        controls.addView(apply, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(status)
+        root.addView(tokenInput)
+        root.addView(controls)
+        setContentView(root)
+    }
+
+    private inner class MarketBridge {
+        @JavascriptInterface
+        fun onMarketEvent(eventName: String, payload: String) {
+            runOnUiThread { frameCount.incrementAndGet(); status.text = "Получено рыночное событие: $eventName · кадров: ${frameCount.get()} · тиков: ${sentCount.get()}" }
+            try {
+                val json = JSONArray(payload)
+                if (eventName == "updateAssets") rememberAssets(json)
+                if (eventName == "updateStream" || eventName == "updateHistoryNewFast" || eventName == "updateHistoryNew") {
+                    collectTicks(json)
+                }
+            } catch (_: Exception) {
+                // Invalid or unsupported market payloads are ignored; raw frames are never uploaded.
+            }
+        }
+
+        @JavascriptInterface
+        fun onBinaryMarketFrame(base64: String) {
+            try {
+                val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                if (bytes.size < 36) return
+                val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                val assetId = buffer.int
+                val price = buffer.double
+                val timestampSeconds = buffer.int.toLong()
+                val volume = buffer.float
+                val symbol = synchronized(assetNames) { assetNames[assetId] } ?: return
+                addTick(symbol, timestampSeconds * 1000L, price, volume.toDouble())
+            } catch (_: Exception) {
+                // Unknown binary layouts are ignored rather than guessed.
+            }
+        }
+    }
+
+    private fun rememberAssets(node: JSONArray) {
+        fun walk(value: Any?) {
+            when (value) {
+                is JSONObject -> {
+                    val id = value.optInt("id", value.optInt("assetId", -1))
+                    val symbol = sequenceOf("name", "symbol", "asset", "ticker")
+                        .map { value.optString(it, "") }.firstOrNull { SYMBOL.matches(it) }
+                    if (id >= 0 && symbol != null) synchronized(assetNames) { assetNames[id] = symbol }
+                    val keys = value.keys()
+                    while (keys.hasNext()) walk(value.opt(keys.next()))
+                }
+                is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i))
+            }
+        }
+        walk(node)
+    }
+
+    private fun collectTicks(node: JSONArray) {
+        fun walk(value: Any?) {
+            when (value) {
+                is JSONObject -> {
+                    val symbol = sequenceOf("asset", "symbol", "name", "ticker")
+                        .map { value.optString(it, "") }.firstOrNull { SYMBOL.matches(it) }
+                    val assetId = value.optInt("assetId", value.optInt("id", -1))
+                    val resolved = symbol ?: synchronized(assetNames) { assetNames[assetId] }
+                    val price = firstNumber(value, listOf("value", "price", "close", "rate"))
+                    val time = firstNumber(value, listOf("timestamp", "time", "at"))
+                    if (resolved != null && price != null && time != null) {
+                        val millis = normalizeTime(time)
+                        addTick(resolved, millis, price, firstNumber(value, listOf("volume")) ?: 0.0)
+                    }
+                    val keys = value.keys()
+                    while (keys.hasNext()) walk(value.opt(keys.next()))
+                }
+                is JSONArray -> {
+                    if (value.length() >= 3 && value.opt(0) is String) {
+                        val symbol = value.optString(0)
+                        val time = value.optDouble(1, Double.NaN)
+                        val price = value.optDouble(2, Double.NaN)
+                        if (SYMBOL.matches(symbol) && time.isFinite() && price.isFinite()) addTick(symbol, normalizeTime(time), price, 0.0)
+                    } else {
+                        for (i in 0 until value.length()) walk(value.opt(i))
+                    }
+                }
+            }
+        }
+        walk(node)
+    }
+
+    private fun firstNumber(obj: JSONObject, names: List<String>): Double? {
+        for (name in names) {
+            val value = obj.opt(name)
+            val number = when (value) {
+                is Number -> value.toDouble()
+                is String -> value.toDoubleOrNull()
+                else -> null
+            }
+            if (number != null && number.isFinite()) return number
+        }
+        return null
+    }
+
+    private fun normalizeTime(value: Double): Long {
+        val n = value.toLong()
+        return if (n in 1..99_999_999_999L) n * 1000L else n
+    }
+
+    private fun addTick(symbol: String, timestamp: Long, price: Double, volume: Double) {
+        val now = System.currentTimeMillis()
+        if (!SYMBOL.matches(symbol) || !price.isFinite() || price <= 0.0) return
+        if (timestamp <= 0L || abs(now - timestamp) > 60_000L) return
+        synchronized(pending) {
+            pending.add(JSONObject()
+                .put("symbol", symbol)
+                .put("timestamp", timestamp)
+                .put("price", price)
+                .put("volume", volume.coerceAtLeast(0.0))
+                .put("source", "pocket-option-android-collector"))
+        }
+        lastTickAt = now
+        if (pending.size >= 25 || now - lastUploadAt >= 1000L) flushIfReady()
+        runOnUiThread {
+            status.text = "Котировки обнаружены: ${sentCount.get()} отправлено · очередь ${pending.size} · активов ${assetNames.size}"
+        }
+    }
+
+    private fun flushIfReady() {
+        val token = tokenInput.text?.toString()?.trim().orEmpty()
+        if (token.isEmpty()) return
+        val batch = synchronized(pending) {
+            if (pending.isEmpty()) return
+            val copy = JSONArray()
+            pending.take(100).forEach { copy.put(it) }
+            repeat(minOf(100, pending.size)) { pending.removeAt(0) }
+            copy
+        }
+        lastUploadAt = System.currentTimeMillis()
+        val request = Request.Builder()
+            .url("$workerBase/api/internal/ticks")
+            .header("Authorization", "Bearer $token")
+            .post(batch.toString().toRequestBody(mediaType))
+            .build()
+        Thread {
+            try {
+                http.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) sentCount.addAndGet(batch.length())
+                    else synchronized(pending) {
+                        for (i in 0 until batch.length()) pending.add(batch.getJSONObject(i))
+                    }
+                    runOnUiThread {
+                        status.text = if (response.isSuccessful)
+                            "Передано в SENSEI: ${sentCount.get()} тиков. Последний тик: ${lastTickAt}"
+                        else "Worker отклонил пакет: HTTP ${response.code}. Проверьте ключ и свежесть котировок."
+                    }
+                }
+            } catch (_: Exception) {
+                synchronized(pending) {
+                    for (i in 0 until batch.length()) pending.add(batch.getJSONObject(i))
+                }
+                runOnUiThread { status.text = "Нет связи с SENSEI Worker. Пакет сохранён в очереди приложения." }
+            }
+        }.start()
+    }
+
+    override fun onDestroy() {
+        if (::webView.isInitialized) webView.destroy()
+        super.onDestroy()
+    }
+
+    companion object {
+        private val SYMBOL = Regex("^[A-Z]{6}(?:_otc)?$")
+        private const val BRIDGE_SCRIPT = """
+            (() => {
+              if (window.__SENSEI_MARKET_TAP__) return;
+              window.__SENSEI_MARKET_TAP__ = true;
+              const NativeWebSocket = window.WebSocket;
+              if (!NativeWebSocket) return;
+              const allowed = new Set(['updateAssets','updateStream','updateHistoryNewFast','updateHistoryNew']);
+              function sendEvent(name, data) {
+                if (!allowed.has(name)) return;
+                try { window.SenseiNative && window.SenseiNative.onMarketEvent(name, JSON.stringify(data)); } catch (_) {}
+              }
+              function decodeFrame(data) {
+                if (typeof data !== 'string') return;
+                let text = data;
+                if (text.startsWith('42')) text = text.slice(2);
+                else if (text.startsWith('451-')) return;
+                try {
+                  const parsed = JSON.parse(text);
+                  if (Array.isArray(parsed) && typeof parsed[0] === 'string') sendEvent(parsed[0], parsed[1]);
+                } catch (_) {}
+              }
+              function WrappedWebSocket(url, protocols) {
+                const ws = protocols === undefined ? new NativeWebSocket(url) : new NativeWebSocket(url, protocols);
+                ws.addEventListener('message', event => {
+                  if (typeof event.data === 'string') decodeFrame(event.data);
+                  else if (event.data instanceof ArrayBuffer) {
+                    const bytes = new Uint8Array(event.data);
+                    if (bytes.length >= 36) {
+                      let binary = '';
+                      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+                      try { window.SenseiNative && window.SenseiNative.onBinaryMarketFrame(btoa(binary)); } catch (_) {}
+                    }
+                  } else if (event.data instanceof Blob) {
+                    event.data.arrayBuffer().then(buffer => {
+                      const bytes = new Uint8Array(buffer);
+                      if (bytes.length >= 36) {
+                        let binary = '';
+                        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+                        try { window.SenseiNative && window.SenseiNative.onBinaryMarketFrame(btoa(binary)); } catch (_) {}
+                      }
+                    }).catch(() => {});
+                  }
+                });
+                return ws;
+              }
+              WrappedWebSocket.prototype = NativeWebSocket.prototype;
+              Object.setPrototypeOf(WrappedWebSocket, NativeWebSocket);
+              window.WebSocket = WrappedWebSocket;
+            })();
+        """
+    }
+}

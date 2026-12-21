@@ -17,6 +17,37 @@ export class MarketRoom {
   constructor(private readonly state: DurableObjectState) {}
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === "/license/bootstrap" && request.method === "POST") {
+      const body = await request.json() as { pocketUid?: string; installationId?: string; entitlement?: Record<string, unknown> };
+      const pocketUid = String(body.pocketUid ?? "");
+      const installationId = String(body.installationId ?? "");
+      if (!pocketUid || !installationId || !body.entitlement) return Response.json({ error: "Invalid bootstrap payload" }, { status: 400 });
+      const sessionToken = `sensei_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
+      const now = Date.now();
+      await this.state.storage.put(`license:session:${sessionToken}`, {
+        pocketUid, installationId, entitlement: body.entitlement, createdAt: now, lastSeenAt: now
+      });
+      return Response.json({
+        ok: true, sessionToken, entitlement: body.entitlement,
+        strategies: [], deletedCustomStrategyIds: [], notifications: [],
+        wsUrl: null
+      }, { headers: { "cache-control": "no-store" } });
+    }
+    if (url.pathname === "/license/heartbeat" && request.method === "POST") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+      if (!token) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      const key = `license:session:${token}`;
+      const session = await this.state.storage.get<{ pocketUid: string; installationId: string; entitlement: Record<string, unknown>; createdAt: number; lastSeenAt: number }>(key);
+      if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) {
+        return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
+      }
+      session.lastSeenAt = Date.now();
+      await this.state.storage.put(key, session);
+      return Response.json({ ok: true, entitlement: session.entitlement, strategies: [], deletedCustomStrategyIds: [], notifications: [] }, {
+        headers: { "cache-control": "no-store" }
+      });
+    }
     if (url.pathname === "/stream") {
       const pair = new WebSocketPair();
       const client = pair[0], server = pair[1];

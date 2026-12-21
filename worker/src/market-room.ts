@@ -495,10 +495,16 @@ export class MarketRoom {
       && [candle.open,candle.high,candle.low,candle.close].every(Number.isFinite)
       && candle.high >= candle.low && candle.high >= Math.max(candle.open,candle.close)
       && candle.low <= Math.min(candle.open,candle.close));
+    candles.sort((a, b) => a.timestamp - b.timestamp);
+    const latestCandle = candles[candles.length - 1];
+    const candleDurationMs = timeframe ? FRAME_MS[timeframe] : 60_000;
+    const dataAgeMs = latestCandle ? Date.now() - (latestCandle.timestamp + candleDurationMs) : null;
+    const staleLimitMs = candleDurationMs * 2;
+    const staleData = dataAgeMs === null || dataAgeMs > staleLimitMs || dataAgeMs < -staleLimitMs;
     socket.send(JSON.stringify({ type: "market_ack", ok: true, accepted: true, snapshotId, asset, snapshotKey }));
     const evaluations: Record<string, unknown>[] = [];
     const candidates: Array<{ strategyId: string; strategyName: string; result: ReturnType<typeof evaluateStrategy>; duration: number }> = [];
-    if (timeframe) {
+    if (timeframe && !staleData) {
       for (const strategyId of knownIds) {
         const strategy = STRATEGIES.find((item) => item.id === strategyId);
         if (!strategy || !strategy.supportedTimeframes.includes(timeframe)) {
@@ -512,8 +518,11 @@ export class MarketRoom {
         if (result.direction !== "WAIT" && duration > 0 && result.dataThrough > 0) candidates.push({ strategyId, strategyName: strategy.name, result, duration });
       }
     }
+    if (staleData) {
+      for (const strategyId of strategyIds) evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "STALE_MARKET_DATA" });
+    }
     const strategyMode = snapshot.strategyMode === "independent" ? "independent" : state.strategyMode;
-    const selected = snapshot.bootstrapProbe === true ? [] : (strategyMode === "best" ? candidates.sort((a,b) => b.result.score-a.result.score).slice(0, 1) : candidates);
+    const selected = snapshot.bootstrapProbe === true || staleData ? [] : (strategyMode === "best" ? candidates.sort((a,b) => b.result.score-a.result.score).slice(0, 1) : candidates);
     let signals = 0;
     for (const candidate of selected) {
       const { strategyId, strategyName, result, duration } = candidate;
@@ -536,7 +545,7 @@ export class MarketRoom {
     }
     socket.send(JSON.stringify({ type: "engine_status", snapshotId, asset, snapshotKey, subscriptionRevision: snapshotRevision,
       evaluations, signals, evaluated: evaluations.length, missingStrategyIds, candleCount: candles.length,
-      dataThrough: candles[candles.length - 1]?.timestamp ?? null, bootstrapProbe: snapshot.bootstrapProbe === true }));
+      dataThrough: latestCandle?.timestamp ?? null, dataAgeMs, staleData, bootstrapProbe: snapshot.bootstrapProbe === true }));
   }
   private async scheduleCleanupAt(timestamp: number): Promise<void> {
     const currentAlarm = await this.state.storage.getAlarm();

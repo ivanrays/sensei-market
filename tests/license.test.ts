@@ -19,15 +19,17 @@ describe("SENSEI Premium device binding", () => {
     expect(hasPremiumDevicePair("uid-1", "", "uid-1:")).toBe(false);
   });
 
-  it("never enables automated or real trading, including for Premium", () => {
+  it("enables Premium automated execution while keeping real trading disabled", () => {
     const premium = buildSenseiEntitlement(true);
     expect(premium.plan).toBe("PREMIUM");
     expect(premium.features.strategyTester).toBe(true);
-    expect(premium.features.autoTrading).toBe(false);
+    expect(premium.features.autoTrading).toBe(true);
     expect(premium.features.realTrading).toBe(false);
     expect(premium.features.remoteControl).toBe(false);
     const free = buildSenseiEntitlement(false);
     expect(free.plan).toBe("FREE");
     expect(free.features.strategyTester).toBe(false);
+    expect(free.features.autoTrading).toBe(false);
+    expect(free.features.realTrading).toBe(false);
   });
 });

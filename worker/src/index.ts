@@ -32,7 +32,9 @@ function validTick(value: unknown): value is NormalizedTick {
     && Number.isFinite(tick.timestamp)
     && tick.timestamp > 0
     && tick.timestamp <= Date.now() + 5_000
-    && Date.now() - tick.timestamp <= 60_000
+    && (tick.source === "pocket-option-history"
+      ? Date.now() - tick.timestamp <= 7 * 24 * 60 * 60 * 1000
+      : Date.now() - tick.timestamp <= 60_000)
     && typeof tick.price === "number"
     && Number.isFinite(tick.price)
     && tick.price > 0

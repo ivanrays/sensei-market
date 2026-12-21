@@ -110,7 +110,7 @@ export class MarketRoom {
 
 
     if (url.pathname === "/license/strategies/custom" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       const session = await this.state.storage.get<{ pocketUid: string; createdAt: number; entitlement: Record<string, any> }>(`license:session:${token}`);
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
       if (session.entitlement?.premium !== true || session.entitlement?.features?.strategyBuilder !== true) return Response.json({ error: "PREMIUM_REQUIRED" }, { status: 403 });
@@ -128,7 +128,7 @@ export class MarketRoom {
       return Response.json({ ok: true, strategy, strategies, deletedCustomStrategyIds: [] });
     }
     if (url.pathname.startsWith("/license/strategies/custom/") && request.method === "DELETE") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       const session = await this.state.storage.get<{ pocketUid: string; createdAt: number; entitlement: Record<string, any> }>(`license:session:${token}`);
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
       if (session.entitlement?.premium !== true) return Response.json({ error: "PREMIUM_REQUIRED" }, { status: 403 });

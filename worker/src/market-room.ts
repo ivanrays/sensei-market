@@ -290,7 +290,7 @@ export class MarketRoom {
     }
     if (url.pathname === "/license/ws-ticket" && request.method === "POST") {
       const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-      const session = await this.state.storage.get<{ pocketUid: string; createdAt: number }>(`license:session:${token}`);
+      const session = await this.state.storage.get<{ pocketUid: string; createdAt: number; entitlement: Record<string, unknown> }>(`license:session:${token}`);
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
       const ticket = `sws_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
       const expiresAt = Date.now() + 30_000;

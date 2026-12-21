@@ -723,7 +723,7 @@ class MainActivity : Activity() {
     const symbol = scanAssets[scanIndex++]; pendingAsset = symbol;
     if (!sendPacket(scannerSocket, 'changeSymbol', { asset: symbol, period: HISTORY_PERIOD })) { pendingAsset = null; scheduleScannerReconnect(); return; }
     diag('ptr-history-request', symbol);
-    scanTimer = setTimeout(() => { if (pendingAsset !== symbol) return; diag('ptr-history-timeout', symbol); pendingAsset = null; scanTimer = null; scanNext(); }, HISTORY_TIMEOUT_MS);
+    scanTimer = setTimeout(() => { if (pendingAsset !== symbol) return; diag('ptr-history-timeout', symbol); pendingAsset = null; scanTimer = null; setTimeout(scanNext, 700); }, HISTORY_TIMEOUT_MS);
   }
   function handleBinary(state, data) {
     const pending = state.pendingBinary; if (!pending) return; state.pendingBinary = null;
@@ -734,7 +734,8 @@ class MainActivity : Activity() {
       const metadata = JSON.stringify({ __senseiAsset: pending.fallbackAsset || '', original: pending.payload });
       try { window.SenseiNative && window.SenseiNative.onBinaryMarketEvent(pending.name, metadata, btoa(binary)); } catch (_) {}
       if (pending.name === 'updateAssets') { try { rememberAssets(JSON.parse(new TextDecoder().decode(bytes))); collectSymbols(); } catch (_) {} }
-      if (pending.scanner && (pending.name === 'updateHistoryNewFast' || pending.name === 'updateHistoryNew' || pending.name === 'updateStream')) {
+      if (pending.scanner && (pending.name === 'updateHistoryNewFast' || pending.name === 'updateHistoryNew' || pending.name === 'updateStream')
+          && pendingAsset === pending.fallbackAsset) {
         pendingAsset = null;
         if (scanTimer) clearTimeout(scanTimer);
         scanTimer = null;

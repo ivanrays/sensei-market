@@ -275,7 +275,7 @@ class MainActivity : Activity() {
                 lastDiagnostic = "$eventName attachment: ${bytes.size} байт [$prefix]"
                 val decoded = String(bytes, Charsets.UTF_8).trim()
                 lastBinaryTextPreview = decoded.take(700)
-                lastMarketPayloadPreview = decoded.take(700).replace('\\n', ' ')
+                lastMarketPayloadPreview = decoded.take(700).replace('\n', ' ')
                 if (eventName == "updateAssets") {
                     binaryAssetEventCount.incrementAndGet()
                     updateAssetsCount.incrementAndGet()
@@ -552,7 +552,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val POCKET_TIMESTAMP_OFFSET_SECONDS = -7200L
-        private val SYMBOL = Regex("^[A-Z]{6}(?:_otc)?$")\n        private val ASSET_SYMBOL = Regex("^[A-Z0-9]{1,20}(?:_OTC)?$")
+        private val SYMBOL = Regex("^[A-Z]{6}(?:_otc)?$")
+        private val ASSET_SYMBOL = Regex("^[A-Z0-9]{1,20}(?:_OTC)?$")
         private const val BRIDGE_SCRIPT = """
             (() => {
               if (window.__SENSEI_MARKET_TAP__) return;

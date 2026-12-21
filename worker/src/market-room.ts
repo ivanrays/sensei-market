@@ -101,6 +101,16 @@ export class MarketRoom {
       await this.state.storage.put(`license:report:${session.pocketUid}:${Date.now()}:${id}`, { ...payload, receivedAt: Date.now(), pocketUid: session.pocketUid }, { expirationTtl: 60 * 60 * 24 * 30 });
       return Response.json({ ok: true, received: true });
     }
+
+    if (url.pathname === "/license/ws-ticket" && request.method === "POST") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const session = await this.state.storage.get<{ pocketUid: string; createdAt: number }>(`license:session:${token}`);
+      if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
+      const ticket = `sws_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
+      const expiresAt = Date.now() + 30_000;
+      await this.state.storage.put(`license:ws-ticket:${ticket}`, { pocketUid: session.pocketUid, expiresAt, used: false }, { expirationTtl: 60 });
+      return Response.json({ ticket, expiresAt });
+    }
     if (url.pathname === "/stream") {
       const pair = new WebSocketPair();
       const client = pair[0], server = pair[1];

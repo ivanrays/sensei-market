@@ -85,6 +85,10 @@ export class MarketRoom {
         return Response.json({ ok: true, allowed: false, reason: "INVALID_TRADE_REQUEST" });
       }
       const requestId = String(payload.requestId ?? "").trim().slice(0, 128);
+      const strategyId = String(payload.strategyId ?? "").trim().slice(0, 128);
+      const source = String(payload.source ?? "autotrade").trim().slice(0, 64);
+      const periodValue = Number(payload.period ?? payload.analysisPeriod);
+      const period = Number.isFinite(periodValue) && periodValue > 0 ? Math.min(86_400, periodValue) : null;
       if (!requestId) return Response.json({ ok: true, allowed: false, reason: "REQUEST_ID_REQUIRED" });
       const duplicateKey = `license:permit-request:${token}:${requestId}`;
       const existing = await this.state.storage.get<{ ticket: string; expiresAt: number }>(duplicateKey);
@@ -93,7 +97,7 @@ export class MarketRoom {
       }
       const ticket = `snt_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
       const expiresAt = Date.now() + 30_000;
-      const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, asset, action, amount, duration, accountMode: "DEMO", isDemo: true, expiresAt, consumed: false };
+      const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, strategyId, source, period, asset, action, amount, duration, accountMode: "DEMO", isDemo: true, expiresAt, consumed: false };
       await this.state.storage.put(`license:ticket:${ticket}`, ticketData);
       await this.state.storage.put(duplicateKey, { ticket, expiresAt });
       await this.scheduleCleanupAt(expiresAt);
@@ -108,6 +112,7 @@ export class MarketRoom {
         const current = await txn.get<{
           expiresAt: number; consumed: boolean; requestId: string; pocketUid: string;
           asset: string; action: string; amount: number; duration: number;
+          strategyId?: string; source?: string; period?: number | null;
           accountMode: "DEMO"; isDemo: true;
         }>(key);
         if (!current || current.consumed || current.expiresAt <= Date.now()) return null;
@@ -126,6 +131,9 @@ export class MarketRoom {
         action: data.action === "PUT" || data.action === "DOWN" || data.action === "SELL" ? "put" : "call",
         amount: data.amount,
         duration: data.duration,
+        strategyId: data.strategyId ?? null,
+        source: data.source ?? null,
+        period: data.period ?? null,
         accountMode: data.accountMode,
         isDemo: data.isDemo,
         consumedAt: Date.now()

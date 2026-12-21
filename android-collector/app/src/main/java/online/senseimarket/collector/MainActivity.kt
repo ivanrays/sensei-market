@@ -262,7 +262,7 @@ class MainActivity : Activity() {
                             addTick(symbol, (rawTimestamp + POCKET_TIMESTAMP_OFFSET_SECONDS) * 1000L, price, volume.toDouble())
                         }
                     }
-                    bytes.size >= 13 -> {
+                    bytes.size >= 19 -> {
                         // Pocket Option Chafor: uint8 signal, uint32 asset_id, double price.
                         chaforBinaryCount.incrementAndGet()
                         val signalType = buffer.get().toInt() and 0xff

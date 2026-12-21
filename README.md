@@ -90,9 +90,9 @@ This branch is the first SENSEI-owned backend compatibility milestone for the au
 
 ### Server-side Premium allowlist
 
-Configure this Cloudflare Worker variable:
+Configure this as a **Cloudflare Worker secret** (not a browser variable):
 
-- `SENSEI_PREMIUM_DEVICE_PAIRS` — comma-separated exact pairs in `POCKET_UID:INSTALLATION_ID` form.
+- `SENSEI_PREMIUM_DEVICE_PAIRS` — comma-separated exact pairs in `POCKET_UID:INSTALLATION_ID` form. In the Cloudflare dashboard, open the `sensei-market` Worker → Settings → Variables and Secrets → Add secret.
 
 A Pocket UID by itself is not proof of device ownership, so Premium is no longer granted by UID-only or installation-only matches. Keep the pair list server-side; never embed it in extension code. Add only the intended pair and redeploy the Worker.
 

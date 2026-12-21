@@ -100,7 +100,7 @@ jobs:
           report += ["", "## Interpretation", "- WebView presence alone does not establish that Pocket Option is the page loaded inside it.", "- CookieManager usage alone does not prove cookies are exported to a remote server.", "- A client WebSocket endpoint does not reveal the server's upstream quote source.", "- Values resembling credentials or session tokens are redacted."]
           (out / "findings.md").write_text("\n".join(report) + "\n")
           # Capture small, redacted excerpts from the native bridge and bundled extension.
-          excerpt_patterns = re.compile(r"(?i)WebSocket|window\\.WebSocket|onmessage|onopen|onclose|send\\(|po\\.market|updateStream|updateHistory|market_snapshot|nativeFetch|androidRuntime|PO_CONNECT|PO_SUBSCRIBE|PT_MARKET|CookieManager|configurePlatformWebView|loadUrl\\(|addJavascriptInterface|evaluateJavascript|HttpURLConnection|socketCandidates|sessionCaptured")
+          excerpt_patterns = re.compile(r"(?i)WebSocket|window.WebSocket|onmessage|onopen|onclose|send|po.market|updateStream|updateHistory|market_snapshot|nativeFetch|androidRuntime|PO_CONNECT|PO_SUBSCRIBE|PT_MARKET|CookieManager|configurePlatformWebView|loadUrl|addJavascriptInterface|evaluateJavascript|HttpURLConnection|socketCandidates|sessionCaptured")
           detail_lines = ["# Focused implementation excerpts", "", "Potential credentials and session values are redacted."]
           targets = [
               apkroot / "assets/extension/page-bridge.js",

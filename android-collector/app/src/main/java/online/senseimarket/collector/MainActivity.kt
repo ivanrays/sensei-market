@@ -50,6 +50,11 @@ class MainActivity : Activity() {
     private val invalidTimeCandidates = AtomicInteger(0)
     private val staleTimeCandidates = AtomicInteger(0)
     private val invalidPriceCandidates = AtomicInteger(0)
+    private val binaryFrameCount = AtomicInteger(0)
+    private val streamBinaryCount = AtomicInteger(0)
+    private val chaforBinaryCount = AtomicInteger(0)
+    private val unmappedBinaryCount = AtomicInteger(0)
+    @Volatile private var lastBinaryLength = 0
     @Volatile private var lastPayloadShape = "нет"
     @Volatile private var lastDiagnostic = "ожидание"
     @Volatile private var documentStartSupported = false
@@ -149,7 +154,7 @@ class MainActivity : Activity() {
 
     private fun renderDiagnostics(prefix: String? = null) {
         val head = prefix ?: lastDiagnostic
-        status.text = "${head} · start-script: ${if (documentStartSupported) "да" else "нет"} · WS: ${socketCount.get()} · сообщений: ${messageCount.get()} · Socket.IO: ${parsedEventCount.get()} (последнее: $lastEventName) · рыночных: ${frameCount.get()} · активов: ${assetNames.size} · кандидатов: ${tickCandidates.get()} · без символа: ${missingSymbolCandidates.get()} · плохое время: ${invalidTimeCandidates.get()} · старое время: ${staleTimeCandidates.get()} · плохая цена: ${invalidPriceCandidates.get()} · отправлено: ${sentCount.get()} · форма: $lastPayloadShape"
+        status.text = "${head} · start-script: ${if (documentStartSupported) "да" else "нет"} · WS: ${socketCount.get()} · сообщений: ${messageCount.get()} · Socket.IO: ${parsedEventCount.get()} (последнее: $lastEventName) · рыночных: ${frameCount.get()} · активов: ${assetNames.size} · кандидатов: ${tickCandidates.get()} · без символа: ${missingSymbolCandidates.get()} · плохое время: ${invalidTimeCandidates.get()} · старое время: ${staleTimeCandidates.get()} · плохая цена: ${invalidPriceCandidates.get()} · бинарных: ${binaryFrameCount.get()} · stream39: ${streamBinaryCount.get()} · chafor19: ${chaforBinaryCount.get()} · без ID актива: ${unmappedBinaryCount.get()} · размер бинарного: $lastBinaryLength · отправлено: ${sentCount.get()} · форма: $lastPayloadShape"
     }
 
     private inner class MarketBridge {
@@ -189,16 +194,45 @@ class MainActivity : Activity() {
         fun onBinaryMarketFrame(base64: String) {
             try {
                 val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
-                if (bytes.size < 36) return
+                binaryFrameCount.incrementAndGet()
+                lastBinaryLength = bytes.size
                 val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-                val assetId = buffer.int
-                val price = buffer.double
-                val timestampSeconds = buffer.int.toLong()
-                val volume = buffer.float
-                val symbol = synchronized(assetNames) { assetNames[assetId] } ?: return
-                addTick(symbol, timestampSeconds * 1000L, price, volume.toDouble())
-            } catch (_: Exception) {
-                // Unknown binary layouts are ignored rather than guessed.
+                when {
+                    bytes.size >= 36 -> {
+                        // Pocket Option StreamUpdate: <IdIfffff, 39-byte frame.
+                        streamBinaryCount.incrementAndGet()
+                        val assetId = buffer.int
+                        val price = buffer.double
+                        val rawTimestamp = buffer.int.toLong()
+                        val volume = buffer.float
+                        val symbol = synchronized(assetNames) { assetNames[assetId] }
+                        if (symbol == null) {
+                            unmappedBinaryCount.incrementAndGet()
+                            lastDiagnostic = "binary stream: неизвестный asset_id=$assetId"
+                        } else {
+                            tickCandidates.incrementAndGet()
+                            addTick(symbol, (rawTimestamp - POCKET_TIMESTAMP_OFFSET_SECONDS) * 1000L, price, volume.toDouble())
+                        }
+                    }
+                    bytes.size >= 13 -> {
+                        // Pocket Option Chafor: uint8 signal, uint32 asset_id, double price.
+                        chaforBinaryCount.incrementAndGet()
+                        val signalType = buffer.get().toInt() and 0xff
+                        val assetId = buffer.int
+                        val price = buffer.double
+                        val symbol = synchronized(assetNames) { assetNames[assetId] }
+                        lastDiagnostic = if (symbol == null) {
+                            "binary chafor: тип=$signalType asset_id=$assetId (не сопоставлен)"
+                        } else {
+                            "binary chafor: тип=$signalType $symbol цена=$price"
+                        }
+                    }
+                    else -> lastDiagnostic = "неизвестный бинарный пакет: ${bytes.size} байт"
+                }
+                runOnUiThread { renderDiagnostics() }
+            } catch (e: Exception) {
+                lastDiagnostic = "ошибка разбора бинарного пакета"
+                runOnUiThread { renderDiagnostics() }
             }
         }
     }
@@ -300,7 +334,11 @@ class MainActivity : Activity() {
 
     private fun normalizeTime(value: Double): Long {
         val n = value.toLong()
-        return if (n in 1..99_999_999_999L) n * 1000L else n
+        return if (n in 1..99_999_999_999L) {
+            (n + POCKET_TIMESTAMP_OFFSET_SECONDS) * 1000L
+        } else {
+            n + POCKET_TIMESTAMP_OFFSET_SECONDS * 1000L
+        }
     }
 
     private fun addTick(symbol: String, timestamp: Long, price: Double, volume: Double) {
@@ -368,6 +406,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val POCKET_TIMESTAMP_OFFSET_SECONDS = -7200L
         private val SYMBOL = Regex("^[A-Z]{6}(?:_otc)?$")
         private const val BRIDGE_SCRIPT = """
             (() => {

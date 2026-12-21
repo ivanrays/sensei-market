@@ -69,6 +69,7 @@ class MainActivity : Activity() {
     private val assetNames = mutableMapOf<Int, String>()
     private var lastUploadAt = 0L
     private var lastTickAt = 0L
+    @Volatile private var lastSourceTimestampMs = 0L
 
     private val workerBase = "https://sensei-market.ivanrayspocket.workers.dev"
     private val mediaType = "application/json; charset=utf-8".toMediaType()
@@ -172,7 +173,11 @@ class MainActivity : Activity() {
         }
         val report = buildString {
             appendLine("SENSEI COLLECTOR DIAGNOSTICS")
-            appendLine("Время: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())}")
+            val diagnosticNow = System.currentTimeMillis()
+            appendLine("Время: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date(diagnosticNow))}")
+            appendLine("Android epoch ms: $diagnosticNow")
+            appendLine("Последняя метка тика ms: $lastSourceTimestampMs")
+            appendLine("Разница Android-тик ms: ${if (lastSourceTimestampMs > 0L) diagnosticNow - lastSourceTimestampMs else "нет"}")
             appendLine("Последнее состояние: $lastDiagnostic")
             appendLine("Document start: $documentStartSupported")
             appendLine("WebSocket: ${socketCount.get()}")
@@ -474,16 +479,20 @@ class MainActivity : Activity() {
     // The documented -7200s correction applies to binary/tuple timestamps only.
     private fun normalizeJsonTime(value: Double): Long {
         val n = value.toLong()
-        return if (n in 1..99_999_999_999L) n * 1000L else n
+        val result = if (n in 1..99_999_999_999L) n * 1000L else n
+        lastSourceTimestampMs = result
+        return result
     }
 
     private fun normalizeTime(value: Double): Long {
         val n = value.toLong()
-        return if (n in 1..99_999_999_999L) {
+        val result = if (n in 1..99_999_999_999L) {
             (n + POCKET_TIMESTAMP_OFFSET_SECONDS) * 1000L
         } else {
             n + POCKET_TIMESTAMP_OFFSET_SECONDS * 1000L
         }
+        lastSourceTimestampMs = result
+        return result
     }
 
     private fun addTick(symbol: String, timestamp: Long, price: Double, volume: Double) {

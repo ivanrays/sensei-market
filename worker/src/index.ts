@@ -74,7 +74,7 @@ export default {
         limits: { maxAssets: premium ? null : 30, maxDailyTrades: premium ? null : 50 },
         features: {
           ai: premium, strategyBuilder: premium, basicStrategies: true,
-          premiumStrategies: premium, autoTrading: false, realTrading: false,
+          premiumStrategies: premium, autoTrading: premium, realTrading: false,
           remoteControl: false, strategyTester: premium
         },
         trial: { available: false, hours: 24, automatic: false },
@@ -125,6 +125,45 @@ export default {
         body: JSON.stringify(ticks),
       });
       return new Response(result.body, { status: result.status, headers: result.headers });
+    }
+
+
+    if (url.pathname === "/api/v1/trading/permit" && request.method === "POST") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      if (!token) return json({ ok: false, allowed: false, reason: "SESSION_REQUIRED" }, 401);
+      let payload: Record<string, unknown>;
+      try { payload = await request.json() as Record<string, unknown>; }
+      catch { return json({ ok: false, allowed: false, reason: "INVALID_JSON" }, 400); }
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      const response = await env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/permit", {
+        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      return new Response(response.body, { status: response.status, headers: response.headers });
+    }
+
+    if (url.pathname === "/api/v1/trading/consume" && request.method === "POST") {
+      let payload: Record<string, unknown>;
+      try { payload = await request.json() as Record<string, unknown>; }
+      catch { return json({ ok: false, error: "INVALID_JSON" }, 400); }
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      const response = await env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/consume", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload)
+      });
+      return new Response(response.body, { status: response.status, headers: response.headers });
+    }
+
+    if (url.pathname === "/api/v1/trading/report" && request.method === "POST") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      if (!token) return json({ ok: false, error: "SESSION_REQUIRED" }, 401);
+      let payload: Record<string, unknown>;
+      try { payload = await request.json() as Record<string, unknown>; }
+      catch { return json({ ok: false, error: "INVALID_JSON" }, 400); }
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/report", {
+        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(payload)
+      });
     }
 
     if (url.pathname === "/api/stream" && request.method === "GET") {

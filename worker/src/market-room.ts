@@ -48,6 +48,59 @@ export class MarketRoom {
         headers: { "cache-control": "no-store" }
       });
     }
+
+    if (url.pathname === "/license/permit" && request.method === "POST") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const sessionKey = `license:session:${token}`;
+      const session = await this.state.storage.get<{ pocketUid: string; installationId: string; entitlement: Record<string, any>; createdAt: number }>(sessionKey);
+      if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ ok: false, allowed: false, reason: "SESSION_EXPIRED" }, { status: 401 });
+      const payload = await request.json() as Record<string, unknown>;
+      const demo = payload.isDemo === true || String(payload.accountMode ?? "").toUpperCase() === "DEMO";
+      const asset = String(payload.asset ?? "").trim().slice(0, 64);
+      const action = String(payload.action ?? "").trim().toUpperCase();
+      const amount = Number(payload.amount);
+      const duration = Number(payload.duration);
+      if (!demo) return Response.json({ ok: true, allowed: false, reason: "REAL_TRADING_DISABLED_ON_SENSEI" });
+      if (session.entitlement?.premium !== true || session.entitlement?.features?.autoTrading !== true) {
+        return Response.json({ ok: true, allowed: false, reason: "AUTOTRADING_UNAVAILABLE", entitlement: session.entitlement });
+      }
+      if (!asset || !["CALL", "PUT", "UP", "DOWN", "BUY", "SELL"].includes(action) || !Number.isFinite(amount) || amount <= 0 || !Number.isFinite(duration) || duration <= 0) {
+        return Response.json({ ok: true, allowed: false, reason: "INVALID_TRADE_REQUEST" });
+      }
+      const requestId = String(payload.requestId ?? "").trim().slice(0, 128);
+      if (!requestId) return Response.json({ ok: true, allowed: false, reason: "REQUEST_ID_REQUIRED" });
+      const duplicateKey = `license:permit-request:${token}:${requestId}`;
+      const existing = await this.state.storage.get<{ ticket: string; expiresAt: number }>(duplicateKey);
+      if (existing && existing.expiresAt > Date.now()) {
+        return Response.json({ ok: true, allowed: true, duplicate: true, executionTicket: existing.ticket, expiresInSeconds: Math.max(1, Math.floor((existing.expiresAt - Date.now()) / 1000)), entitlement: session.entitlement });
+      }
+      const ticket = `snt_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
+      const expiresAt = Date.now() + 30_000;
+      const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, asset, action, amount, duration, expiresAt, consumed: false };
+      await this.state.storage.put(`license:ticket:${ticket}`, ticketData, { expirationTtl: 60 });
+      await this.state.storage.put(duplicateKey, { ticket, expiresAt }, { expirationTtl: 60 });
+      return Response.json({ ok: true, allowed: true, duplicate: false, executionTicket: ticket, expiresInSeconds: 30, entitlement: session.entitlement });
+    }
+    if (url.pathname === "/license/consume" && request.method === "POST") {
+      const payload = await request.json() as { ticket?: string };
+      const ticket = String(payload.ticket ?? "").trim();
+      if (!ticket.startsWith("snt_")) return Response.json({ ok: false, error: "TRADE_TICKET_REJECTED" }, { status: 403 });
+      const key = `license:ticket:${ticket}`;
+      const data = await this.state.storage.get<{ expiresAt: number; consumed: boolean; requestId: string; pocketUid: string }>(key);
+      if (!data || data.consumed || data.expiresAt <= Date.now()) return Response.json({ ok: false, error: "TRADE_TICKET_EXPIRED_OR_USED" }, { status: 403 });
+      data.consumed = true;
+      await this.state.storage.put(key, data, { expirationTtl: 60 });
+      return Response.json({ ok: true, requestId: data.requestId, consumedAt: Date.now() });
+    }
+    if (url.pathname === "/license/report" && request.method === "POST") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const session = await this.state.storage.get<{ pocketUid: string; createdAt: number }>(`license:session:${token}`);
+      if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ ok: false, error: "SESSION_EXPIRED" }, { status: 401 });
+      const payload = await request.json() as Record<string, unknown>;
+      const id = crypto.randomUUID();
+      await this.state.storage.put(`license:report:${session.pocketUid}:${Date.now()}:${id}`, { ...payload, receivedAt: Date.now(), pocketUid: session.pocketUid }, { expirationTtl: 60 * 60 * 24 * 30 });
+      return Response.json({ ok: true, received: true });
+    }
     if (url.pathname === "/stream") {
       const pair = new WebSocketPair();
       const client = pair[0], server = pair[1];

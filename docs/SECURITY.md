@@ -4,7 +4,9 @@ SENSEI MARKET must never collect or store Pocket Option passwords, SSIDs, cookie
 
 ## Application secrets
 
-- Keep the Worker `FEED_INGEST_TOKEN` in the Cloudflare secret store only.
+- Keep `FEED_INGEST_TOKEN` in the Cloudflare secret store only.
+- The Android collector uses a separate `COLLECTOR_INGEST_TOKEN` secret. It is scoped to the market-tick ingestion endpoint and must never be reused as an application, account or provider credential.
+- Do not embed either token in the APK. The collector token is entered by the operator at runtime and held in memory only.
 - Never put server secrets in Vite `VITE_*` variables, frontend bundles, GitHub files or screenshots.
 - Redact authorization headers and tokens from logs.
 - Rotate any token that has ever been committed publicly.

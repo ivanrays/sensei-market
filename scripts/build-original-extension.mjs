@@ -25,6 +25,10 @@ let server = read("server-client.js");
 server = replaceRequired(server, "const API_BASE = 'https://api.pockettraderobot.online';", "const API_BASE = '" + apiBase + "';", "API origin");
 server = replaceRequired(server, "const ADMIN_URL = 'https://admin.pockettraderobot.online';", "const ADMIN_URL = '" + apiBase + "';", "admin origin");
 server = replaceRequired(server, "const SUPPORT_URL = 'https://t.me/TradeRobotSoftwareSupport';", "const SUPPORT_URL = 'https://t.me/senseiwip';", "support URL");
+server = replaceRequired(server, "const PRIVACY_URL = 'https://api.pockettraderobot.online/privacy/pocket-trade-robot-pc';", "const PRIVACY_URL = 'https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#privacy';", "privacy notice URL");
+server = replaceRequired(server, "const TERMS_URL = 'https://api.pockettraderobot.online/terms';", "const TERMS_URL = 'https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#terms';", "terms URL");
+server = replaceRequired(server, "const RISK_URL = 'https://api.pockettraderobot.online/risk';", "const RISK_URL = 'https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#risk';", "risk URL");
+server = replaceRequired(server, "const AFFILIATE_DISCLOSURE_URL = 'https://api.pockettraderobot.online/affiliate-disclosure';", "const AFFILIATE_DISCLOSURE_URL = 'https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#affiliate';", "affiliate notice URL");
 server = replaceRequired(server, "const DEFAULT_WS_URL = 'wss://ws.pockettraderobot.online/ws/v1/signals';", "const DEFAULT_WS_URL = '" + wsBase + "';", "WebSocket fallback");
 server = replaceRequired(server,
   "const bases = [API_BASE, 'https://ws.pockettraderobot.online'];",
@@ -49,6 +53,16 @@ server = replaceRequired(server,
 server = replaceRequired(server, "const CURRENT_AFFILIATE_CAMPAIGN_ID = '863136';", "const CURRENT_AFFILIATE_CAMPAIGN_ID = '';", "affiliate campaign id");
 server = replaceRequired(server, "const CURRENT_AFFILIATE_CODE = '2ZMIhcmXbAnA1h';", "const CURRENT_AFFILIATE_CODE = '';", "affiliate code");
 write("server-client.js", server);
+
+// Replace old vendor legal-page links in visible UI with the SENSEI notice.
+for (const name of ["content.js", "dashboard.html"]) {
+  let ui = read(name);
+  ui = ui.replaceAll("https://api.pockettraderobot.online/privacy/pocket-trade-robot-pc", "https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#privacy");
+  ui = ui.replaceAll("https://api.pockettraderobot.online/terms", "https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#terms");
+  ui = ui.replaceAll("https://api.pockettraderobot.online/risk", "https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#risk");
+  ui = ui.replaceAll("https://api.pockettraderobot.online/affiliate-disclosure", "https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#affiliate");
+  write(name, ui);
+}
 
 let bridge = read("page-bridge.js");
 bridge = replaceRequired(bridge,

@@ -353,7 +353,7 @@ export class MarketRoom {
         const message = JSON.stringify({ type: "tick", tick });
         for (const [socket, subscription] of this.sockets) {
           if (!subscription.assets.includes(tick.symbol)) continue;
-          try { socket.send(message); void this.evaluateSocketSubscription(socket); } catch { this.sockets.delete(socket); }
+          try { socket.send(message); } catch { this.sockets.delete(socket); }
         }
         accepted += 1;
       }
@@ -516,53 +516,6 @@ export class MarketRoom {
       evaluations, signals, evaluated: evaluations.length, missingStrategyIds, candleCount: candles.length,
       dataThrough: candles[candles.length - 1]?.timestamp ?? null, bootstrapProbe: snapshot.bootstrapProbe === true }));
   }
-  private async evaluateSocketSubscription(socket: WebSocket): Promise<void> {
-    const state = this.sockets.get(socket);
-    if (!state || socket.readyState !== WebSocket.OPEN) return;
-    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
-    let evaluationCount = 0, signalCount = 0;
-    const evaluations: Record<string, unknown>[] = [];
-    for (const asset of state.assets) {
-      const candidates: Array<{ strategyId: string; strategyName: string; period: number; timeframe: Timeframe; result: ReturnType<typeof evaluateStrategy> }> = [];
-      for (const strategyId of state.strategyIds) {
-        const strategy = STRATEGIES.find((item) => item.id === strategyId);
-        const period = state.strategyPeriods[strategyId] || state.period;
-        const timeframe = timeframeBySeconds[period];
-        if (!strategy || !timeframe || !strategy.supportedTimeframes.includes(timeframe)) continue;
-        const prefix = "candle:" + asset + ":" + timeframe + ":";
-        const stored = await this.state.storage.list<StoredCandle>({ prefix, reverse: true, limit: 500 });
-        const candles = [...stored.values()].filter((c) => isClosedBucket(c.time, timeframe)).sort((a,b) => a.time-b.time)
-          .map((c) => ({ symbol: c.symbol, timeframe, timestamp: c.time, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume, tickCount: c.tickCount, isClosed: true }));
-        const result = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() });
-        evaluationCount += 1;
-        evaluations.push({ asset, strategyId, period, direction: result.direction, score: result.score, dataThrough: result.dataThrough });
-        if (result.direction !== "WAIT" && result.suggestedExpirySeconds) candidates.push({ strategyId, strategyName: strategy.name, period, timeframe, result });
-      }
-      const selected = state.strategyMode === "best" ? candidates.sort((a,b) => b.result.score-a.result.score).slice(0, 1) : candidates;
-      for (const candidate of selected) {
-        const { strategyId, strategyName, period, timeframe, result } = candidate;
-        const key = asset + "|" + strategyId;
-        if ((state.lastDataThrough.get(key) ?? 0) >= result.dataThrough) continue;
-        state.lastDataThrough.set(key, result.dataThrough);
-        signalCount += 1;
-        socket.send(JSON.stringify({ type: "signal", subscriptionRevision: state.revision, signal: {
-          id: "snt-" + asset + "-" + strategyId + "-" + result.dataThrough,
-          signalId: "snt_" + asset + "_" + strategyId + "_" + result.dataThrough,
-          asset, symbol: asset, direction: result.direction, action: result.direction.toLowerCase(),
-          strategyId, strategy: strategyName, confidence: result.score, score: result.score,
-          period, timeframe, duration: result.suggestedExpirySeconds,
-          expiration: result.suggestedExpirySeconds, signalExpiration: result.suggestedExpirySeconds,
-          recommendedExpirySeconds: result.suggestedExpirySeconds,
-          timestamp: result.evaluatedAt, createdAt: new Date(result.evaluatedAt).toISOString(),
-          expiresAt: new Date(result.evaluatedAt + 20_000).toISOString(),
-          executionDeadlineMs: result.evaluatedAt + 20_000,
-          dataThrough: result.dataThrough, reasons: result.reasons
-        }}));
-      }
-    }
-    socket.send(JSON.stringify({ type: "engine_status", subscriptionRevision: state.revision, evaluations, signals: signalCount, evaluated: evaluationCount, snapshotId: null }));
-  }
-
   private async scheduleCleanupAt(timestamp: number): Promise<void> {
     const currentAlarm = await this.state.storage.getAlarm();
     if (currentAlarm === null || currentAlarm > timestamp) await this.state.storage.setAlarm(timestamp);

@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     private val pending = mutableListOf<JSONObject>()
     private val sentCount = AtomicInteger(0)
     private val frameCount = AtomicInteger(0)
+    private val parsedEventCount = AtomicInteger(0)
+    @Volatile private var lastEventName = "нет"
     private val socketCount = AtomicInteger(0)
     private val messageCount = AtomicInteger(0)
     @Volatile private var lastDiagnostic = "ожидание"
@@ -141,7 +143,7 @@ class MainActivity : Activity() {
 
     private fun renderDiagnostics(prefix: String? = null) {
         val head = prefix ?: lastDiagnostic
-        status.text = "${head} · start-script: ${if (documentStartSupported) "да" else "нет"} · WS: ${socketCount.get()} · сообщений: ${messageCount.get()} · событий: ${frameCount.get()} · тиков: ${sentCount.get()}"
+        status.text = "${head} · start-script: ${if (documentStartSupported) "да" else "нет"} · WS: ${socketCount.get()} · сообщений: ${messageCount.get()} · Socket.IO событий: ${parsedEventCount.get()} (последнее: $lastEventName) · рыночных: ${frameCount.get()} · тиков: ${sentCount.get()}"
     }
 
     private inner class MarketBridge {
@@ -150,6 +152,10 @@ class MainActivity : Activity() {
             when (kind) {
                 "ws-created" -> socketCount.incrementAndGet()
                 "ws-message", "ws-binary" -> messageCount.incrementAndGet()
+                "event-seen" -> {
+                    parsedEventCount.incrementAndGet()
+                    lastEventName = detail.take(48)
+                }
             }
             lastDiagnostic = if (detail.isBlank()) kind else "$kind: ${detail.take(48)}"
             runOnUiThread { renderDiagnostics() }
@@ -347,7 +353,7 @@ class MainActivity : Activity() {
                   if (Array.isArray(parsed) && typeof parsed[0] === 'string') sendEvent(parsed[0], parsed[1]);
                   else diag('non-market-frame', 'json');
                 } catch (_) {
-                  diag('unparsed-frame', data.slice(0, 12));
+                  diag('unparsed-frame', 'text-frame-not-socketio-json');
                 }
               }
               function WrappedWebSocket(url, protocols) {

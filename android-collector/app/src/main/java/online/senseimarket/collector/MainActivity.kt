@@ -259,7 +259,7 @@ class MainActivity : Activity() {
                             lastDiagnostic = "binary stream: неизвестный asset_id=$assetId"
                         } else {
                             tickCandidates.incrementAndGet()
-                            addTick(symbol, (rawTimestamp - POCKET_TIMESTAMP_OFFSET_SECONDS) * 1000L, price, volume.toDouble())
+                            addTick(symbol, (rawTimestamp + POCKET_TIMESTAMP_OFFSET_SECONDS) * 1000L, price, volume.toDouble())
                         }
                     }
                     bytes.size >= 13 -> {

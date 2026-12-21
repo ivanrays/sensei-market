@@ -11,7 +11,7 @@ function candleKey(symbol: string, timeframe: Timeframe, time: number): string {
   return `candle:${symbol}:${timeframe}:${String(time).padStart(13, "0")}`;
 }
 export class MarketRoom {
-  private readonly sockets = new Map<WebSocket, { symbol: string; pocketUid: string; assets: string[]; strategyIds: string[]; period: number; duration: number; strategyMode: "best" | "independent"; revision: number; lastDataThrough: Map<string, number> }>();
+  private readonly sockets = new Map<WebSocket, { symbol: string; pocketUid: string; assets: string[]; strategyIds: string[]; period: number; duration: number; strategyMode: "best" | "independent"; revision: number; strategyPeriods: Record<string, number>; strategyDurations: Record<string, number>; lastDataThrough: Map<string, number> }>();
   private readonly latest = new Map<string, NormalizedTick>();
   private readonly historySeen = new Set<string>();
   private readonly historySeenQueue: string[] = [];
@@ -315,7 +315,7 @@ export class MarketRoom {
       server.accept();
       server.addEventListener("close", () => this.sockets.delete(server));
       server.addEventListener("error", () => this.sockets.delete(server));
-      const socketState = { symbol, pocketUid: ticketData.pocketUid, assets: symbol ? [symbol] : [], strategyIds: [] as string[], period: 60, duration: 60, strategyMode: "best" as const, revision: 0, lastDataThrough: new Map<string, number>() };
+      const socketState = { symbol, pocketUid: ticketData.pocketUid, assets: symbol ? [symbol] : [], strategyIds: [] as string[], period: 60, duration: 60, strategyMode: "best" as const, revision: 0, strategyPeriods: {}, strategyDurations: {}, lastDataThrough: new Map<string, number>() };
       this.sockets.set(server, socketState);
       server.addEventListener("message", (event) => { void this.handleSignalSocketMessage(server, String(event.data ?? "")); });
       const latest = symbol ? (this.latest.get(symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${symbol}`) ?? null) : null;
@@ -424,6 +424,10 @@ export class MarketRoom {
     }
     state.assets = assets; state.strategyIds = strategyIds; state.period = period;
     state.duration = duration; state.strategyMode = message.strategyMode === "independent" ? "independent" : "best";
+    const rawPeriods = message.strategyPeriods && typeof message.strategyPeriods === "object" ? message.strategyPeriods as Record<string, unknown> : {};
+    const rawDurations = message.strategyDurations && typeof message.strategyDurations === "object" ? message.strategyDurations as Record<string, unknown> : {};
+    state.strategyPeriods = Object.fromEntries(strategyIds.map((id) => [id, [5, 15, 60, 180, 300, 900].includes(Number(rawPeriods[id])) ? Number(rawPeriods[id]) : period]));
+    state.strategyDurations = Object.fromEntries(strategyIds.map((id) => [id, Number.isFinite(Number(rawDurations[id])) && Number(rawDurations[id]) > 0 ? Math.min(86_400, Number(rawDurations[id])) : duration]));
     state.revision = revision; state.lastDataThrough.clear();
     socket.send(JSON.stringify({ type: "subscribed", pocketUid: state.pocketUid, assets, strategyIds, strategyMode: state.strategyMode, subscriptionRevision: revision }));
     await this.evaluateSocketSubscription(socket);
@@ -433,33 +437,39 @@ export class MarketRoom {
     const state = this.sockets.get(socket);
     if (!state || socket.readyState !== WebSocket.OPEN) return;
     const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
-    const timeframe = timeframeBySeconds[state.period];
-    if (!timeframe) return;
     let evaluationCount = 0, signalCount = 0;
     const evaluations: Record<string, unknown>[] = [];
     for (const asset of state.assets) {
-      const prefix = `candle:${asset}:${timeframe}:`;
-      const stored = await this.state.storage.list<StoredCandle>({ prefix, reverse: true, limit: 500 });
-      const candles = [...stored.values()].filter((c) => isClosedBucket(c.time, timeframe)).sort((a,b) => a.time-b.time)
-        .map((c) => ({ symbol: c.symbol, timeframe, timestamp: c.time, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume, tickCount: c.tickCount, isClosed: true }));
+      const candidates: Array<{ strategyId: string; strategyName: string; period: number; timeframe: Timeframe; result: ReturnType<typeof evaluateStrategy> }> = [];
       for (const strategyId of state.strategyIds) {
         const strategy = STRATEGIES.find((item) => item.id === strategyId);
-        if (!strategy || !strategy.supportedTimeframes.includes(timeframe)) continue;
+        const period = state.strategyPeriods[strategyId] || state.period;
+        const timeframe = timeframeBySeconds[period];
+        if (!strategy || !timeframe || !strategy.supportedTimeframes.includes(timeframe)) continue;
+        const prefix = "candle:" + asset + ":" + timeframe + ":";
+        const stored = await this.state.storage.list<StoredCandle>({ prefix, reverse: true, limit: 500 });
+        const candles = [...stored.values()].filter((c) => isClosedBucket(c.time, timeframe)).sort((a,b) => a.time-b.time)
+          .map((c) => ({ symbol: c.symbol, timeframe, timestamp: c.time, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume, tickCount: c.tickCount, isClosed: true }));
         const result = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() });
         evaluationCount += 1;
-        evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough });
-        if (result.direction === "WAIT" || !result.suggestedExpirySeconds) continue;
+        evaluations.push({ asset, strategyId, period, direction: result.direction, score: result.score, dataThrough: result.dataThrough });
+        if (result.direction !== "WAIT" && result.suggestedExpirySeconds) candidates.push({ strategyId, strategyName: strategy.name, period, timeframe, result });
+      }
+      const selected = state.strategyMode === "best" ? candidates.sort((a,b) => b.result.score-a.result.score).slice(0, 1) : candidates;
+      for (const candidate of selected) {
+        const { strategyId, strategyName, period, timeframe, result } = candidate;
         const key = asset + "|" + strategyId;
         if ((state.lastDataThrough.get(key) ?? 0) >= result.dataThrough) continue;
         state.lastDataThrough.set(key, result.dataThrough);
         signalCount += 1;
         socket.send(JSON.stringify({ type: "signal", subscriptionRevision: state.revision, signal: {
-          id: `snt-${asset}-${strategyId}-${result.dataThrough}`,
-          signalId: `snt_${asset}_${strategyId}_${result.dataThrough}`,
+          id: "snt-" + asset + "-" + strategyId + "-" + result.dataThrough,
+          signalId: "snt_" + asset + "_" + strategyId + "_" + result.dataThrough,
           asset, symbol: asset, direction: result.direction, action: result.direction.toLowerCase(),
-          strategyId, strategy: strategy?.name, confidence: result.score, score: result.score,
-          period: state.period, timeframe, duration: result.suggestedExpirySeconds,
+          strategyId, strategy: strategyName, confidence: result.score, score: result.score,
+          period, timeframe, duration: result.suggestedExpirySeconds,
           expiration: result.suggestedExpirySeconds, signalExpiration: result.suggestedExpirySeconds,
+          recommendedExpirySeconds: result.suggestedExpirySeconds,
           timestamp: result.evaluatedAt, createdAt: new Date(result.evaluatedAt).toISOString(),
           expiresAt: new Date(result.evaluatedAt + 20_000).toISOString(),
           executionDeadlineMs: result.evaluatedAt + 20_000,

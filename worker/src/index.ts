@@ -129,7 +129,7 @@ export default {
 
 
     if (url.pathname === "/api/v1/trading/permit" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       if (!token) return json({ ok: false, allowed: false, reason: "SESSION_REQUIRED" }, 401);
       let payload: Record<string, unknown>;
       try { payload = await request.json() as Record<string, unknown>; }
@@ -154,7 +154,7 @@ export default {
     }
 
     if (url.pathname === "/api/v1/trading/report" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       if (!token) return json({ ok: false, error: "SESSION_REQUIRED" }, 401);
       let payload: Record<string, unknown>;
       try { payload = await request.json() as Record<string, unknown>; }
@@ -168,7 +168,7 @@ export default {
 
 
     if (url.pathname === "/api/v1/ws/ticket" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
       const id = env.MARKET_ROOM.idFromName("global-market-room");
       const response = await env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/ws-ticket", {

@@ -475,7 +475,10 @@ export class MarketRoom {
     const period = Number(snapshot.evaluationPeriod ?? snapshot.period ?? state.period);
     const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 30: "30s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
     const timeframe = timeframeBySeconds[period];
-    const selectedIds = Array.isArray(snapshot.strategyIds) ? snapshot.strategyIds.map(String) : state.strategyIds;
+    const snapshotStrategyIds = Array.isArray(snapshot.evaluationStrategyIds)
+      ? snapshot.evaluationStrategyIds
+      : (Array.isArray(snapshot.strategyIds) ? snapshot.strategyIds : state.strategyIds);
+    const selectedIds = snapshotStrategyIds.map(String);
     const strategyIds = [...new Set(selectedIds)].filter((id) => state.strategyIds.includes(id)).slice(0, 12);
     const knownIds = strategyIds.filter((id) => STRATEGIES.some((item) => item.id === id));
     const missingStrategyIds = strategyIds.filter((id) => !STRATEGIES.some((item) => item.id === id));

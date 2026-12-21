@@ -64,6 +64,9 @@ for (const name of ["content.js", "dashboard.html"]) {
   ui = ui.replaceAll("https://api.pockettraderobot.online/terms", "https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#terms");
   ui = ui.replaceAll("https://api.pockettraderobot.online/risk", "https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#risk");
   ui = ui.replaceAll("https://api.pockettraderobot.online/affiliate-disclosure", "https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#affiliate");
+  ui = ui.replaceAll("https://api.pockettraderobot.online/en/privacy/pocket-trade-robot-pc", "https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#privacy");
+  ui = ui.replaceAll("https://api.pockettraderobot.online/en/terms", "https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#terms");
+  ui = ui.replaceAll("https://api.pockettraderobot.online/en/affiliate-disclosure", "https://github.com/ivanrays/sensei-market/blob/main/docs/LEGAL_NOTICE.md#affiliate");
   write(name, ui);
 }
 

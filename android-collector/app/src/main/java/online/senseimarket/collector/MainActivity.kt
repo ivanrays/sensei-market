@@ -30,6 +30,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlin.math.round
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
@@ -70,6 +71,9 @@ class MainActivity : Activity() {
     private var lastUploadAt = 0L
     private var lastTickAt = 0L
     @Volatile private var lastSourceTimestampMs = 0L
+    @Volatile private var brokerClockOffsetSeconds = 0L
+    @Volatile private var lastLiveClockObservation = 0L
+    private val brokerClockSamples = mutableListOf<Long>()
 
     private val workerBase = "https://sensei-market.ivanrayspocket.workers.dev"
     private val mediaType = "application/json; charset=utf-8".toMediaType()
@@ -178,6 +182,7 @@ class MainActivity : Activity() {
             appendLine("Android epoch ms: $diagnosticNow")
             appendLine("Последняя метка тика ms: $lastSourceTimestampMs")
             appendLine("Разница Android-тик ms: ${if (lastSourceTimestampMs > 0L) diagnosticNow - lastSourceTimestampMs else "нет"}")
+            appendLine("Смещение часов Pocket Option, сек: $brokerClockOffsetSeconds")
             appendLine("Последнее состояние: $lastDiagnostic")
             appendLine("Document start: $documentStartSupported")
             appendLine("WebSocket: ${socketCount.get()}")
@@ -259,7 +264,7 @@ class MainActivity : Activity() {
                 lastPayloadShape = describeShape(json)
                 if (eventName == "updateAssets") rememberAssets(json)
                 if (eventName == "updateStream" || eventName == "updateHistoryNewFast" || eventName == "updateHistoryNew") {
-                    collectTicks(json)
+                    collectTicks(json, eventName)
                 }
             } catch (_: Exception) {
                 // Invalid or unsupported market payloads are ignored; raw frames are never uploaded.
@@ -310,7 +315,7 @@ class MainActivity : Activity() {
                         lastPayloadShape = describeShape(market)
                         val fallbackAsset = runCatching { JSONObject(payload).optString("__senseiAsset") }.getOrNull().orEmpty()
                         val contextual = if (fallbackAsset.isNotBlank()) JSONObject().put("asset", fallbackAsset).put("history", market) else market
-                        collectTicks(contextual)
+                        collectTicks(contextual, eventName)
                         lastDiagnostic = "$eventName JSON attachment: candidates=${tickCandidates.get()}, queued=${synchronized(pending) { pending.size }}"
                     } catch (_: Exception) {
                         lastDiagnostic = "$eventName attachment: invalid UTF-8 JSON (${bytes.size} bytes)"
@@ -343,7 +348,7 @@ class MainActivity : Activity() {
                             lastDiagnostic = "binary stream: неизвестный asset_id=$assetId"
                         } else {
                             tickCandidates.incrementAndGet()
-                            addTick(symbol, (rawTimestamp + POCKET_TIMESTAMP_OFFSET_SECONDS) * 1000L, price, volume.toDouble())
+                            addTick(symbol, normalizeTime(rawTimestamp.toDouble(), "updateStream"), price, volume.toDouble())
                         }
                     }
                     bytes.size >= 19 -> {
@@ -410,7 +415,7 @@ class MainActivity : Activity() {
         walk(node)
     }
 
-    private fun collectTicks(node: Any?) {
+    private fun collectTicks(node: Any?, sourceEvent: String = "history") {
         // Pocket Trade Robot also accepts [timestamp, price] tick pairs.
         // Keep the asset context from the parent object; never guess a pair
         // when the packet does not identify which instrument it belongs to.
@@ -436,7 +441,7 @@ class MainActivity : Activity() {
                     if (price != null && time != null) {
                         tickCandidates.incrementAndGet()
                         if (resolved == null) missingSymbolCandidates.incrementAndGet()
-                        else addTick(resolved, normalizeJsonTime(time), price, firstNumber(value, listOf("volume")) ?: 0.0)
+                        else addTick(resolved, normalizeJsonTime(time, sourceEvent), price, firstNumber(value, listOf("volume")) ?: 0.0)
                     }
                     val keys = value.keys()
                     while (keys.hasNext()) walk(value.opt(keys.next()), resolved, depth + 1)
@@ -448,7 +453,7 @@ class MainActivity : Activity() {
                         val price = value.optDouble(2, Double.NaN)
                         if (SYMBOL.matches(symbol) && time.isFinite() && price.isFinite()) {
                             tickCandidates.incrementAndGet()
-                            addTick(symbol, normalizeTime(time), price, 0.0)
+                            addTick(symbol, normalizeTime(time, sourceEvent), price, 0.0)
                         }
                     } else if (value.length() == 2) {
                         tickCandidates.incrementAndGet()
@@ -479,22 +484,34 @@ class MainActivity : Activity() {
         return null
     }
 
-    // updateStream dictionary items already carry their normalized timestamp.
-    // The documented -7200s correction applies to binary/tuple timestamps only.
-    private fun normalizeJsonTime(value: Double): Long {
-        val n = value.toLong()
-        val result = if (n in 1..99_999_999_999L) n * 1000L else n
-        lastSourceTimestampMs = result
-        return result
-    }
+    // Port of Robot's broker-clock calibration: prefer live updateStream samples,
+    // stabilize the offset to a minute, then normalize broker timestamps to device epoch.
+    private fun normalizeJsonTime(value: Double, sourceEvent: String): Long = normalizeMarketTime(value, sourceEvent)
 
-    private fun normalizeTime(value: Double): Long {
-        val n = value.toLong()
-        val result = if (n in 1..99_999_999_999L) {
-            (n + POCKET_TIMESTAMP_OFFSET_SECONDS) * 1000L
-        } else {
-            n + POCKET_TIMESTAMP_OFFSET_SECONDS * 1000L
+    private fun normalizeTime(value: Double, sourceEvent: String = "updateStream"): Long = normalizeMarketTime(value, sourceEvent)
+
+    private fun normalizeMarketTime(value: Double, sourceEvent: String): Long {
+        val raw = value.toLong()
+        val rawSeconds = if (raw > 99_999_999_999L) raw / 1000L else raw
+        val nowMs = System.currentTimeMillis()
+        val rawOffset = rawSeconds - nowMs / 1000L
+        val live = sourceEvent == "updateStream"
+        if (live) lastLiveClockObservation = nowMs
+        if (rawSeconds > 0L && abs(rawOffset) <= 3L * 24L * 60L * 60L
+            && (live || nowMs - lastLiveClockObservation >= 120_000L)) {
+            val roundedOffset = round(rawOffset / 60.0).toLong() * 60L
+            synchronized(brokerClockSamples) {
+                brokerClockSamples.add(roundedOffset)
+                while (brokerClockSamples.size > 11) brokerClockSamples.removeAt(0)
+                val ordered = brokerClockSamples.sorted()
+                if (ordered.isNotEmpty()) {
+                    val median = ordered[ordered.size / 2]
+                    brokerClockOffsetSeconds = if (abs(median) < 30L) 0L else median
+                }
+            }
         }
+        val adjusted = rawSeconds - brokerClockOffsetSeconds
+        val result = adjusted * 1000L
         lastSourceTimestampMs = result
         return result
     }

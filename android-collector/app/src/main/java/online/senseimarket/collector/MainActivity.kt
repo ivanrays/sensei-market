@@ -273,13 +273,17 @@ class MainActivity : Activity() {
                 lastBinaryHex = prefix
                 lastBinaryHeader = "$eventName payload=${payload.take(400)}"
                 lastDiagnostic = "$eventName attachment: ${bytes.size} байт [$prefix]"
+                val decoded = String(bytes, Charsets.UTF_8).trim()
+                lastBinaryTextPreview = decoded.take(700)
+                lastMarketPayloadPreview = decoded.take(700).replace('\\n', ' ')
                 if (eventName == "updateAssets") {
                     binaryAssetEventCount.incrementAndGet()
-                    val decoded = String(bytes, Charsets.UTF_8).trim()
-                    lastBinaryTextPreview = decoded.take(700)
+                    updateAssetsCount.incrementAndGet()
+                    frameCount.incrementAndGet()
                     try {
                         val assets = if (decoded.startsWith("[")) JSONArray(decoded)
                             else JSONArray().put(JSONObject(decoded))
+                        lastPayloadShape = describeShape(assets)
                         rememberAssets(assets)
                         lastDiagnostic = "updateAssets binary: разобрано, активов=${assetNames.size}"
                     } catch (_: Exception) {
@@ -288,23 +292,22 @@ class MainActivity : Activity() {
                     runOnUiThread { renderDiagnostics() }
                     return
                 }
-                val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-                if (bytes.size >= 36) {
-                    streamBinaryCount.incrementAndGet()
-                    val assetId = buffer.int
-                    val price = buffer.double
-                    val rawTimestamp = buffer.int.toLong()
-                    val volume = buffer.float
-                    val symbol = synchronized(assetNames) { assetNames[assetId] }
-                    if (symbol == null) {
-                        unmappedBinaryCount.incrementAndGet()
-                        lastDiagnostic = "$eventName attachment: неизвестный asset_id=$assetId; ${bytes.size} байт"
-                    } else {
-                        tickCandidates.incrementAndGet()
-                        addTick(symbol, (rawTimestamp + POCKET_TIMESTAMP_OFFSET_SECONDS) * 1000L, price, volume.toDouble())
+                if (eventName == "updateStream" || eventName == "updateHistoryNewFast" || eventName == "updateHistoryNew") {
+                    frameCount.incrementAndGet()
+                    when (eventName) {
+                        "updateStream" -> updateStreamCount.incrementAndGet()
+                        "updateHistoryNewFast" -> historyFastCount.incrementAndGet()
                     }
-                } else {
-                    lastDiagnostic = "$eventName attachment: неподдерживаемый размер ${bytes.size}"
+                    streamBinaryCount.incrementAndGet()
+                    try {
+                        val market = if (decoded.startsWith("[")) JSONArray(decoded)
+                            else JSONArray().put(JSONObject(decoded))
+                        lastPayloadShape = describeShape(market)
+                        collectTicks(market)
+                        lastDiagnostic = "$eventName JSON attachment: candidates=${tickCandidates.get()}, queued=${synchronized(pending) { pending.size }}"
+                    } catch (_: Exception) {
+                        lastDiagnostic = "$eventName attachment: invalid UTF-8 JSON (${bytes.size} bytes)"
+                    }
                 }
                 runOnUiThread { renderDiagnostics() }
             } catch (_: Exception) {
@@ -374,13 +377,25 @@ class MainActivity : Activity() {
             when (value) {
                 is JSONObject -> {
                     val id = value.optInt("id", value.optInt("assetId", -1))
-                    val symbol = sequenceOf("name", "symbol", "asset", "ticker")
-                        .map { value.optString(it, "") }.firstOrNull { SYMBOL.matches(it) }
-                    if (id >= 0 && symbol != null) synchronized(assetNames) { assetNames[id] = symbol }
+                    val rawSymbol = sequenceOf("name", "symbol", "asset", "ticker")
+                        .map { value.optString(it, "") }.firstOrNull { it.isNotBlank() }.orEmpty()
+                    val symbol = rawSymbol.removePrefix("#").uppercase()
+                    if (id >= 0 && ASSET_SYMBOL.matches(symbol)) {
+                        synchronized(assetNames) { assetNames[id] = symbol }
+                    }
                     val keys = value.keys()
                     while (keys.hasNext()) walk(value.opt(keys.next()))
                 }
-                is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i))
+                is JSONArray -> {
+                    if (value.length() >= 2 && value.opt(0) is Number && value.opt(1) is String) {
+                        val id = value.optInt(0, -1)
+                        val symbol = value.optString(1).removePrefix("#").uppercase()
+                        if (id >= 0 && ASSET_SYMBOL.matches(symbol)) {
+                            synchronized(assetNames) { assetNames[id] = symbol }
+                        }
+                    }
+                    for (i in 0 until value.length()) walk(value.opt(i))
+                }
             }
         }
         walk(node)
@@ -536,7 +551,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val POCKET_TIMESTAMP_OFFSET_SECONDS = -7200L
-        private val SYMBOL = Regex("^[A-Z]{6}(?:_otc)?$")
+        private val SYMBOL = Regex("^[A-Z]{6}(?:_otc)?$")\n        private val ASSET_SYMBOL = Regex("^[A-Z0-9]{1,20}(?:_OTC)?$")
         private const val BRIDGE_SCRIPT = """
             (() => {
               if (window.__SENSEI_MARKET_TAP__) return;

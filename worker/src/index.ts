@@ -50,6 +50,16 @@ function validTick(value: unknown): value is NormalizedTick {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const pageBridgeCors = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-headers": "Content-Type, Accept",
+      "access-control-max-age": "86400",
+      "vary": "Origin"
+    };
+    if (request.method === "OPTIONS" && url.pathname === "/api/v1/trading/consume") {
+      return new Response(null, { status: 204, headers: pageBridgeCors });
+    }
 
     if (url.pathname === "/api/health" && request.method === "GET") {
       const id = env.MARKET_ROOM.idFromName("global-market-room");
@@ -138,7 +148,9 @@ export default {
       const response = await env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/consume", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload)
       });
-      return new Response(response.body, { status: response.status, headers: response.headers });
+      const headers = new Headers(response.headers);
+      for (const [key, value] of Object.entries(pageBridgeCors)) headers.set(key, value);
+      return new Response(response.body, { status: response.status, headers });
     }
 
     if (url.pathname === "/api/v1/trading/report" && request.method === "POST") {

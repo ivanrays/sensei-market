@@ -434,7 +434,85 @@ export class MarketRoom {
     // The original client sends its current candle snapshot after this ACK.\n    // Analysis is performed against that snapshot, not stale server-side candles.
   }
 
-  private async handleMarketSnapshot(socket: WebSocket, rawSnapshot?: Record<string, unknown>): Promise<void> {\n    const state = this.sockets.get(socket);\n    if (!state || !rawSnapshot || socket.readyState !== WebSocket.OPEN) return;\n    const snapshot = rawSnapshot;\n    const snapshotId = String(snapshot.snapshotId ?? "").slice(0, 160);\n    const asset = String(snapshot.asset ?? snapshot.symbol ?? "").trim().slice(0, 64);\n    const snapshotRevision = Number(snapshot.subscriptionRevision ?? state.revision);\n    const snapshotKey = String(snapshot.snapshotKey ?? "").slice(0, 256);\n    if (!snapshotId || !/^[A-Z]{6}(?:_otc)?$/.test(asset)) {\n      socket.send(JSON.stringify({ type: "market_ack", ok: false, code: "INVALID_MARKET_SNAPSHOT", snapshotId: snapshotId || null, asset: asset || null }));\n      return;\n    }\n    if (snapshotRevision !== state.revision) {\n      socket.send(JSON.stringify({ type: "market_ack", ok: false, code: "snapshot_subscription_changed", transient: true, retryable: true, snapshotId, asset, snapshotKey }));\n      return;\n    }\n    const period = Number(snapshot.evaluationPeriod ?? snapshot.period ?? state.period);\n    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };\n    const timeframe = timeframeBySeconds[period];\n    const selectedIds = Array.isArray(snapshot.strategyIds) ? snapshot.strategyIds.map(String) : state.strategyIds;\n    const strategyIds = [...new Set(selectedIds)].filter((id) => state.strategyIds.includes(id)).slice(0, 12);\n    const knownIds = strategyIds.filter((id) => STRATEGIES.some((item) => item.id === id));\n    const missingStrategyIds = strategyIds.filter((id) => !STRATEGIES.some((item) => item.id === id));\n    const rawCandles = Array.isArray(snapshot.closedCandles) ? snapshot.closedCandles.slice(-500) : [];\n    const candles = rawCandles.map((raw) => {\n      const candle = raw as Record<string, unknown>;\n      let timestamp = Number(candle.timestamp ?? candle.time ?? candle.t);\n      if (timestamp > 0 && timestamp < 1_000_000_000_000) timestamp *= 1000;\n      return {\n        symbol: asset, timeframe: timeframe ?? "1m", timestamp,\n        open: Number(candle.open ?? candle.o), high: Number(candle.high ?? candle.h),\n        low: Number(candle.low ?? candle.l), close: Number(candle.close ?? candle.c),\n        volume: Number(candle.volume ?? candle.v) || 0, tickCount: Number(candle.tickCount) || 0, isClosed: true\n      };\n    }).filter((candle) => Number.isFinite(candle.timestamp) && candle.timestamp > 0\n      && [candle.open,candle.high,candle.low,candle.close].every(Number.isFinite)\n      && candle.high >= candle.low && candle.high >= Math.max(candle.open,candle.close)\n      && candle.low <= Math.min(candle.open,candle.close));\n    socket.send(JSON.stringify({ type: "market_ack", ok: true, accepted: true, snapshotId, asset, snapshotKey }));\n    const evaluations: Record<string, unknown>[] = [];\n    const candidates: Array<{ strategyId: string; strategyName: string; result: ReturnType<typeof evaluateStrategy>; duration: number }> = [];\n    if (timeframe) {\n      for (const strategyId of knownIds) {\n        const strategy = STRATEGIES.find((item) => item.id === strategyId);\n        if (!strategy || !strategy.supportedTimeframes.includes(timeframe)) {\n          evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "UNSUPPORTED_TIMEFRAME" });\n          continue;\n        }\n        const result = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() });\n        evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough, reasons: result.reasons });\n        const configuredDuration = Number((snapshot.strategyDurations as Record<string, unknown> | undefined)?.[strategyId]);\n        const duration = Number.isFinite(configuredDuration) && configuredDuration > 0 ? Math.min(86_400, configuredDuration) : (result.suggestedExpirySeconds ?? state.duration);\n        if (result.direction !== "WAIT" && duration > 0 && result.dataThrough > 0) candidates.push({ strategyId, strategyName: strategy.name, result, duration });\n      }\n    }\n    const strategyMode = snapshot.strategyMode === "independent" ? "independent" : state.strategyMode;\n    const selected = snapshot.bootstrapProbe === true ? [] : (strategyMode === "best" ? candidates.sort((a,b) => b.result.score-a.result.score).slice(0, 1) : candidates);\n    let signals = 0;\n    for (const candidate of selected) {\n      const { strategyId, strategyName, result, duration } = candidate;\n      const signalId = "snt_" + asset + "_" + strategyId + "_" + result.dataThrough;\n      const signal = {\n        id: signalId, signalId, asset, symbol: asset, direction: result.direction, action: result.direction.toLowerCase(),\n        strategyId, strategy: strategyName, sourceStrategyId: strategyId, sourceStrategyIds: [strategyId],\n        confidence: result.score, score: result.score, period, timeframe, chartTimeframe: timeframe,\n        duration, expiration: duration, signalExpiration: duration, recommendedExpirySeconds: result.suggestedExpirySeconds,\n        timestamp: result.evaluatedAt, createdAt: new Date(result.evaluatedAt).toISOString(),\n        expiresAt: new Date(result.evaluatedAt + 20_000).toISOString(), executionDeadlineMs: result.evaluatedAt + 20_000,\n        dataThrough: result.dataThrough, snapshotId, snapshotKey, subscriptionRevision: snapshotRevision,\n        localConfigRevision: Number(snapshot.localConfigRevision) || 0, reasons: result.reasons\n      };\n      socket.send(JSON.stringify({ type: "signal", subscriptionRevision: snapshotRevision, signal }));\n      signals += 1;\n    }\n    socket.send(JSON.stringify({ type: "engine_status", snapshotId, asset, snapshotKey, subscriptionRevision: snapshotRevision,\n      evaluations, signals, evaluated: evaluations.length, missingStrategyIds, candleCount: candles.length,\n      dataThrough: candles[candles.length - 1]?.timestamp ?? null, bootstrapProbe: snapshot.bootstrapProbe === true }));\n  }\n  private async evaluateSocketSubscription(socket: WebSocket): Promise<void> {
+  private async handleMarketSnapshot(socket: WebSocket, rawSnapshot?: Record<string, unknown>): Promise<void> {
+    const state = this.sockets.get(socket);
+    if (!state || !rawSnapshot || socket.readyState !== WebSocket.OPEN) return;
+    const snapshot = rawSnapshot;
+    const snapshotId = String(snapshot.snapshotId ?? "").slice(0, 160);
+    const asset = String(snapshot.asset ?? snapshot.symbol ?? "").trim().slice(0, 64);
+    const snapshotRevision = Number(snapshot.subscriptionRevision ?? state.revision);
+    const snapshotKey = String(snapshot.snapshotKey ?? "").slice(0, 256);
+    if (!snapshotId || !/^[A-Z]{6}(?:_otc)?$/.test(asset)) {
+      socket.send(JSON.stringify({ type: "market_ack", ok: false, code: "INVALID_MARKET_SNAPSHOT", snapshotId: snapshotId || null, asset: asset || null }));
+      return;
+    }
+    if (snapshotRevision !== state.revision) {
+      socket.send(JSON.stringify({ type: "market_ack", ok: false, code: "snapshot_subscription_changed", transient: true, retryable: true, snapshotId, asset, snapshotKey }));
+      return;
+    }
+    const period = Number(snapshot.evaluationPeriod ?? snapshot.period ?? state.period);
+    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
+    const timeframe = timeframeBySeconds[period];
+    const selectedIds = Array.isArray(snapshot.strategyIds) ? snapshot.strategyIds.map(String) : state.strategyIds;
+    const strategyIds = [...new Set(selectedIds)].filter((id) => state.strategyIds.includes(id)).slice(0, 12);
+    const knownIds = strategyIds.filter((id) => STRATEGIES.some((item) => item.id === id));
+    const missingStrategyIds = strategyIds.filter((id) => !STRATEGIES.some((item) => item.id === id));
+    const rawCandles = Array.isArray(snapshot.closedCandles) ? snapshot.closedCandles.slice(-500) : [];
+    const candles = rawCandles.map((raw) => {
+      const candle = raw as Record<string, unknown>;
+      let timestamp = Number(candle.timestamp ?? candle.time ?? candle.t);
+      if (timestamp > 0 && timestamp < 1_000_000_000_000) timestamp *= 1000;
+      return {
+        symbol: asset, timeframe: timeframe ?? "1m", timestamp,
+        open: Number(candle.open ?? candle.o), high: Number(candle.high ?? candle.h),
+        low: Number(candle.low ?? candle.l), close: Number(candle.close ?? candle.c),
+        volume: Number(candle.volume ?? candle.v) || 0, tickCount: Number(candle.tickCount) || 0, isClosed: true
+      };
+    }).filter((candle) => Number.isFinite(candle.timestamp) && candle.timestamp > 0
+      && [candle.open,candle.high,candle.low,candle.close].every(Number.isFinite)
+      && candle.high >= candle.low && candle.high >= Math.max(candle.open,candle.close)
+      && candle.low <= Math.min(candle.open,candle.close));
+    socket.send(JSON.stringify({ type: "market_ack", ok: true, accepted: true, snapshotId, asset, snapshotKey }));
+    const evaluations: Record<string, unknown>[] = [];
+    const candidates: Array<{ strategyId: string; strategyName: string; result: ReturnType<typeof evaluateStrategy>; duration: number }> = [];
+    if (timeframe) {
+      for (const strategyId of knownIds) {
+        const strategy = STRATEGIES.find((item) => item.id === strategyId);
+        if (!strategy || !strategy.supportedTimeframes.includes(timeframe)) {
+          evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "UNSUPPORTED_TIMEFRAME" });
+          continue;
+        }
+        const result = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() });
+        evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough, reasons: result.reasons });
+        const configuredDuration = Number((snapshot.strategyDurations as Record<string, unknown> | undefined)?.[strategyId]);
+        const duration = Number.isFinite(configuredDuration) && configuredDuration > 0 ? Math.min(86_400, configuredDuration) : (result.suggestedExpirySeconds ?? state.duration);
+        if (result.direction !== "WAIT" && duration > 0 && result.dataThrough > 0) candidates.push({ strategyId, strategyName: strategy.name, result, duration });
+      }
+    }
+    const strategyMode = snapshot.strategyMode === "independent" ? "independent" : state.strategyMode;
+    const selected = snapshot.bootstrapProbe === true ? [] : (strategyMode === "best" ? candidates.sort((a,b) => b.result.score-a.result.score).slice(0, 1) : candidates);
+    let signals = 0;
+    for (const candidate of selected) {
+      const { strategyId, strategyName, result, duration } = candidate;
+      const signalId = "snt_" + asset + "_" + strategyId + "_" + result.dataThrough;
+      const signal = {
+        id: signalId, signalId, asset, symbol: asset, direction: result.direction, action: result.direction.toLowerCase(),
+        strategyId, strategy: strategyName, sourceStrategyId: strategyId, sourceStrategyIds: [strategyId],
+        confidence: result.score, score: result.score, period, timeframe, chartTimeframe: timeframe,
+        duration, expiration: duration, signalExpiration: duration, recommendedExpirySeconds: result.suggestedExpirySeconds,
+        timestamp: result.evaluatedAt, createdAt: new Date(result.evaluatedAt).toISOString(),
+        expiresAt: new Date(result.evaluatedAt + 20_000).toISOString(), executionDeadlineMs: result.evaluatedAt + 20_000,
+        dataThrough: result.dataThrough, snapshotId, snapshotKey, subscriptionRevision: snapshotRevision,
+        localConfigRevision: Number(snapshot.localConfigRevision) || 0, reasons: result.reasons
+      };
+      socket.send(JSON.stringify({ type: "signal", subscriptionRevision: snapshotRevision, signal }));
+      signals += 1;
+    }
+    socket.send(JSON.stringify({ type: "engine_status", snapshotId, asset, snapshotKey, subscriptionRevision: snapshotRevision,
+      evaluations, signals, evaluated: evaluations.length, missingStrategyIds, candleCount: candles.length,
+      dataThrough: candles[candles.length - 1]?.timestamp ?? null, bootstrapProbe: snapshot.bootstrapProbe === true }));
+  }
+  private async evaluateSocketSubscription(socket: WebSocket): Promise<void> {
     const state = this.sockets.get(socket);
     if (!state || socket.readyState !== WebSocket.OPEN) return;
     const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };

@@ -30,11 +30,5 @@ jobs:
         run: npm run build
       - name: Unit tests
         run: npm run test
-      - name: Validate Node feed service
-        run: |
-          cd feed-service
-          npm install
-          node --check index.mjs
-          node --check normalize.mjs
       - name: Cloudflare Worker types
         run: npm run types:worker

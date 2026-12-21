@@ -665,6 +665,7 @@ class MainActivity : Activity() {
   }
   function stopScanner() {
     if (scanTimer) clearTimeout(scanTimer); scanTimer = null;
+    if (scannerTimer) clearTimeout(scannerTimer); scannerTimer = null;
     if (scannerSocket && scannerSocket.readyState < 2) { try { scannerSocket.close(1000, 'SENSEI scanner restart'); } catch (_) {} }
     scannerSocket = null; scannerReady = false; scannerAuthSent = false; scannerNamespaceSent = false; pendingAsset = null;
   }

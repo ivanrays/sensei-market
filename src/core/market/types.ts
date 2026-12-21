@@ -1,4 +1,4 @@
-export type Timeframe = "5s" | "15s" | "1m" | "3m" | "5m" | "15m";
+export type Timeframe = "5s" | "15s" | "30s" | "1m" | "3m" | "5m" | "15m";
 export type SignalDirection = "CALL" | "PUT" | "WAIT";
 export type TickSide = "buy" | "sell" | "unknown";
 

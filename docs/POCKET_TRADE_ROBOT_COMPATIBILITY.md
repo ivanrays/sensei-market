@@ -15,7 +15,8 @@ The original `server-client.js` uses a fixed vendor API origin and vendor fallba
 - `POST /api/v1/strategies/custom` and `DELETE /api/v1/strategies/custom/:id`
 - `GET /api/v1/strategy-tester/config`
 - `POST /api/v1/strategy-tester/run`
-- additional referral, legal, release, notification and remote-control APIs.
+- `DELETE /api/v1/account/data`, `POST /api/v1/trial/activate`, `GET /api/v1/releases/current`, `GET /api/v1/referral-program`, and `POST /api/v1/public/affiliate-link`.
+- remote-control API calls under `/api/v1/remote/*` on a separate vendor origin.
 
 The extension's signal socket is not a generic market-tick socket. The background service worker sends `subscribe`, `ping` and `market_snapshot` messages. It handles `hello`, `subscribed`, `market_ack`, `engine_status`, `signal`, `notification`, `broadcast` and `announcement` responses. Snapshot acknowledgements are correlated by `snapshotId`.
 

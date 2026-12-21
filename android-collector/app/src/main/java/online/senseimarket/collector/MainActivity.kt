@@ -146,10 +146,58 @@ class MainActivity : Activity() {
             }
         }
         controls.addView(apply, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val share = Button(this).apply {
+            text = "Отправить отчёт"
+            setOnClickListener { shareDiagnostics() }
+        }
+        controls.addView(share, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(status)
         root.addView(tokenInput)
         root.addView(controls)
         setContentView(root)
+    }
+
+    private fun shareDiagnostics() {
+        val symbols = synchronized(assetNames) {
+            assetNames.entries.sortedBy { it.key }.take(80)
+                .joinToString("\\n") { "${it.key} = ${it.value}" }
+        }
+        val report = buildString {
+            appendLine("SENSEI COLLECTOR DIAGNOSTICS")
+            appendLine("Время: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())}")
+            appendLine("Последнее состояние: $lastDiagnostic")
+            appendLine("Document start: $documentStartSupported")
+            appendLine("WebSocket: ${socketCount.get()}")
+            appendLine("Сообщений WS: ${messageCount.get()}")
+            appendLine("Socket.IO событий: ${parsedEventCount.get()}")
+            appendLine("Последнее событие: $lastEventName")
+            appendLine("Рыночных кадров: ${frameCount.get()}")
+            appendLine("Бинарных кадров: ${binaryFrameCount.get()}")
+            appendLine("Stream frames: ${streamBinaryCount.get()}")
+            appendLine("Chafor frames: ${chaforBinaryCount.get()}")
+            appendLine("Неизвестный asset ID: ${unmappedBinaryCount.get()}")
+            appendLine("Последний размер бинарного пакета: $lastBinaryLength")
+            appendLine("Активов сопоставлено: ${assetNames.size}")
+            appendLine("Кандидатов тиков: ${tickCandidates.get()}")
+            appendLine("Без символа: ${missingSymbolCandidates.get()}")
+            appendLine("Неверное время: ${invalidTimeCandidates.get()}")
+            appendLine("Устаревшее время: ${staleTimeCandidates.get()}")
+            appendLine("Неверная цена: ${invalidPriceCandidates.get()}")
+            appendLine("Отправлено тиков: ${sentCount.get()}")
+            appendLine("Очередь: ${synchronized(pending) { pending.size }}")
+            appendLine("Форма последнего payload: $lastPayloadShape")
+            appendLine("Сопоставление ID активов:")
+            append(symbols.ifBlank { "пока нет" })
+            appendLine()
+            appendLine("Адрес Worker: $workerBase")
+            appendLine("Секреты и токены в отчёт не включаются.")
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "SENSEI Collector — диагностика")
+            putExtra(Intent.EXTRA_TEXT, report)
+        }
+        startActivity(Intent.createChooser(intent, "Отправить диагностику SENSEI"))
     }
 
     private fun renderDiagnostics(prefix: String? = null) {
@@ -456,7 +504,7 @@ class MainActivity : Activity() {
                   if (typeof event.data === 'string') decodeFrame(event.data);
                   else if (event.data instanceof ArrayBuffer) {
                     const bytes = new Uint8Array(event.data);
-                    if (bytes.length >= 36) {
+                    if (bytes.length >= 13) {
                       let binary = '';
                       for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
                       try { window.SenseiNative && window.SenseiNative.onBinaryMarketFrame(btoa(binary)); } catch (_) {}
@@ -464,7 +512,7 @@ class MainActivity : Activity() {
                   } else if (event.data instanceof Blob) {
                     event.data.arrayBuffer().then(buffer => {
                       const bytes = new Uint8Array(buffer);
-                      if (bytes.length >= 36) {
+                      if (bytes.length >= 13) {
                         let binary = '';
                         for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
                         try { window.SenseiNative && window.SenseiNative.onBinaryMarketFrame(btoa(binary)); } catch (_) {}

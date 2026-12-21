@@ -99,6 +99,7 @@ class MainActivity : Activity() {
         }
         tokenInput = EditText(this).apply {
             hint = "COLLECTOR_INGEST_TOKEN из Cloudflare"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
@@ -109,7 +110,7 @@ class MainActivity : Activity() {
             text = "Подключить поток"
             setOnClickListener {
                 if (tokenInput.text.isNullOrBlank()) {
-                    status.text = "Вставьте ключ FEED_INGEST_TOKEN. Он остаётся только в памяти приложения."
+                    status.text = "Вставьте COLLECTOR_INGEST_TOKEN из Cloudflare. Он остаётся только в памяти приложения."
                 } else {
                     status.text = "Ключ принят в памяти. Ожидаю рыночные события Pocket Option."
                     flushIfReady()

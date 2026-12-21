@@ -67,27 +67,40 @@ The ingestion endpoint is a transport boundary, not a market-data source. A prod
 
 ## Pocket TRADE ROBOT compatibility port (in progress)
 
-The `pocket-trade-robot-port` branch adds the first server-side compatibility layer:
+This branch is the first SENSEI-owned backend compatibility milestone for the authorized Pocket TRADE ROBOT source port.
 
-- `POST /api/v1/device/bootstrap` creates a SENSEI-owned device session.
-- `POST /api/v1/device/heartbeat` validates that session and returns its server-owned entitlement.
-- Premium is never accepted from a client-supplied `premium` or `plan` field. It is granted only when the Pocket UID or installation ID appears in a server-side allowlist.
-- The initial entitlement intentionally keeps `autoTrading`, `realTrading`, and `remoteControl` disabled. Trade permits, ticket consumption, signal-ticket delivery, custom strategies, remote control and Strategy Tester are not yet ported; the compatibility layer must not pretend those systems are operational.
+### Implemented in this branch
+
+- `POST /api/v1/device/bootstrap`: creates a SENSEI device session.
+- `POST /api/v1/device/heartbeat`: validates the session and returns its server-owned entitlement and saved custom strategies.
+- Premium is granted only from Worker-side allowlists: `SENSEI_PREMIUM_POCKET_UIDS` or `SENSEI_PREMIUM_INSTALLATION_IDS`. Client-supplied `premium` / `plan` values are ignored.
+- `POST /api/v1/trading/permit`: issues short-lived, single-use tickets only for DEMO requests from a server-entitled Premium session.
+- `POST /api/v1/trading/consume`: atomically consumes a trade ticket once.
+- `POST /api/v1/trading/report`: stores account-linked execution reports.
+- `POST /api/v1/ws/ticket`: issues short-lived single-use WebSocket tickets; `/api/stream` requires one.
+- `POST /api/v1/strategies/custom` and `DELETE /api/v1/strategies/custom/:id`: save and delete Premium custom strategies, scoped to Pocket UID.
+
+### Deliberate limits / not yet ported
+
+- Real-money execution remains disabled (`realTrading: false`). Demo ticket authorization is not proof of correct broker execution; validate the full flow on a Demo account before considering any live capability.
+- The current market WebSocket broadcasts normalized market ticks. It is **not yet compatible** with the original robot's signal-engine WebSocket protocol (`hello`, `subscribed`, `engine_status`, signal delivery, snapshot acknowledgements). Do not point the original signal client at it until that adapter is implemented.
+- Strategy Tester PRO, the full original strategy catalogue / strategy engine, remote control, referrals, release management, notifications, and account deletion are not yet ported.
+- The original MV3 extension files have not yet been imported into this repository or configured to use the SENSEI endpoints. The existing Android WebView wrapper is not a substitute for a real Manifest V3 service worker.
 
 ### Server-side Premium allowlist
 
-Configure these Cloudflare Worker environment variables (comma-separated values):
+Configure these Cloudflare Worker variables (comma-separated values):
 
 - `SENSEI_PREMIUM_POCKET_UIDS`
 - `SENSEI_PREMIUM_INSTALLATION_IDS`
 
-Do not put these values in browser code. Do not enable public self-service Premium claims. For a private personal deployment, add only the intended Pocket UID or installation ID to the Worker secret/configuration and redeploy.
+Keep these values server-side; never embed them in extension code. Add only the intended personal UID or installation ID and redeploy the Worker. Premium cannot be self-asserted by a client.
 
-### Porting sequence
+### Remaining port sequence
 
-1. Preserve the original MV3 extension files and add a SENSEI server profile.
-2. Point the original API client at the SENSEI Worker; remove all fallback requests to the vendor's API/remote hosts.
-3. Complete and test account/session, entitlement, strategies, strategy tester, notifications and signal streaming contracts.
-4. Implement trade permits and ticket consumption only after a separate server-side risk/authorization design and Demo validation.
-5. Package and test the original extension in a real MV3-capable browser. A WebView wrapper is not a substitute for an MV3 service worker.
-
+1. Import the original MV3 extension source and preserve its UI / runtime structure.
+2. Add a SENSEI server profile to the original API client and remove vendor API / remote host fallbacks.
+3. Implement the signal-engine WebSocket protocol and connect it to validated market candles.
+4. Port the full strategy catalogue, custom-strategy engine and Strategy Tester contracts.
+5. Port notifications, account/session lifecycle, referral and release endpoints as required.
+6. Run CI, test the extension in a real MV3-capable browser, and only then package a release.

@@ -29,7 +29,8 @@ jobs:
         run: |
           test -s research-apk/PocketTradeRobot.apk
           apktool d -f research-apk/PocketTradeRobot.apk -o /tmp/pockettrade-apktool
-          jadx --no-res -d /tmp/pockettrade-jadx research-apk/PocketTradeRobot.apk
+          jadx --no-res --show-bad-code -d /tmp/pockettrade-jadx research-apk/PocketTradeRobot.apk || echo "JADX reported decompilation errors; continuing with partial source output."
+          find /tmp/pockettrade-jadx -name '*.java' -print -quit | grep -q .
       - name: Build redacted static findings
         run: |
           python3 - <<'PY'

@@ -99,6 +99,44 @@ jobs:
           report += ["- " + p + ":" + str(n) + ": " + line for p,n,line in excerpts] or ["- No focused code references found."]
           report += ["", "## Interpretation", "- WebView presence alone does not establish that Pocket Option is the page loaded inside it.", "- CookieManager usage alone does not prove cookies are exported to a remote server.", "- A client WebSocket endpoint does not reveal the server's upstream quote source.", "- Values resembling credentials or session tokens are redacted."]
           (out / "findings.md").write_text("\n".join(report) + "\n")
+          # Capture small, redacted excerpts from the native bridge and bundled extension.
+          excerpt_patterns = re.compile(r"(?i)WebSocket|window\\.WebSocket|onmessage|onopen|onclose|send\\(|po\\.market|updateStream|updateHistory|market_snapshot|nativeFetch|androidRuntime|PO_CONNECT|PO_SUBSCRIBE|PT_MARKET|CookieManager|configurePlatformWebView|loadUrl\\(|addJavascriptInterface|evaluateJavascript|HttpURLConnection|socketCandidates|sessionCaptured")
+          detail_lines = ["# Focused implementation excerpts", "", "Potential credentials and session values are redacted."]
+          targets = [
+              apkroot / "assets/extension/page-bridge.js",
+              apkroot / "assets/extension/content.js",
+              apkroot / "assets/extension/background.js",
+              apkroot / "assets/extension/android-platform-adapter.js",
+              apkroot / "assets/extension/android-server-runtime.js",
+              apkroot / "assets/extension/server-client.js",
+              pathlib.Path("/tmp/pockettrade-jadx/sources/ru/perfecttrade/robot/MainActivity.java"),
+              pathlib.Path("/tmp/pockettrade-jadx/sources/ru/perfecttrade/robot/TradingForegroundService.java"),
+          ]
+          for target in targets:
+              if not target.exists():
+                  continue
+              lines = target.read_text(errors="replace").splitlines()
+              hits = [i for i,line in enumerate(lines) if excerpt_patterns.search(line)]
+              ranges = []
+              for i in hits:
+                  a,b=max(0,i-2),min(len(lines),i+3)
+                  if ranges and a <= ranges[-1][1]:
+                      ranges[-1]=(ranges[-1][0],max(ranges[-1][1],b))
+                  else:
+                      ranges.append((a,b))
+              detail_lines += ["", "## " + target.name]
+              count=0
+              for a,b in ranges:
+                  for j in range(a,b):
+                      line=redact(lines[j])
+                      if line:
+                          detail_lines.append(str(j+1) + ": " + line)
+                          count += 1
+                      if count >= 260:
+                          break
+                  if count >= 260:
+                      break
+          (out / "implementation-excerpts.md").write_text("\\n".join(detail_lines) + "\\n")
           print("\n".join(report[:180]))
           PY
       - name: Upload audit report

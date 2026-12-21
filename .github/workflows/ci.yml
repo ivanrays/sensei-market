@@ -1,4 +1,5 @@
 name: Build check
+# PR validation covers the SENSEI server adapter and generated MV3 client.
 
 concurrency:
   group: ci-${{ github.ref }}

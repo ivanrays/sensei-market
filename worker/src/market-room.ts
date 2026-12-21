@@ -61,7 +61,7 @@ export class MarketRoom {
       session.lastSeenAt = Date.now();
       await this.state.storage.put(key, session);
       const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${session.pocketUid}:` });
-      return Response.json({ ok: true, entitlement: session.entitlement, strategies: [...storedStrategies.values()], deletedCustomStrategyIds: [], notifications: [] }, {
+      return Response.json({ ok: true, entitlement: session.entitlement, strategies: [...publicStrategyCatalog(), ...[...storedStrategies.values()].map((item) => ({ ...item, available: false, engineReady: false, compatibilityNote: "CUSTOM_STRATEGY_ENGINE_NOT_PORTED" }))], deletedCustomStrategyIds: [], notifications: [] }, {
         headers: { "cache-control": "no-store" }
       });
     }

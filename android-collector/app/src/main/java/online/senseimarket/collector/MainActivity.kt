@@ -461,7 +461,7 @@ class MainActivity : Activity() {
                         val time = value.optDouble(0, Double.NaN)
                         val price = value.optDouble(1, Double.NaN)
                         if (inheritedSymbol != null && time.isFinite() && price.isFinite()) {
-                            addTick(inheritedSymbol, normalizeTime(time), price, 0.0)
+                            addTick(inheritedSymbol, normalizeTime(time, sourceEvent), price, 0.0)
                         } else if (!time.isFinite()) invalidTimeCandidates.incrementAndGet()
                     }
                     for (i in 0 until value.length()) walk(value.opt(i), inheritedSymbol, depth + 1)

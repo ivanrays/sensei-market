@@ -1,3 +1,5 @@
+import { buildSenseiEntitlement, hasPremiumDevicePair } from "./license";
+
 export interface Env {
   ASSETS: Fetcher;
   MARKET_ROOM: DurableObjectNamespace;
@@ -64,22 +66,8 @@ export default {
       const pocketUid = String(body.pocketUid ?? "").trim().slice(0, 128);
       const installationId = String(body.installationId ?? "").trim().slice(0, 128);
       if (!pocketUid || !installationId) return json({ error: "POCKET_UID_AND_INSTALLATION_ID_REQUIRED" }, 400);
-      // A Pocket UID alone is not proof of device ownership. Require the exact
-      // UID + installation pair so a copied UID cannot claim another user's Premium.
-      const premiumDevicePairs = new Set((env.SENSEI_PREMIUM_DEVICE_PAIRS ?? "").split(",").map((v) => v.trim()).filter(Boolean));
-      const premium = premiumDevicePairs.has(pocketUid + ":" + installationId);
-      const entitlement = {
-        plan: premium ? "PREMIUM" : "FREE",
-        premium,
-        limits: { maxAssets: premium ? null : 30, maxDailyTrades: premium ? null : 50 },
-        features: {
-          ai: premium, strategyBuilder: premium, basicStrategies: true,
-          premiumStrategies: premium, autoTrading: false, realTrading: false,
-          remoteControl: false, strategyTester: premium
-        },
-        trial: { available: false, hours: 24, automatic: false },
-        registrationRequired: false
-      };
+      const premium = hasPremiumDevicePair(pocketUid, installationId, env.SENSEI_PREMIUM_DEVICE_PAIRS ?? "");
+      const entitlement = buildSenseiEntitlement(premium);
       const id = env.MARKET_ROOM.idFromName("global-market-room");
       return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/bootstrap", {
         method: "POST", headers: { "content-type": "application/json" },

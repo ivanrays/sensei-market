@@ -214,31 +214,50 @@ class MainActivity : Activity() {
     }
 
     private fun collectTicks(node: JSONArray) {
-        fun walk(value: Any?) {
+        // Pocket Trade Robot also accepts [timestamp, price] tick pairs.
+        // Keep the asset context from the parent object; never guess a pair
+        // when the packet does not identify which instrument it belongs to.
+        fun walk(value: Any?, inheritedSymbol: String? = null, depth: Int = 0) {
+            if (depth > 12 || value == null) return
             when (value) {
+                is String -> {
+                    val text = value.trim()
+                    if ((text.startsWith("[") || text.startsWith("{")) && text.length < 2_000_000) {
+                        try {
+                            val nested: Any = if (text.startsWith("[")) JSONArray(text) else JSONObject(text)
+                            walk(nested, inheritedSymbol, depth + 1)
+                        } catch (_: Exception) { }
+                    }
+                }
                 is JSONObject -> {
-                    val symbol = sequenceOf("asset", "symbol", "name", "ticker")
+                    val explicit = sequenceOf("asset", "symbol", "name", "ticker")
                         .map { value.optString(it, "") }.firstOrNull { SYMBOL.matches(it) }
                     val assetId = value.optInt("assetId", value.optInt("id", -1))
-                    val resolved = symbol ?: synchronized(assetNames) { assetNames[assetId] }
-                    val price = firstNumber(value, listOf("value", "price", "close", "rate"))
-                    val time = firstNumber(value, listOf("timestamp", "time", "at"))
+                    val resolved = explicit ?: synchronized(assetNames) { assetNames[assetId] } ?: inheritedSymbol
+                    val price = firstNumber(value, listOf("value", "price", "quote", "rate"))
+                    val time = firstNumber(value, listOf("timestamp", "time", "ts", "at", "createdAt"))
                     if (resolved != null && price != null && time != null) {
-                        val millis = normalizeTime(time)
-                        addTick(resolved, millis, price, firstNumber(value, listOf("volume")) ?: 0.0)
+                        addTick(resolved, normalizeTime(time), price, firstNumber(value, listOf("volume")) ?: 0.0)
                     }
                     val keys = value.keys()
-                    while (keys.hasNext()) walk(value.opt(keys.next()))
+                    while (keys.hasNext()) walk(value.opt(keys.next()), resolved, depth + 1)
                 }
                 is JSONArray -> {
                     if (value.length() >= 3 && value.opt(0) is String) {
                         val symbol = value.optString(0)
                         val time = value.optDouble(1, Double.NaN)
                         val price = value.optDouble(2, Double.NaN)
-                        if (SYMBOL.matches(symbol) && time.isFinite() && price.isFinite()) addTick(symbol, normalizeTime(time), price, 0.0)
-                    } else {
-                        for (i in 0 until value.length()) walk(value.opt(i))
+                        if (SYMBOL.matches(symbol) && time.isFinite() && price.isFinite()) {
+                            addTick(symbol, normalizeTime(time), price, 0.0)
+                        }
+                    } else if (value.length() == 2 && inheritedSymbol != null) {
+                        val time = value.optDouble(0, Double.NaN)
+                        val price = value.optDouble(1, Double.NaN)
+                        if (time.isFinite() && price.isFinite()) {
+                            addTick(inheritedSymbol, normalizeTime(time), price, 0.0)
+                        }
                     }
+                    for (i in 0 until value.length()) walk(value.opt(i), inheritedSymbol, depth + 1)
                 }
             }
         }

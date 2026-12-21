@@ -7,7 +7,7 @@ export interface SenseiEntitlement {
     strategyBuilder: boolean;
     basicStrategies: boolean;
     premiumStrategies: boolean;
-    autoTrading: false;
+    autoTrading: boolean;
     realTrading: false;
     remoteControl: false;
     strategyTester: boolean;
@@ -43,7 +43,7 @@ export function buildSenseiEntitlement(premium: boolean): SenseiEntitlement {
       strategyBuilder: premium,
       basicStrategies: true,
       premiumStrategies: premium,
-      autoTrading: false,
+      autoTrading: premium,
       realTrading: false,
       remoteControl: false,
       strategyTester: premium,

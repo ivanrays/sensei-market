@@ -34,6 +34,13 @@ export class MarketRoom {
       let accepted = 0;
       const latestWrites = new Map<string, NormalizedTick>();
       for (const tick of ticks) {
+        // Historical scanner batches backfill OHLC storage only. They must never
+        // replace the live snapshot or make the feed appear connected.
+        if (tick.source === "pocket-option-history") {
+          await this.persistCandles(tick);
+          accepted += 1;
+          continue;
+        }
         const previous = this.latest.get(tick.symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${tick.symbol}`);
         if (previous && tick.timestamp < previous.timestamp) continue;
         this.latest.set(tick.symbol, tick);

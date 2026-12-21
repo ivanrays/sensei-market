@@ -169,7 +169,7 @@ export default {
 
 
     if (url.pathname === "/api/v1/strategies/custom" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
       let payload: Record<string, unknown>;
       try { payload = await request.json() as Record<string, unknown>; }
@@ -183,7 +183,7 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/v1/strategies/custom/") && request.method === "DELETE") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
       const strategyId = decodeURIComponent(url.pathname.slice("/api/v1/strategies/custom/".length));
       const id = env.MARKET_ROOM.idFromName("global-market-room");

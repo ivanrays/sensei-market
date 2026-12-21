@@ -2,6 +2,15 @@ name: Deploy SENSEI Worker
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "worker/**"
+      - "src/core/strategies/**"
+      - "wrangler.jsonc"
+      - "package.json"
+      - "package-lock.json"
 
 concurrency:
   group: deploy-sensei-market

@@ -11,7 +11,7 @@ function candleKey(symbol: string, timeframe: Timeframe, time: number): string {
   return `candle:${symbol}:${timeframe}:${String(time).padStart(13, "0")}`;
 }
 export class MarketRoom {
-  private readonly sockets = new Map<WebSocket, string>();
+  private readonly sockets = new Map<WebSocket, { symbol: string; pocketUid: string; assets: string[]; strategyIds: string[]; period: number; duration: number; strategyMode: "best" | "independent"; revision: number; lastDataThrough: Map<string, number> }>();
   private readonly latest = new Map<string, NormalizedTick>();
   private readonly historySeen = new Set<string>();
   private readonly historySeenQueue: string[] = [];
@@ -294,7 +294,7 @@ export class MarketRoom {
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
       const ticket = `sws_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
       const expiresAt = Date.now() + 30_000;
-      await this.state.storage.put(`license:ws-ticket:${ticket}`, { pocketUid: session.pocketUid, expiresAt, used: false });
+      await this.state.storage.put(`license:ws-ticket:${ticket}`, { pocketUid: session.pocketUid, entitlement: session.entitlement, expiresAt, used: false });
       await this.scheduleCleanupAt(expiresAt);
       return Response.json({ ticket, expiresAt });
     }
@@ -400,6 +400,70 @@ export class MarketRoom {
     }
     return new Response("Not found", { status: 404 });
   }
+  private async handleSignalSocketMessage(socket: WebSocket, raw: string): Promise<void> {
+    const state = this.sockets.get(socket);
+    if (!state || raw.length > 32_000) return;
+    let message: Record<string, unknown>;
+    try { message = JSON.parse(raw) as Record<string, unknown>; } catch { return; }
+    if (message.type === "ping") { socket.send(JSON.stringify({ type: "pong", ts: Date.now() })); return; }
+    if (message.type !== "subscribe") return;
+    const assets = Array.isArray(message.assets) ? message.assets.map(String).filter((v) => /^[A-Z]{6}(?:_otc)?$/.test(v)).slice(0, 30) : [];
+    const strategyIds = Array.isArray(message.strategyIds) ? [...new Set(message.strategyIds.map(String))].filter((id) => STRATEGIES.some((s) => s.id === id)).slice(0, 12) : [];
+    const fallbackId = String(message.strategyId ?? "");
+    if (!strategyIds.length && STRATEGIES.some((s) => s.id === fallbackId)) strategyIds.push(fallbackId);
+    const period = Number(message.period) || 60;
+    const duration = Number(message.duration) || 60;
+    const revision = Number(message.subscriptionRevision) || 1;
+    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
+    if (!assets.length || !strategyIds.length || !timeframeBySeconds[period]) {
+      socket.send(JSON.stringify({ type: "subscription_error", error: "INVALID_SIGNAL_SUBSCRIPTION" }));
+      return;
+    }
+    state.assets = assets; state.strategyIds = strategyIds; state.period = period;
+    state.duration = duration; state.strategyMode = message.strategyMode === "independent" ? "independent" : "best";
+    state.revision = revision; state.lastDataThrough.clear();
+    socket.send(JSON.stringify({ type: "subscribed", pocketUid: state.pocketUid, assets, strategyIds, strategyMode: state.strategyMode, subscriptionRevision: revision }));
+    await this.evaluateSocketSubscription(socket);
+  }
+
+  private async evaluateSocketSubscription(socket: WebSocket): Promise<void> {
+    const state = this.sockets.get(socket);
+    if (!state || socket.readyState !== WebSocket.OPEN) return;
+    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
+    const timeframe = timeframeBySeconds[state.period];
+    if (!timeframe) return;
+    let evaluationCount = 0, signalCount = 0;
+    const evaluations: Record<string, unknown>[] = [];
+    for (const asset of state.assets) {
+      const prefix = `candle:${asset}:${timeframe}:`;
+      const stored = await this.state.storage.list<StoredCandle>({ prefix, reverse: true, limit: 500 });
+      const candles = [...stored.values()].filter((c) => isClosedBucket(c.time, timeframe)).sort((a,b) => a.time-b.time)
+        .map((c) => ({ symbol: c.symbol, timeframe, timestamp: c.time, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume, tickCount: c.tickCount, isClosed: true }));
+      for (const strategyId of state.strategyIds) {
+        const strategy = STRATEGIES.find((item) => item.id === strategyId);
+        if (!strategy || !strategy.supportedTimeframes.includes(timeframe)) continue;
+        const result = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() });
+        evaluationCount += 1;
+        evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough });
+        if (result.direction === "WAIT" || !result.suggestedExpirySeconds) continue;
+        const key = asset + "|" + strategyId;
+        if ((state.lastDataThrough.get(key) ?? 0) >= result.dataThrough) continue;
+        state.lastDataThrough.set(key, result.dataThrough);
+        signalCount += 1;
+        socket.send(JSON.stringify({ type: "signal", subscriptionRevision: state.revision, signal: {
+          id: `snt-${asset}-${strategyId}-${result.dataThrough}`,
+          asset, symbol: asset, direction: result.direction, action: result.direction.toLowerCase(),
+          strategyId, strategy: strategy?.name, confidence: result.score, score: result.score,
+          period: state.period, timeframe, duration: result.suggestedExpirySeconds,
+          expiration: result.suggestedExpirySeconds, signalExpiration: result.suggestedExpirySeconds,
+          timestamp: result.evaluatedAt, createdAt: new Date(result.evaluatedAt).toISOString(),
+          dataThrough: result.dataThrough, reasons: result.reasons
+        }}));
+      }
+    }
+    socket.send(JSON.stringify({ type: "engine_status", subscriptionRevision: state.revision, evaluations, signals: signalCount, evaluated: evaluationCount, snapshotId: null }));
+  }
+
   private async scheduleCleanupAt(timestamp: number): Promise<void> {
     const currentAlarm = await this.state.storage.getAlarm();
     if (currentAlarm === null || currentAlarm > timestamp) await this.state.storage.setAlarm(timestamp);

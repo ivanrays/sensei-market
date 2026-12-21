@@ -114,10 +114,10 @@ export class MarketRoom {
       const time = Math.floor(tick.timestamp / duration) * duration;
       const key = candleKey(tick.symbol, timeframe, time);
       const previous = await this.state.storage.get<StoredCandle>(key);
-      const firstTickAt = previous?.firstTickAt ?? (historical ? Number.MAX_SAFE_INTEGER : time);
-      const lastTickAt = previous?.lastTickAt ?? (historical ? Number.MAX_SAFE_INTEGER : time);
-      const earlier = tick.timestamp < firstTickAt;
-      const later = !historical || tick.timestamp >= lastTickAt;
+      const firstTickAt = previous?.firstTickAt;
+      const lastTickAt = previous?.lastTickAt;
+      const earlier = historical && (firstTickAt == null || tick.timestamp < firstTickAt);
+      const later = !historical || (lastTickAt != null && tick.timestamp >= lastTickAt);
       const candle: StoredCandle = previous
         ? {
             ...previous,
@@ -128,7 +128,9 @@ export class MarketRoom {
             volume: previous.volume + (historical ? 0 : Math.max(0, tick.volume ?? 0)),
             tickCount: previous.tickCount + (historical ? 0 : 1),
             firstTickAt: earlier ? tick.timestamp : firstTickAt,
-            lastTickAt: historical && lastTickAt === Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : Math.max(lastTickAt, tick.timestamp),
+            lastTickAt: historical
+              ? (lastTickAt == null ? undefined : Math.max(lastTickAt, tick.timestamp))
+              : Math.max(lastTickAt ?? 0, tick.timestamp),
           }
         : {
             symbol: tick.symbol,

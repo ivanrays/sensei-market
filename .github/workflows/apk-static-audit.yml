@@ -3,7 +3,7 @@ name: PocketTradeRobot APK static audit
 on:
   push:
     branches:
-      - research/apk-static-audit
+      - main
   workflow_dispatch:
 
 permissions:

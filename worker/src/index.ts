@@ -158,7 +158,7 @@ export default {
 
 
     if (url.pathname === "/api/v1/strategy-tester/config" && request.method === "GET") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
       const id = env.MARKET_ROOM.idFromName("global-market-room");
       return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/strategy-tester/config", {
@@ -167,7 +167,7 @@ export default {
     }
 
     if (url.pathname === "/api/v1/strategy-tester/run" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
       const length = Number(request.headers.get("content-length") ?? 0);
       if (length > 2_000_000) return json({ error: "Payload too large" }, 413);

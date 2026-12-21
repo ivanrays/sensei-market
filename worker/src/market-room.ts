@@ -454,13 +454,11 @@ export class MarketRoom {
         state.lastDataThrough.set(key, result.dataThrough);
         signalCount += 1;
         socket.send(JSON.stringify({ type: "signal", subscriptionRevision: state.revision, signal: {
-          id: `snt-${asset}-${strategyId}-${result.dataThrough}`,
-          asset, symbol: asset, direction: result.direction, action: result.direction.toLowerCase(),
+          id: `snt-${asset}-${strategyId}-${result.dataThrough}`,\n          signalId: `snt_${asset}_${strategyId}_${result.dataThrough}`,\n          asset, symbol: asset, direction: result.direction, action: result.direction.toLowerCase(),
           strategyId, strategy: strategy?.name, confidence: result.score, score: result.score,
           period: state.period, timeframe, duration: result.suggestedExpirySeconds,
           expiration: result.suggestedExpirySeconds, signalExpiration: result.suggestedExpirySeconds,
-          timestamp: result.evaluatedAt, createdAt: new Date(result.evaluatedAt).toISOString(),
-          dataThrough: result.dataThrough, reasons: result.reasons
+          timestamp: result.evaluatedAt, createdAt: new Date(result.evaluatedAt).toISOString(),\n          expiresAt: new Date(result.evaluatedAt + 20_000).toISOString(),\n          executionDeadlineMs: result.evaluatedAt + 20_000,\n          dataThrough: result.dataThrough, reasons: result.reasons
         }}));
       }
     }

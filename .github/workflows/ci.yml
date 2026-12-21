@@ -1,6 +1,7 @@
 name: Build check
 # PR validation covers the SENSEI server adapter and generated MV3 client.
 # Run checks after each adapter correction before deployment.
+# Validate compatibility aliases and 30-second candle support.
 
 concurrency:
   group: ci-${{ github.ref }}

@@ -248,7 +248,7 @@ export default {
         return json({ error: "WebSocket upgrade required" }, 426);
       }
       const symbol = url.searchParams.get("symbol") ?? "";
-      if (!SYMBOL_PATTERN.test(symbol)) return json({ error: "Invalid symbol" }, 400);
+      if (symbol && !SYMBOL_PATTERN.test(symbol)) return json({ error: "Invalid symbol" }, 400);
       const ticket = url.searchParams.get("ticket") ?? "";
       if (!ticket) return json({ error: "WebSocket ticket required" }, 401);
       const id = env.MARKET_ROOM.idFromName("global-market-room");

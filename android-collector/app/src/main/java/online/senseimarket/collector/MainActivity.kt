@@ -438,6 +438,7 @@ class MainActivity : Activity() {
                         val time = value.optDouble(1, Double.NaN)
                         val price = value.optDouble(2, Double.NaN)
                         if (SYMBOL.matches(symbol) && time.isFinite() && price.isFinite()) {
+                            tickCandidates.incrementAndGet()
                             addTick(symbol, normalizeTime(time), price, 0.0)
                         }
                     } else if (value.length() == 2) {

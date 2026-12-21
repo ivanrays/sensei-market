@@ -11,12 +11,6 @@ interface StreamEnvelope {
 const CHART_TIMEFRAMES: readonly TimeFrame[] = ["5s", "15s", "1m", "3m", "5m", "15m"];
 
 function toWebSocketUrl(symbol: string): string {
-  const configured = import.meta.env.VITE_MARKET_STREAM_URL?.trim();
-  if (configured) {
-    const url = new URL(configured);
-    url.searchParams.set("symbol", symbol);
-    return url.toString();
-  }
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${protocol}//${window.location.host}/api/stream?symbol=${encodeURIComponent(symbol)}`;
 }

@@ -68,7 +68,7 @@ export class MarketRoom {
       if (session.entitlement?.premium !== true || session.entitlement?.features?.autoTrading !== true) {
         return Response.json({ ok: true, allowed: false, reason: "AUTOTRADING_UNAVAILABLE", entitlement: session.entitlement });
       }
-      if (!asset || !["CALL", "PUT", "UP", "DOWN", "BUY", "SELL"].includes(action) || !Number.isFinite(amount) || amount <= 0 || !Number.isFinite(duration) || duration <= 0) {
+      if (!/^[A-Z]{6}(?:_otc)?$/.test(asset) || !["CALL", "PUT", "UP", "DOWN", "BUY", "SELL"].includes(action) || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000 || !Number.isFinite(duration) || duration <= 0 || duration > 86_400) {
         return Response.json({ ok: true, allowed: false, reason: "INVALID_TRADE_REQUEST" });
       }
       const requestId = String(payload.requestId ?? "").trim().slice(0, 128);

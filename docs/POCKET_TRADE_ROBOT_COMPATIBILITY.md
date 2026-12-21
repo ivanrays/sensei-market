@@ -24,16 +24,19 @@ The original client also validates the returned WebSocket URL against the vendor
 
 ## Current SENSEI boundary
 
-The SENSEI Worker market stream currently distributes normalized `tick` messages for a selected symbol. It does not implement the Robot subscription/snapshot/engine protocol or the original proprietary strategy catalogue.
+The original client protocol is now adapted to the SENSEI Worker:
 
-For that reason:
+- `POST /api/v1/ws/ticket` issues an authenticated, one-time WebSocket ticket and returns the SENSEI Worker URL.
+- `/api/stream` accepts the original client's `subscribe`, `ping`, and `market_snapshot` messages.
+- The Worker returns `subscribed`, `market_ack`, correlated `engine_status`, and `signal` messages. Snapshot results retain `snapshotId`, `snapshotKey`, asset, subscription revision, and closed-candle data age.
+- The original client supplies closed candles in `market_snapshot`; the Worker evaluates them with the SENSEI strategy engine. Duplicate signals for the same asset/strategy/closed candle are suppressed, and stale snapshots do not produce trading signals.
+- Original built-in strategy IDs are mapped to explicitly labeled SENSEI approximations where a compatible SENSEI rule exists. This is not a byte-for-byte reproduction of the vendor algorithms. The supplied archive does not include the vendor strategy server.
+- The original `builtin-ai` model/engine and server-side custom strategy engine are not included in the archive and are marked unavailable rather than returning fabricated AI/custom results.
+- Premium entitlement enables automated execution only for DEMO. REAL trading and remote control remain disabled.
+- Trade permits are bound to the authenticated session, request ID, strategy provenance, asset, direction, amount, duration, and DEMO mode. The one-time consume response returns those fields, and the MAIN-world broker bridge independently verifies the actual active account is DEMO before opening an order.
+- The SENSEI Worker still distributes normalized `tick` messages for other clients; the imported Robot's analysis path uses its `market_snapshot` messages, not tick messages as a substitute for the original signal protocol.
 
-- `POST /api/v1/ws/ticket` returns HTTP 501 with `SIGNAL_ENGINE_NOT_PORTED`.
-- `autoTrading` and `realTrading` are both false in the SENSEI entitlement.
-- no execution ticket is issued by the trade-permit route while auto trading is disabled.
-- the original extension must not be pointed at the SENSEI tick stream as if it were the original signal service.
-- vendor API and remote-control fallbacks must be removed from the extension before a SENSEI build is distributed.
-
+These are server-side integrations, not proof of broker execution. A successful CI/package build does not prove that a live Pocket Option browser session receives valid candles, opens a DEMO order, and reports its broker-confirmed result.
 ## Premium identity
 
 A Pocket UID is not a secret and can be copied into a client request. The Worker therefore grants Premium only when the exact `POCKET_UID:INSTALLATION_ID` pair appears in the server-side `SENSEI_PREMIUM_DEVICE_PAIRS` variable. The client cannot submit a Premium flag to grant itself access.
@@ -43,11 +46,12 @@ A Pocket UID is not a secret and can be copied into a client request. The Worker
 1. Import the original MV3 archive without changing its dashboard, content UI or page bridge.
 2. Add a SENSEI-specific server profile and an explicit, configured Worker origin.
 3. Remove every vendor API / WebSocket / remote-control fallback and narrow Manifest host permissions to the SENSEI origin.
-4. Implement and test the original WebSocket message contract, with an explicit mapping for supported strategy IDs and snapshot fields.
-5. Port remaining endpoints only when their original request/response contracts are understood.
-6. Run CI and exercise the unpacked extension in a real Manifest V3 browser before producing a release ZIP.
+4. Keep the SENSEI WebSocket adapter and snapshot contract covered by tests; maintain explicit compatibility mappings and never label an approximation as the original vendor algorithm.
+5. Port remaining endpoints, the original AI model, custom-strategy engine, notifications and remote-control functions only when their contracts and implementations are understood.
+6. Deploy the Worker, then exercise the unpacked extension in a real Manifest V3 browser on a DEMO account: bootstrap, candle snapshot, engine status, signal, one-time permit, consume, broker open acknowledgement and trade report.
+7. Do not enable REAL trading or publish a production release until the complete DEMO path and risk controls are independently verified.
 
-A successful TypeScript build does not prove that the original extension is compatible or that broker execution works.
+A successful TypeScript build and extension package check do not prove broker execution works.
 
 ## Additional direct integrations found during the full archive scan
 

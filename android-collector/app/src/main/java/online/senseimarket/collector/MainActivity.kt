@@ -577,6 +577,7 @@ class MainActivity : Activity() {
   let mainSocket = null, scannerSocket = null, scannerReady = false;
   let scannerAuthSent = false, scannerNamespaceSent = false, scannerTimer = null, scanTimer = null;
   let scanIndex = 0, scanAssets = [], pendingAsset = null, mainUrl = '', authPayload = null;
+  let subscribedSocket = null, subscribedAssets = new Set(), subforQueue = [], subforTimer = null;
   const HISTORY_PERIOD = 60, HISTORY_TIMEOUT_MS = 4200;
   function diag(kind, detail) { try { window.SenseiNative && window.SenseiNative.onSocketDiagnostic(kind, String(detail || '')); } catch (_) {} }
   function parsePacket(text) {
@@ -597,10 +598,35 @@ class MainActivity : Activity() {
       Object.values(value).forEach(v => rememberAssets(v, depth + 1));
     }
   }
+  function queueMarketSubscriptions() {
+    if (!mainSocket || mainSocket.readyState !== NativeWebSocket.OPEN) return;
+    if (subscribedSocket !== mainSocket) {
+      subscribedSocket = mainSocket;
+      subscribedAssets = new Set();
+      subforQueue = [];
+    }
+    for (const symbol of scanAssets) {
+      if (subscribedAssets.has(symbol)) continue;
+      subscribedAssets.add(symbol);
+      subforQueue.push(symbol);
+    }
+    const pump = () => {
+      subforTimer = null;
+      if (!mainSocket || mainSocket !== subscribedSocket || mainSocket.readyState !== NativeWebSocket.OPEN || !subforQueue.length) return;
+      const symbol = subforQueue.shift();
+      if (!sendPacket(mainSocket, 'subfor', symbol)) {
+        subforQueue.unshift(symbol);
+        return;
+      }
+      subforTimer = setTimeout(pump, 65);
+    };
+    if (subforQueue.length && !subforTimer) subforTimer = setTimeout(pump, 0);
+  }
   function collectSymbols() {
     scanAssets = [...new Set(assetNames.values())].filter(s => s.endsWith('_otc')).sort();
     if (scanIndex >= scanAssets.length) scanIndex = 0;
     diag('ptr-assets', 'OTC assets=' + scanAssets.length);
+    queueMarketSubscriptions();
     if (scannerReady && !pendingAsset) scanNext();
   }
   function hasSymbol(v, depth = 0) {
@@ -702,8 +728,14 @@ class MainActivity : Activity() {
     if (!ALLOWED.has(frame.event)) return;
     if (frame.event === 'updateAssets') { rememberAssets(frame.payload); collectSymbols(); }
     if (frame.event === 'updateStream' || frame.event === 'updateAssets') {
-      mainSocket = socket;
+      if (mainSocket !== socket) {
+        mainSocket = socket;
+        subscribedSocket = null;
+        subscribedAssets = new Set();
+        subforQueue = [];
+      }
       if (state.authPayload) { authPayload = state.authPayload; mainUrl = state.url; ensureScanner(); }
+      queueMarketSubscriptions();
     }
     forwardEvent(frame.event, frame.payload, '');
     if (frame.attachments > 0) state.pendingBinary = { name: frame.event, payload: frame.payload, fallbackAsset: pendingAsset || '' };

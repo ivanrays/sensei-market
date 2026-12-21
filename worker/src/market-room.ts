@@ -460,7 +460,8 @@ export class MarketRoom {
     const rawCandles = Array.isArray(snapshot.closedCandles) ? snapshot.closedCandles.slice(-500) : [];
     const candles = rawCandles.map((raw) => {
       const candle = raw as Record<string, unknown>;
-      let timestamp = Number(candle.timestamp ?? candle.time ?? candle.t);
+      const rawTime = candle.timestamp ?? candle.time ?? candle.t;
+      let timestamp = typeof rawTime === "string" && !/^\d+(?:\.\d+)?$/.test(rawTime) ? Date.parse(rawTime) : Number(rawTime);
       if (timestamp > 0 && timestamp < 1_000_000_000_000) timestamp *= 1000;
       return {
         symbol: asset, timeframe: timeframe ?? "1m", timestamp,
@@ -494,6 +495,9 @@ export class MarketRoom {
     let signals = 0;
     for (const candidate of selected) {
       const { strategyId, strategyName, result, duration } = candidate;
+      const signalKey = asset + "|" + strategyId;
+      if ((state.lastDataThrough.get(signalKey) ?? 0) >= result.dataThrough) continue;
+      state.lastDataThrough.set(signalKey, result.dataThrough);
       const signalId = "snt_" + asset + "_" + strategyId + "_" + result.dataThrough;
       const signal = {
         id: signalId, signalId, asset, symbol: asset, direction: result.direction, action: result.direction.toLowerCase(),

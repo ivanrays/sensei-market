@@ -47,3 +47,15 @@ A Pocket UID is not a secret and can be copied into a client request. The Worker
 6. Run CI and exercise the unpacked extension in a real Manifest V3 browser before producing a release ZIP.
 
 A successful TypeScript build does not prove that the original extension is compatible or that broker execution works.
+
+## Additional direct integrations found during the full archive scan
+
+The migration surface is larger than `server-client.js`:
+
+- `page-bridge.js` contains a direct `fetch()` to the vendor `/api/v1/trading/consume` endpoint. It bypasses the shared API client and must be changed independently.
+- `background.js` and `content.js` contain a separate cache bridge pointed at the vendor `cache` / legacy `cashe` hosts. The background source also contains a hard-coded cache-bridge key. This key is third-party configuration, not a SENSEI credential; it must not be copied into SENSEI or reused. The cache bridge must be disabled until a SENSEI-owned replacement exists.
+- `manifest.json` grants host access to vendor API, WebSocket, remote-control and cache domains. Those permissions must be removed from a SENSEI build and replaced with the exact configured Worker origin.
+- `content.js` and `i18n.js` contain vendor legal-page links and product-specific disclosure text. Those must be replaced with SENSEI legal documents before distributing a rebranded build; silently pointing those links at unrelated pages is not acceptable.
+- Remote-control and admin entry points are separate vendor services. They are not covered by the current Worker API and must remain disabled until their SENSEI equivalents exist.
+
+This is why a one-line API-origin replacement is not a complete port. The import/build script must scan every extension source file for vendor network origins and fail if any active vendor request remains.

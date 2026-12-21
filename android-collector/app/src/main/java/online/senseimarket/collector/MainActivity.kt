@@ -497,8 +497,7 @@ class MainActivity : Activity() {
         val rawOffset = rawSeconds - nowMs / 1000L
         val live = sourceEvent == "updateStream"
         if (live) lastLiveClockObservation = nowMs
-        if (rawSeconds > 0L && abs(rawOffset) <= 3L * 24L * 60L * 60L
-            && (live || nowMs - lastLiveClockObservation >= 120_000L)) {
+        if (rawSeconds > 0L && abs(rawOffset) <= 3L * 24L * 60L * 60L && live) {
             val roundedOffset = round(rawOffset / 60.0).toLong() * 60L
             synchronized(brokerClockSamples) {
                 brokerClockSamples.add(roundedOffset)

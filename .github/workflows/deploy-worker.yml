@@ -11,6 +11,7 @@ on:
       - "wrangler.jsonc"
       - "package.json"
       - "package-lock.json"
+      - ".github/workflows/deploy-worker.yml"
 
 concurrency:
   group: deploy-sensei-market

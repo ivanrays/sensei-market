@@ -665,10 +665,16 @@ class MainActivity : Activity() {
       return;
     }
     const frame = parsePacket(raw); if (!frame) return;
-    if (frame.event === 'successauth' || frame.event === 'auth/success') { scannerReady = true; diag('ptr-scanner-ready', 'history socket authenticated'); collectSymbols(); scanNext(); return; }
+    const hadPendingRequest = Boolean(pendingAsset);
+    if (scannerAuthSent && !scannerReady && frame.event !== 'auth') {
+      scannerReady = true;
+      diag('ptr-scanner-ready', 'history socket authenticated');
+      collectSymbols();
+    }
     if (frame.event === 'updateAssets') { rememberAssets(frame.payload); collectSymbols(); return; }
     if (frame.event === 'updateHistoryNewFast' || frame.event === 'updateHistoryNew' || frame.event === 'updateStream') {
-      const asset = pendingAsset || ''; forwardEvent(frame.event, frame.payload, asset);
+      const asset = hadPendingRequest ? (pendingAsset || '') : '';
+      forwardEvent(frame.event, frame.payload, asset);
       if (asset) { diag('ptr-history', asset + ' ' + frame.event); pendingAsset = null; if (scanTimer) clearTimeout(scanTimer); scanTimer = null; setTimeout(scanNext, 70); }
     }
   }

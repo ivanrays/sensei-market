@@ -1,3 +1,4 @@
+import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
 import { isClosedBucket } from "./candle-history";
 type Timeframe = "5s" | "15s" | "1m" | "3m" | "5m" | "15m";
 interface NormalizedTick { symbol: string; timestamp: number; price: number; volume?: number; source: string; }
@@ -108,6 +109,129 @@ export class MarketRoom {
       return Response.json({ ok: true, received: true });
     }
 
+
+
+    if (url.pathname === "/license/strategy-tester/config" && request.method === "GET") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const session = await this.state.storage.get<{ createdAt: number; entitlement: Record<string, any> }>(`license:session:${token}`);
+      if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
+      if (session.entitlement?.premium !== true || session.entitlement?.features?.strategyTester !== true) return Response.json({ error: "PREMIUM_REQUIRED" }, { status: 403 });
+      return Response.json({
+        ok: true,
+        strategies: STRATEGIES.map((item) => ({
+          id: item.id, title: item.name, description: item.category,
+          category: item.category, custom: false, engineReady: true,
+          supportedTimeframes: item.supportedTimeframes,
+          defaultExpirySeconds: item.defaultExpirySeconds
+        })),
+        limits: { maxAssets: 30, maxCandlesPerSet: 2500, maxStrategies: STRATEGIES.length }
+      });
+    }
+    if (url.pathname === "/license/strategy-tester/run" && request.method === "POST") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const session = await this.state.storage.get<{ createdAt: number; entitlement: Record<string, any> }>(`license:session:${token}`);
+      if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
+      if (session.entitlement?.premium !== true || session.entitlement?.features?.strategyTester !== true) return Response.json({ error: "PREMIUM_REQUIRED" }, { status: 403 });
+      const payload = await request.json() as Record<string, any>;
+      const strategyIds = Array.isArray(payload.strategyIds) ? [...new Set(payload.strategyIds.map(String))].slice(0, STRATEGIES.length) : [];
+      const assets = Array.isArray(payload.assets) ? [...new Set(payload.assets.map(String))].slice(0, 30) : [];
+      const periods = Array.isArray(payload.timeframes) ? [...new Set(payload.timeframes.map(Number))].filter(Number.isFinite) : [];
+      const expirations = Array.isArray(payload.expirations) ? [...new Set(payload.expirations.map(Number))].filter((v) => Number.isFinite(v) && v > 0 && v <= 86400) : [];
+      const history = payload.history && typeof payload.history === "object" ? payload.history : {};
+      const amount = Math.max(0.01, Math.min(1_000_000, Number(payload.amount) || 1));
+      const minPayout = Math.max(0, Math.min(100, Number(payload.minPayout) || 0));
+      if (!strategyIds.length || !assets.length || !periods.length || !expirations.length) return Response.json({ error: "STRATEGY_ASSET_TIMEFRAME_AND_EXPIRY_REQUIRED" }, { status: 400 });
+      const frameBySeconds: Record<number, "1m" | "3m" | "5m" | "15m"> = { 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
+      const detailResults: Record<string, any>[] = [];
+      const aggregates = new Map<string, Record<string, any>>();
+      let skippedGaps = 0, skippedExpirations = 0, unknownPayout = 0;
+      for (const strategyId of strategyIds) {
+        const strategy = STRATEGIES.find((item) => item.id === strategyId);
+        if (!strategy) continue;
+        for (const asset of assets) {
+          for (const period of periods) {
+            const timeframe = frameBySeconds[period];
+            if (!timeframe || !strategy.supportedTimeframes.includes(timeframe)) continue;
+            const record = history[`${asset}|${period}`] ?? history[`${asset}|${String(period)}`];
+            const rawCandles = Array.isArray(record?.candles) ? record.candles.slice(0, 2500) : [];
+            const candles = rawCandles.map((c: any) => ({
+              symbol: asset, timeframe,
+              timestamp: Number(c.timestamp ?? c.time ?? c.t) < 1e12 ? Number(c.timestamp ?? c.time ?? c.t) * 1000 : Number(c.timestamp ?? c.time ?? c.t),
+              open: Number(c.open ?? c.o), high: Number(c.high ?? c.h),
+              low: Number(c.low ?? c.l), close: Number(c.close ?? c.c),
+              volume: Number(c.volume ?? c.v ?? 0), tickCount: Number(c.tickCount ?? 0),
+              isClosed: c.isClosed !== false
+            })).filter((c: any) => Number.isFinite(c.timestamp) && [c.open,c.high,c.low,c.close].every(Number.isFinite))
+              .sort((a: any,b: any) => a.timestamp-b.timestamp);
+            if (candles.length < strategy.minimumCandles + 2) continue;
+            const rawPayout = Number(record?.payout);
+            const payout = Number.isFinite(rawPayout) && rawPayout > 0 ? (rawPayout <= 1 ? rawPayout * 100 : rawPayout) : null;
+            if (payout == null) unknownPayout += 1;
+            if (payout != null && payout < minPayout) continue;
+            for (const expiration of expirations) {
+              const row: Record<string, any> = {
+                strategyId, strategyTitle: strategy.name, asset, period,
+                timeframeLabel: `${period / 60}m`, expiration,
+                expirationLabel: expiration >= 60 ? `${expiration / 60}m` : `${expiration}s`,
+                payout: payout ?? 0, trades: 0, wins: 0, losses: 0, draws: 0,
+                netProfit: 0, equity: 0, peak: 0, maxDrawdown: 0, skippedGaps: 0
+              };
+              const barMs = period * 1000;
+              const barsToExpiry = Math.max(1, Math.ceil(expiration * 1000 / barMs));
+              for (let idx = strategy.minimumCandles - 1; idx < candles.length - barsToExpiry; idx += 1) {
+                const signal = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles: candles.slice(0, idx + 1), now: candles[idx].timestamp });
+                if (signal.direction !== "CALL" && signal.direction !== "PUT") continue;
+                const entryIndex = idx + 1, exitIndex = entryIndex + barsToExpiry - 1;
+                if (exitIndex >= candles.length) { skippedExpirations += 1; continue; }
+                let contiguous = candles[entryIndex].timestamp - candles[idx].timestamp === barMs;
+                for (let cursor = entryIndex + 1; contiguous && cursor <= exitIndex; cursor += 1) contiguous = candles[cursor].timestamp - candles[cursor - 1].timestamp === barMs;
+                if (!contiguous) { skippedGaps += 1; row.skippedGaps += 1; continue; }
+                const entry = candles[entryIndex].open, exit = candles[exitIndex].close;
+                const draw = exit === entry;
+                const win = !draw && (signal.direction === "CALL" ? exit > entry : exit < entry);
+                const pnl = draw ? 0 : win ? amount * ((payout ?? 70) / 100) : -amount;
+                row.trades += 1;
+                if (draw) row.draws += 1; else if (win) row.wins += 1; else row.losses += 1;
+                row.netProfit += pnl; row.equity += pnl; row.peak = Math.max(row.peak, row.equity);
+                row.maxDrawdown = Math.min(row.maxDrawdown, row.equity - row.peak);
+                if (row.trades >= 160) break;
+              }
+              if (!row.trades) continue;
+              row.winRate = row.wins / row.trades * 100;
+              row.score = row.winRate * 0.62 + Math.max(-80, row.netProfit) * 2.2 - Math.abs(row.maxDrawdown) * 0.7 + Math.min(18, row.trades / 10);
+              detailResults.push(row);
+              const key = `${strategyId}|${period}|${expiration}`;
+              let agg = aggregates.get(key);
+              if (!agg) {
+                agg = { strategyId, strategyTitle: strategy.name, asset: `Все выбранные`, assetCount: 0, assetsTested: [], portfolio: true, period, timeframeLabel: `${period / 60}m`, expiration, expirationLabel: row.expirationLabel, payout: payout ?? 0, trades: 0, wins: 0, losses: 0, draws: 0, netProfit: 0, equity: 0, peak: 0, maxDrawdown: 0 };
+                aggregates.set(key, agg);
+              }
+              agg.trades += row.trades; agg.wins += row.wins; agg.losses += row.losses; agg.draws += row.draws;
+              agg.netProfit += row.netProfit; agg.equity += row.netProfit; agg.peak = Math.max(agg.peak, agg.equity);
+              agg.maxDrawdown = Math.min(agg.maxDrawdown, agg.equity - agg.peak, row.maxDrawdown);
+              if (!agg.assetsTested.includes(asset)) agg.assetsTested.push(asset);
+              agg.assetCount = agg.assetsTested.length;
+            }
+          }
+        }
+      }
+      const results = [...aggregates.values()].map((row) => {
+        row.winRate = row.trades ? row.wins / row.trades * 100 : 0;
+        row.score = row.winRate * 0.62 + Math.max(-80, row.netProfit) * 2.2 - Math.abs(row.maxDrawdown) * 0.7 + Math.min(18, row.trades / 10) + Math.min(10, row.assetCount * 0.35);
+        return row;
+      }).sort((a,b) => b.score-a.score);
+      detailResults.sort((a,b) => b.score-a.score);
+      const best = results[0] ?? null;
+      return Response.json({
+        ok: true, results, detailResults, best,
+        recommendation: best ? { strategyId: best.strategyId, timeframe: best.period, expiration: best.expiration, minPayout, assets: assets.slice(0, 30) } : null,
+        summary: {
+          results: results.length, detailResults: detailResults.length, assets: assets.length,
+          precision: "SENSEI_CLOSED_OHLC_REPLAY", skippedGaps, skippedExpirations, unknownPayout,
+          message: results.length ? "Портфельный тест завершён на закрытых OHLC-свечах. Исторический результат не гарантирует будущую эффективность." : "Нет сделок по выбранным условиям. Увеличьте историю или выберите другие параметры."
+        }
+      });
+    }
 
     if (url.pathname === "/license/strategies/custom" && request.method === "POST") {
       const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();

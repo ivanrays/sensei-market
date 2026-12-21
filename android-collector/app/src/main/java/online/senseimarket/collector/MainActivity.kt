@@ -128,7 +128,8 @@ class MainActivity : Activity() {
         fun onMarketEvent(eventName: String, payload: String) {
             runOnUiThread { frameCount.incrementAndGet(); status.text = "Получено рыночное событие: $eventName · кадров: ${frameCount.get()} · тиков: ${sentCount.get()}" }
             try {
-                val json = JSONArray(payload)
+                val trimmed = payload.trim()
+                val json = if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONArray().put(JSONObject(trimmed))
                 if (eventName == "updateAssets") rememberAssets(json)
                 if (eventName == "updateStream" || eventName == "updateHistoryNewFast" || eventName == "updateHistoryNew") {
                     collectTicks(json)

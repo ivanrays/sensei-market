@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { buildSenseiEntitlement, hasPremiumDevicePair } from "../worker/src/license";
+
+describe("SENSEI Premium device binding", () => {
+  it("requires the exact UID and installation pair", () => {
+    expect(hasPremiumDevicePair("uid-1", "install-1", "uid-1:install-1")).toBe(true);
+    expect(hasPremiumDevicePair("uid-1", "install-2", "uid-1:install-1")).toBe(false);
+    expect(hasPremiumDevicePair("uid-2", "install-1", "uid-1:install-1")).toBe(false);
+  });
+
+  it("does not grant Premium from a UID-only or installation-only entry", () => {
+    expect(hasPremiumDevicePair("uid-1", "install-1", "uid-1")).toBe(false);
+    expect(hasPremiumDevicePair("uid-1", "install-1", "install-1")).toBe(false);
+  });
+
+  it("trims configured pairs and rejects empty identity fields", () => {
+    expect(hasPremiumDevicePair(" uid-1 ", " install-1 ", " other:x, uid-1:install-1 ")).toBe(true);
+    expect(hasPremiumDevicePair("", "install-1", ":install-1")).toBe(false);
+    expect(hasPremiumDevicePair("uid-1", "", "uid-1:")).toBe(false);
+  });
+
+  it("never enables automated or real trading, including for Premium", () => {
+    const premium = buildSenseiEntitlement(true);
+    expect(premium.plan).toBe("PREMIUM");
+    expect(premium.features.strategyTester).toBe(true);
+    expect(premium.features.autoTrading).toBe(false);
+    expect(premium.features.realTrading).toBe(false);
+    expect(premium.features.remoteControl).toBe(false);
+    const free = buildSenseiEntitlement(false);
+    expect(free.plan).toBe("FREE");
+    expect(free.features.strategyTester).toBe(false);
+  });
+});

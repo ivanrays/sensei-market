@@ -7,6 +7,19 @@ interface Snapshot { symbol: string; connected: boolean; lastTickAt: number | nu
 const FRAME_MS: Record<Timeframe, number> = { "5s": 5_000, "15s": 15_000, "30s": 30_000, "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000 };
 const FRAMES = Object.keys(FRAME_MS) as Timeframe[];
 const FRESH_MS = 15_000;
+function publicStrategyCatalog(): Array<Record<string, unknown>> {
+  return [
+    ...STRATEGIES.map((item) => ({
+      id: item.id, title: item.name, name: item.name, category: item.category,
+      available: true, implemented: true, engineReady: true,
+      compatibilityMode: item.id.startsWith("builtin-") ? "sensei-approximation" : "native-sensei",
+      description: item.id.startsWith("builtin-")
+        ? "SENSEI-compatible implementation. Original vendor strategy algorithm was not included in the supplied extension archive; this is an explicitly labeled SENSEI adaptation."
+        : "Native SENSEI strategy engine.",
+    })),
+    { id: "builtin-ai", title: "Pocket TRADE ROBOT AI Analysis", name: "Pocket TRADE ROBOT AI Analysis", category: "hybrid", ai: true, premium: true, available: false, implemented: false, engineReady: false, compatibilityNote: "ORIGINAL_AI_ENGINE_NOT_INCLUDED", description: "Original vendor AI engine/model was not included in the supplied archive and is not available in this SENSEI port." },
+  ];
+}
 function candleKey(symbol: string, timeframe: Timeframe, time: number): string {
   return `candle:${symbol}:${timeframe}:${String(time).padStart(13, "0")}`;
 }
@@ -33,7 +46,7 @@ export class MarketRoom {
       const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${pocketUid}:` });
       return Response.json({
         ok: true, sessionToken, entitlement: body.entitlement,
-        strategies: [...storedStrategies.values()].map((item) => ({ ...item, available: false, engineReady: false, compatibilityNote: "CUSTOM_STRATEGY_ENGINE_NOT_PORTED" })), deletedCustomStrategyIds: [], notifications: [],
+        strategies: [...publicStrategyCatalog(), ...[...storedStrategies.values()].map((item) => ({ ...item, available: false, engineReady: false, compatibilityNote: "CUSTOM_STRATEGY_ENGINE_NOT_PORTED" }))], deletedCustomStrategyIds: [], notifications: [],
         wsUrl: null
       }, { headers: { "cache-control": "no-store" } });
     }
@@ -321,7 +334,7 @@ export class MarketRoom {
       const latest = symbol ? (this.latest.get(symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${symbol}`) ?? null) : null;
       if (latest) this.latest.set(symbol, latest);
       const fresh = latest !== null && Date.now() - latest.timestamp <= FRESH_MS;
-      server.send(JSON.stringify({ type: "hello", pocketUid: ticketData.pocketUid, entitlement: ticketData.entitlement ?? null, strategies: [...STRATEGIES.map((item) => ({ id: item.id, title: item.name, name: item.name, category: item.category, available: true, implemented: true, engineReady: true, compatibilityMode: item.id.startsWith("builtin-") ? "sensei-approximation" : "native-sensei", description: item.id.startsWith("builtin-") ? "SENSEI-compatible implementation. Original vendor strategy algorithm was not included in the supplied extension archive; this is an explicitly labeled SENSEI adaptation." : "Native SENSEI strategy engine." })), { id: "builtin-ai", title: "Pocket TRADE ROBOT AI Analysis", name: "Pocket TRADE ROBOT AI Analysis", category: "hybrid", ai: true, premium: true, available: false, implemented: false, engineReady: false, compatibilityNote: "ORIGINAL_AI_ENGINE_NOT_INCLUDED", description: "Original vendor AI engine/model was not included in the supplied archive and is not available in this SENSEI port." }] }));
+      server.send(JSON.stringify({ type: "hello", pocketUid: ticketData.pocketUid, entitlement: ticketData.entitlement ?? null, strategies: publicStrategyCatalog()] }));
       if (fresh && latest) server.send(JSON.stringify({ type: "market_status", connected: true, symbol, tick: latest }));
       return new Response(null, { status: 101, webSocket: client });
     }

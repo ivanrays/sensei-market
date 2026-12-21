@@ -2,6 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "sensei-market",
   "account_id": "7a428b476bc20c7a6de01e7b4bf75311",
+  // SENSEI production account; the account ID is public configuration, not a secret.
   "main": "worker/src/index.ts",
   "compatibility_date": "2026-12-20",
   "assets": {

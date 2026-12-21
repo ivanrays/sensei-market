@@ -25,6 +25,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Syntax-check embedded WebView bridge
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("android-collector/app/src/main/java/online/senseimarket/collector/MainActivity.kt").read_text()
+          start = source.index('private const val BRIDGE_SCRIPT = """') + len('private const val BRIDGE_SCRIPT = """')
+          end = source.index('"""', start)
+          Path("/tmp/sensei-bridge-check.js").write_text(source[start:end])
+          PY
+          node --check /tmp/sensei-bridge-check.js
       - name: Assemble debug APK
         working-directory: android-collector
         run: gradle --no-daemon :app:assembleDebug

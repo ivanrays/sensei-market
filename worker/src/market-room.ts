@@ -15,19 +15,6 @@ export class MarketRoom {
   constructor(private readonly state: DurableObjectState) {}
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === "/session/store" && request.method === "POST") {
-      const encrypted = await request.json() as { iv?: unknown; ciphertext?: unknown; updatedAt?: unknown };
-      if (typeof encrypted.iv !== "string" || typeof encrypted.ciphertext !== "string" || typeof encrypted.updatedAt !== "number") {
-        return Response.json({ error: "Invalid encrypted session record" }, { status: 400 });
-      }
-      await this.state.storage.put("pocket-option-session", encrypted);
-      return Response.json({ ok: true });
-    }
-    if (url.pathname === "/session/get" && request.method === "GET") {
-      const encrypted = await this.state.storage.get<{ iv: string; ciphertext: string; updatedAt: number }>("pocket-option-session");
-      if (!encrypted) return Response.json({ error: "No saved session" }, { status: 404 });
-      return Response.json(encrypted, { headers: { "cache-control": "no-store" } });
-    }
     if (url.pathname === "/stream") {
       const pair = new WebSocketPair();
       const client = pair[0], server = pair[1];
@@ -68,7 +55,6 @@ export class MarketRoom {
       return Response.json({
         service: "SENSEI MARKET API",
         status: "online",
-        ownerSessionStorage: "encrypted-durable-object",
         marketFeed: fresh.length ? "connected" : "not_connected",
         connectedSymbols: fresh.map((tick) => tick.symbol),
         lastTickAt: fresh.length ? Math.max(...fresh.map((tick) => tick.timestamp)) : null,

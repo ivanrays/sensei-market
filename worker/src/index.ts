@@ -3,6 +3,8 @@ export interface Env {
   MARKET_ROOM: DurableObjectNamespace;
   FEED_INGEST_TOKEN?: string;
   COLLECTOR_INGEST_TOKEN?: string;
+  SENSEI_PREMIUM_POCKET_UIDS?: string;
+  SENSEI_PREMIUM_INSTALLATION_IDS?: string;
 }
 
 interface NormalizedTick {
@@ -51,6 +53,48 @@ export default {
     if (url.pathname === "/api/health" && request.method === "GET") {
       const id = env.MARKET_ROOM.idFromName("global-market-room");
       return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/health");
+    }
+
+
+    // Pocket TRADE ROBOT-compatible device session API. Premium is granted only
+    // from server-side allowlists; client-supplied plan flags are never trusted.
+    if (url.pathname === "/api/v1/device/bootstrap" && request.method === "POST") {
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "Invalid JSON" }, 400); }
+      const pocketUid = String(body.pocketUid ?? "").trim().slice(0, 128);
+      const installationId = String(body.installationId ?? "").trim().slice(0, 128);
+      if (!pocketUid || !installationId) return json({ error: "POCKET_UID_AND_INSTALLATION_ID_REQUIRED" }, 400);
+      const premiumUids = new Set((env.SENSEI_PREMIUM_POCKET_UIDS ?? "").split(",").map((v) => v.trim()).filter(Boolean));
+      const premiumInstallations = new Set((env.SENSEI_PREMIUM_INSTALLATION_IDS ?? "").split(",").map((v) => v.trim()).filter(Boolean));
+      const premium = premiumUids.has(pocketUid) || premiumInstallations.has(installationId);
+      const entitlement = {
+        plan: premium ? "PREMIUM" : "FREE",
+        premium,
+        limits: { maxAssets: premium ? null : 30, maxDailyTrades: premium ? null : 50 },
+        features: {
+          ai: premium, strategyBuilder: premium, basicStrategies: true,
+          premiumStrategies: premium, autoTrading: false, realTrading: false,
+          remoteControl: false, strategyTester: premium
+        },
+        trial: { available: false, hours: 24, automatic: false },
+        registrationRequired: false
+      };
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/bootstrap", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pocketUid, installationId, entitlement })
+      });
+    }
+
+    if (url.pathname === "/api/v1/device/heartbeat" && request.method === "POST") {
+      const authorization = request.headers.get("authorization") ?? "";
+      if (!authorization.startsWith("Bearer ")) return json({ error: "Unauthorized" }, 401);
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/heartbeat", {
+        method: "POST", headers: { authorization, "content-type": "application/json" },
+        body: await request.text()
+      });
     }
 
     if (url.pathname === "/api/internal/ticks" && request.method === "POST") {

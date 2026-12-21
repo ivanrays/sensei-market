@@ -98,7 +98,7 @@ class MainActivity : Activity() {
             setPadding(4, 8, 4, 8)
         }
         tokenInput = EditText(this).apply {
-            hint = "FEED_INGEST_TOKEN из Cloudflare"
+            hint = "COLLECTOR_INGEST_TOKEN из Cloudflare"
             setSingleLine(true)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)

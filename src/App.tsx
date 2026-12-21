@@ -156,7 +156,7 @@ function App() {
           <div className="mobile-brand"><Brand /></div>
           <div className="breadcrumb">SENSEI <span>/</span> {nav.find((n) => n.id === tab)?.label}</div>
           <div className="top-actions">
-            <div className="mode-pill"><span className="status-dot muted" /> DEMO UI</div>
+            <div className="mode-pill"><span className={`status-dot ${marketHealth.marketFeed === "connected" ? "" : "muted"}`} /> {marketHealth.marketFeed === "connected" ? "LIVE DATA" : "NO LIVE FEED"}</div>
             <button className="icon-button" aria-label="Уведомления"><Bell size={18} /></button>
             <button className="avatar">IR</button>
           </div>

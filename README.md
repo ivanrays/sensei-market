@@ -1,12 +1,10 @@
 # SENSEI MARKET
 
-Mobile-first web platform for market analysis and strategy research. This is a website/PWA direction, not a native Android application.
+Mobile-first market-analysis web app and real-time candle service.
 
 ## Current status
 
-The first commit establishes the responsive interface and a clean separation between UI state and future market-data services.
-
-**Important:** the Pocket Option feed adapter is implemented as a separate read-only Node service, but it is not yet authenticated or verified against a live account. The interface continues to show a waiting state until real, fresh OTC ticks arrive.
+The app, chart, candle aggregation, strategy engine, history API and live WebSocket delivery are implemented. The live feed is **not active until a verified upstream provider sends fresh normalized ticks**. The UI must remain disconnected rather than display fabricated or delayed prices as live.
 
 ## Run locally
 
@@ -22,37 +20,47 @@ npm run build
 npm run preview
 ```
 
-## Planned architecture
+## Architecture
 
-- `src/`: mobile-first React website and chart.
-- `feed-service/`: read-only Pocket Option Socket.IO adapter and browser WebSocket fan-out.
-- `worker/`: authenticated tick ingestion, persistent OTC candles and history API.
-- `src/core/market/`: UTC candle aggregation, indicators and market types.
-- `src/core/strategies/`: independently testable strategy engine.
+- `src/`: mobile-first React application and chart.
+- `worker/`: Cloudflare Worker API and Durable Object market room.
+- `src/core/market/`: tick validation, UTC candle aggregation, indicators and market types.
+- `src/core/strategies/`: independently testable strategy engine and historical simulation.
 
-## Data integrity rules
+## Live data contract
 
-- Do not invent prices, candles, signals, accuracy or performance.
-- Keep chart timeframe separate from suggested trade expiry.
-- Preserve all incoming ticks; aggregate candles on the server using UTC boundaries.
-- Record data source, timestamps, freshness and gaps.
-- Validate strategies on historical data and a separate out-of-sample period before publishing performance claims.
-- Never expose Pocket Option session identifiers, API credentials or secrets to the browser or public repository.
+The Worker accepts normalized ticks at `POST /api/internal/ticks` with a server-side Bearer token. The request body is one tick or an array of up to 250 ticks:
 
-## Data-source and licensing gate
+```json
+{
+  "symbol": "EURUSD_otc",
+  "timestamp": 1797833100000,
+  "price": 1.05446,
+  "volume": 0,
+  "source": "verified-provider"
+}
+```
 
-The Pocket Option integration must be selected only after verifying protocol stability, authentication safety, redistribution terms and commercial-use permission. Some unofficial clients have restrictive licenses. Do not copy proprietary OTCharts code or reuse its private endpoints as our production backend.
+Ticks must have a valid Pocket Option symbol, positive finite price, millisecond timestamp no more than 60 seconds old, and a non-empty source label. The token must remain in the upstream server environment and must never be embedded in the browser.
 
-## Market API foundation
+The public app reads:
+- `GET /api/health`
+- `GET /api/market/:symbol`
+- `GET /api/market/:symbol/candles?timeframe=1m&limit=500`
+- `GET /api/stream?symbol=EURUSD_otc` (WebSocket)
 
-A Cloudflare Worker API and Durable Object storage layer live under `worker/src`. They validate incoming ticks, persist OHLC candles for all six chart intervals, report actual feed freshness and serve historical bars. The separate Node sidecar in `feed-service/` connects to Pocket Option and broadcasts ticks to browsers. See [docs/MARKET_API.md](docs/MARKET_API.md) and [docs/FEED_SERVICE.md](docs/FEED_SERVICE.md).
+The Worker aggregates accepted ticks into 5s, 15s, 1m, 3m, 5m and 15m candles and broadcasts them to connected clients.
 
-## Initial modules
+## Non-negotiable data integrity
 
-- Market workspace
-- Strategy library
-- Scanner shell
-- Statistics shell
-- Owner profile/status shell
+- No generated, synthetic, replayed or delayed prices may be labelled LIVE.
+- No Pocket Option passwords, browser sessions, cookies or auth frames are collected or stored by SENSEI.
+- No browser bridge, extension injection or manual session transfer is part of the production architecture.
+- A disconnected feed must be shown as disconnected.
+- Store source and timestamps; reject stale and out-of-order ticks.
+- Chart timeframe and trade expiry are independent settings.
+- Do not publish win-rate or accuracy claims without reproducible out-of-sample testing.
 
-All market-dependent modules remain explicitly inactive until a verified feed and test pipeline are implemented.
+## Feed provider gate
+
+The ingestion endpoint is a transport boundary, not a market-data source. A production upstream provider still has to be identified and verified for freshness, stability, redistribution and commercial-use permission. Until then, real-time OTC quotes are unavailable; the application must not pretend otherwise.

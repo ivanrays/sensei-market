@@ -23,7 +23,4 @@
       "new_sqlite_classes": ["MarketRoom"]
     }
   ],
-  "vars": {
-    "POCKET_OPTION_WS_URL": ""
-  }
 }

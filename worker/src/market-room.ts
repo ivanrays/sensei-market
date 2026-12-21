@@ -102,6 +102,35 @@ export class MarketRoom {
       return Response.json({ ok: true, received: true });
     }
 
+
+    if (url.pathname === "/license/strategies/custom" && request.method === "POST") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const session = await this.state.storage.get<{ pocketUid: string; createdAt: number; entitlement: Record<string, any> }>(`license:session:${token}`);
+      if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
+      if (session.entitlement?.premium !== true || session.entitlement?.features?.strategyBuilder !== true) return Response.json({ error: "PREMIUM_REQUIRED" }, { status: 403 });
+      const payload = await request.json() as Record<string, unknown>;
+      const title = String(payload.title ?? payload.name ?? "").trim().slice(0, 100);
+      if (!title) return Response.json({ error: "STRATEGY_TITLE_REQUIRED" }, { status: 400 });
+      const suppliedConfig = payload.config && typeof payload.config === "object" && !Array.isArray(payload.config) ? payload.config as Record<string, unknown> : {};
+      const config = { ...suppliedConfig, decisionMode: "direction_only" };
+      for (const key of ["amountMode","fixedAmount","amount","balancePercent","duration","execution","expirationMode","expirationMultiplier","minPayout","maxAmount","maxConcurrent","maxTrades","maxLossStreak","maxWinStreak","takeProfit","stopLoss","onePerAsset","confidence","minConfidence","martingale","recovery","recoveryConfig","recoveryDurationMode","recoveryMode","recoveryValue","recoverySteps","recoveryPlan","recoveryAfterMax","recoveryStartedAt","recoveryFollowSignal","recoveryAllowConcurrent","recoveryScopeStrategyId","recoveryScopeAsset"]) delete config[key];
+      const id = String(payload.id ?? `custom-${crypto.randomUUID()}`).trim().slice(0, 128);
+      const strategy = { ...payload, id, title, config, custom: true, updatedAt: new Date().toISOString() };
+      await this.state.storage.put(`license:strategy:${session.pocketUid}:${id}`, strategy);
+      const stored = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${session.pocketUid}:` });
+      const strategies = [...stored.values()];
+      return Response.json({ ok: true, strategy, strategies, deletedCustomStrategyIds: [] });
+    }
+    if (url.pathname.startsWith("/license/strategies/custom/") && request.method === "DELETE") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const session = await this.state.storage.get<{ pocketUid: string; createdAt: number; entitlement: Record<string, any> }>(`license:session:${token}`);
+      if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
+      if (session.entitlement?.premium !== true) return Response.json({ error: "PREMIUM_REQUIRED" }, { status: 403 });
+      const strategyId = decodeURIComponent(url.pathname.slice("/license/strategies/custom/".length));
+      await this.state.storage.delete(`license:strategy:${session.pocketUid}:${strategyId}`);
+      const stored = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${session.pocketUid}:` });
+      return Response.json({ ok: true, deleted: true, strategyId, strategies: [...stored.values()], deletedCustomStrategyIds: [strategyId] });
+    }
     if (url.pathname === "/license/ws-ticket" && request.method === "POST") {
       const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       const session = await this.state.storage.get<{ pocketUid: string; createdAt: number }>(`license:session:${token}`);

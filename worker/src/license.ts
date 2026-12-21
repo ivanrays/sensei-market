@@ -1,0 +1,54 @@
+export interface SenseiEntitlement {
+  plan: "PREMIUM" | "FREE";
+  premium: boolean;
+  limits: { maxAssets: number | null; maxDailyTrades: number | null };
+  features: {
+    ai: boolean;
+    strategyBuilder: boolean;
+    basicStrategies: boolean;
+    premiumStrategies: boolean;
+    autoTrading: boolean;
+    realTrading: false;
+    remoteControl: false;
+    strategyTester: boolean;
+  };
+  trial: { available: false; hours: number; automatic: false };
+  registrationRequired: false;
+}
+
+/**
+ * Premium identity is an exact server-side pair. A Pocket UID alone is public
+ * account metadata and is not sufficient proof that a client owns that account.
+ */
+export function hasPremiumDevicePair(
+  pocketUid: string,
+  installationId: string,
+  configuredPairs: string,
+): boolean {
+  const uid = String(pocketUid ?? "").trim();
+  const installation = String(installationId ?? "").trim();
+  if (!uid || !installation) return false;
+  const target = uid + ":" + installation;
+  return new Set(String(configuredPairs ?? "").split(",").map((value) => value.trim()).filter(Boolean)).has(target);
+}
+
+/** Premium automated execution is restricted to DEMO; real-account execution remains disabled. */
+export function buildSenseiEntitlement(premium: boolean): SenseiEntitlement {
+  return {
+    plan: premium ? "PREMIUM" : "FREE",
+    premium,
+    limits: { maxAssets: premium ? null : 30, maxDailyTrades: premium ? null : 50 },
+    features: {
+      ai: premium,
+      strategyBuilder: premium,
+      basicStrategies: true,
+      premiumStrategies: premium,
+      autoTrading: premium,
+      realTrading: false,
+      remoteControl: false,
+      strategyTester: premium,
+    },
+    trial: { available: false, hours: 24, automatic: false },
+    registrationRequired: false,
+  };
+}

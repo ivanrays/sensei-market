@@ -130,6 +130,21 @@ describe("strategy engine safety", () => {
     expect(result.dataThrough).toBe(history[history.length - 1].timestamp);
   });
 
+  it("maps original built-in IDs to explicitly labeled SENSEI compatibility strategies", () => {
+    const history: Candle[] = [];
+    let price = 1.1;
+    for (let index = 0; index < 40; index += 1) {
+      const open = price;
+      price += 0.0001;
+      history.push(candle(index * 60_000, open, price + 0.0002, open - 0.0002, price));
+    }
+    const native = evaluateStrategy("ema-trend", { symbol: "EURUSD_otc", timeframe: "1m", candles: history, now: 123 });
+    const compatible = evaluateStrategy("builtin-trend", { symbol: "EURUSD_otc", timeframe: "1m", candles: history, now: 123 });
+    expect(compatible.strategyId).toBe("builtin-trend");
+    expect(compatible.direction).toBe(native.direction);
+    expect(compatible.reasons.join(" ")).toContain("EMA 9");
+    expect(evaluateStrategy("builtin-ai", { symbol: "EURUSD_otc", timeframe: "1m", candles: history, now: 123 }).direction).toBe("WAIT");
+  });
   it("does not produce a signal for an unknown strategy", () => {
     const result = evaluateStrategy("not-a-strategy", {
       symbol: "EURUSD_otc",

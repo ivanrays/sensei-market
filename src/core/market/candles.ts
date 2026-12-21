@@ -3,6 +3,7 @@ import type { Candle, MarketTick, Timeframe } from "./types";
 export const TIMEFRAME_MS: Record<Timeframe, number> = {
   "5s": 5_000,
   "15s": 15_000,
+  "30s": 30_000,
   "1m": 60_000,
   "3m": 180_000,
   "5m": 300_000,

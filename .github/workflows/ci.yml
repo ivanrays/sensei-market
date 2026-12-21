@@ -1,4 +1,8 @@
 name: Build check
+# PR validation covers the SENSEI server adapter and generated MV3 client.
+# Run checks after each adapter correction before deployment.
+# Validate compatibility aliases and 30-second candle support.
+# Recheck trade ticket provenance fields before the DEMO integration run.
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -6,7 +10,7 @@ concurrency:
 
 on:
   push:
-    branches: [main]
+    branches: [main, pocket-trade-robot-port]
   pull_request:
     branches: [main]
 
@@ -32,3 +36,20 @@ jobs:
         run: npm run test
       - name: Cloudflare Worker types
         run: npm run types:worker
+      - name: Download original MV3 extension source
+        run: |
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/ivanrays/sensei-ai-ultimate/main/robot-source.zip \
+            --output /tmp/robot-source.zip
+          mkdir source
+          unzip -q /tmp/robot-source.zip -d source
+      - name: Build original extension against test SENSEI origin
+        env:
+          SOURCE_DIR: source
+          SENSEI_API_BASE: https://sensei-test.invalid
+        run: node scripts/build-original-extension.mjs
+      - name: Validate original MV3 package
+        run: |
+          for f in server-client.js page-bridge.js background.js content.js dashboard.js; do node --check "source/$f"; done
+          node -e "const m=require('./source/manifest.json'); if(m.manifest_version!==3 || m.background?.service_worker!=='background.js') process.exit(1); console.log('MV3 manifest OK')"
+          ! grep -R -E 'api\.pockettraderobot\.online|ws\.pockettraderobot\.online|remote\.pockettraderobot\.online|cache\.pockettraderobot\.online|cashe\.pockettraderobot\.online' source/{server-client.js,page-bridge.js,background.js,content.js,manifest.json}

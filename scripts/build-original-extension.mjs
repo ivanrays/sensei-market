@@ -134,8 +134,8 @@ const status = [
   "SENSEI API: " + apiBase,
   "Signal WebSocket: " + wsBase,
   "Third-party cache bridge disabled; market data must use the Pocket Option page bridge until a SENSEI candle service is implemented.",
-  "Original signal-engine WebSocket protocol is not ported. The SENSEI /api/v1/ws/ticket route intentionally returns FEATURE_NOT_PORTED.",
-  "Automated execution is disabled server-side. This archive is for integration testing only, not live trading or public distribution.",
+  "SENSEI strategy WebSocket adapter is implemented for server-side closed-candle signals. Automated execution is Premium DEMO-only; real-account execution remains disabled.",
+  "Automated execution is enabled only for Premium DEMO accounts after server-issued one-time permits. REAL trading remains disabled. This archive is for integration testing only, not public distribution.",
   "Original legal/disclosure copy remains in the UI and requires review/replacement before redistribution."
 ].join("\n") + "\n";
 fs.writeFileSync(path.join(root, "SENSEI_PORT_STATUS.txt"), status);

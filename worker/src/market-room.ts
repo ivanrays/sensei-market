@@ -1,10 +1,10 @@
 import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
 import { isClosedBucket } from "./candle-history";
-type Timeframe = "5s" | "15s" | "1m" | "3m" | "5m" | "15m";
+type Timeframe = "5s" | "15s" | "30s" | "1m" | "3m" | "5m" | "15m";
 interface NormalizedTick { symbol: string; timestamp: number; price: number; volume?: number; source: string; }
 interface StoredCandle { symbol: string; timeframe: Timeframe; time: number; open: number; high: number; low: number; close: number; volume: number; tickCount: number; firstTickAt?: number; lastTickAt?: number; }
 interface Snapshot { symbol: string; connected: boolean; lastTickAt: number | null; lastPrice: number | null; source: string | null; }
-const FRAME_MS: Record<Timeframe, number> = { "5s": 5_000, "15s": 15_000, "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000 };
+const FRAME_MS: Record<Timeframe, number> = { "5s": 5_000, "15s": 15_000, "30s": 30_000, "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000 };
 const FRAMES = Object.keys(FRAME_MS) as Timeframe[];
 const FRESH_MS = 15_000;
 function candleKey(symbol: string, timeframe: Timeframe, time: number): string {
@@ -418,7 +418,7 @@ export class MarketRoom {
     const period = Number(message.period) || 60;
     const duration = Number(message.duration) || 60;
     const revision = Number(message.subscriptionRevision) || 1;
-    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
+    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 30: "30s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
     if (!assets.length || !strategyIds.length || !timeframeBySeconds[period]) {
       socket.send(JSON.stringify({ type: "subscription_error", error: "INVALID_SIGNAL_SUBSCRIPTION" }));
       return;

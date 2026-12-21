@@ -41,6 +41,10 @@ class MainActivity : Activity() {
     private val pending = mutableListOf<JSONObject>()
     private val sentCount = AtomicInteger(0)
     private val frameCount = AtomicInteger(0)
+    private val socketCount = AtomicInteger(0)
+    private val messageCount = AtomicInteger(0)
+    @Volatile private var lastDiagnostic = "ожидание"
+    @Volatile private var documentStartSupported = false
     private val assetNames = mutableMapOf<Int, String>()
     private var lastUploadAt = 0L
     private var lastTickAt = 0L
@@ -62,19 +66,30 @@ class MainActivity : Activity() {
         webView.settings.mediaPlaybackRequiresUserGesture = true
         webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                status.text = "Загружается терминал: ${url.substringBefore('?')} · проверяю WebSocket-перехват."
+            }
             override fun onPageFinished(view: WebView, url: String) {
-                status.text = "Терминал открыт. Войдите в Pocket Option вручную. Сборщик ждёт рыночные события."
+                renderDiagnostics("страница загружена")
+            }
+            override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
+                if (request.isForMainFrame) {
+                    status.text = "Ошибка загрузки Pocket Option: ${error.description}"
+                }
             }
         }
         webView.addJavascriptInterface(MarketBridge(), "SenseiNative")
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        documentStartSupported = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        if (documentStartSupported) {
             WebViewCompat.addDocumentStartJavaScript(webView, BRIDGE_SCRIPT, setOf(
                 "https://pocketoption.com",
                 "https://*.pocketoption.com",
                 "https://po.trade",
                 "https://*.po.trade"
             ))
+            lastDiagnostic = "скрипт перехвата зарегистрирован"
         } else {
+            lastDiagnostic = "DOCUMENT_START_SCRIPT недоступен в Android System WebView"
             status.text = "Нужна более новая версия Android System WebView."
         }
         root.addView(webView, LinearLayout.LayoutParams(
@@ -112,7 +127,7 @@ class MainActivity : Activity() {
                 if (tokenInput.text.isNullOrBlank()) {
                     status.text = "Вставьте COLLECTOR_INGEST_TOKEN из Cloudflare. Он остаётся только в памяти приложения."
                 } else {
-                    status.text = "Ключ принят в памяти. Ожидаю рыночные события Pocket Option."
+                    renderDiagnostics("ключ принят; ожидаю события Pocket Option")
                     flushIfReady()
                 }
             }
@@ -124,10 +139,27 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+    private fun renderDiagnostics(prefix: String? = null) {
+        val head = prefix ?: lastDiagnostic
+        status.text = "${head} · start-script: ${if (documentStartSupported) "да" else "нет"} · WS: ${socketCount.get()} · сообщений: ${messageCount.get()} · событий: ${frameCount.get()} · тиков: ${sentCount.get()}"
+    }
+
     private inner class MarketBridge {
         @JavascriptInterface
+        fun onSocketDiagnostic(kind: String, detail: String) {
+            when (kind) {
+                "ws-created" -> socketCount.incrementAndGet()
+                "ws-message", "ws-binary" -> messageCount.incrementAndGet()
+            }
+            lastDiagnostic = if (detail.isBlank()) kind else "$kind: ${detail.take(48)}"
+            runOnUiThread { renderDiagnostics() }
+        }
+
+        @JavascriptInterface
         fun onMarketEvent(eventName: String, payload: String) {
-            runOnUiThread { frameCount.incrementAndGet(); status.text = "Получено рыночное событие: $eventName · кадров: ${frameCount.get()} · тиков: ${sentCount.get()}" }
+            frameCount.incrementAndGet()
+            lastDiagnostic = "событие $eventName"
+            runOnUiThread { renderDiagnostics() }
             try {
                 val trimmed = payload.trim()
                 val json = if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONArray().put(JSONObject(trimmed))
@@ -296,7 +328,12 @@ class MainActivity : Activity() {
               const NativeWebSocket = window.WebSocket;
               if (!NativeWebSocket) return;
               const allowed = new Set(['updateAssets','updateStream','updateHistoryNewFast','updateHistoryNew']);
+              function diag(kind, detail) {
+                try { window.SenseiNative && window.SenseiNative.onSocketDiagnostic(kind, String(detail || '')); } catch (_) {}
+              }
+              diag('bridge-installed', location.host);
               function sendEvent(name, data) {
+                diag('event-seen', name);
                 if (!allowed.has(name)) return;
                 try { window.SenseiNative && window.SenseiNative.onMarketEvent(name, JSON.stringify(data)); } catch (_) {}
               }
@@ -308,11 +345,20 @@ class MainActivity : Activity() {
                 try {
                   const parsed = JSON.parse(text);
                   if (Array.isArray(parsed) && typeof parsed[0] === 'string') sendEvent(parsed[0], parsed[1]);
-                } catch (_) {}
+                  else diag('non-market-frame', 'json');
+                } catch (_) {
+                  diag('unparsed-frame', data.slice(0, 12));
+                }
               }
               function WrappedWebSocket(url, protocols) {
                 const ws = protocols === undefined ? new NativeWebSocket(url) : new NativeWebSocket(url, protocols);
+                let host = '';
+                try { host = new URL(String(url), location.href).host; } catch (_) {}
+                diag('ws-created', host);
+                ws.addEventListener('open', () => diag('ws-open', host));
+                ws.addEventListener('error', () => diag('ws-error', host));
                 ws.addEventListener('message', event => {
+                  diag(typeof event.data === 'string' ? 'ws-message' : 'ws-binary', host);
                   if (typeof event.data === 'string') decodeFrame(event.data);
                   else if (event.data instanceof ArrayBuffer) {
                     const bytes = new Uint8Array(event.data);

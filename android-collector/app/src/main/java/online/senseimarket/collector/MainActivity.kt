@@ -408,7 +408,7 @@ class MainActivity : Activity() {
         walk(node)
     }
 
-    private fun collectTicks(node: JSONArray) {
+    private fun collectTicks(node: Any?) {
         // Pocket Trade Robot also accepts [timestamp, price] tick pairs.
         // Keep the asset context from the parent object; never guess a pair
         // when the packet does not identify which instrument it belongs to.

@@ -9,7 +9,7 @@ concurrency:
 
 on:
   push:
-    branches: [main]
+    branches: [main, pocket-trade-robot-port]
   pull_request:
     branches: [main]
 

@@ -75,6 +75,7 @@ bridge = replaceRequired(bridge,
 write("page-bridge.js", bridge);
 
 let background = read("background.js");
+background = background.replace("Dedicated read-only candle bridge. The current Caddy configuration uses\n// cache.pockettraderobot.online; the historical \"cashe\" hostname remains a fallback.", "SENSEI build disables the original third-party candle bridge.");
 background = replaceRequired(background,
   "'https://cache.pockettraderobot.online',\n  'https://cashe.pockettraderobot.online'",
   "",

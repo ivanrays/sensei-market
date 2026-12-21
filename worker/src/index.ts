@@ -2,6 +2,7 @@ export interface Env {
   ASSETS: Fetcher;
   MARKET_ROOM: DurableObjectNamespace;
   FEED_INGEST_TOKEN?: string;
+  COLLECTOR_INGEST_TOKEN?: string;
 }
 
 interface NormalizedTick {
@@ -51,9 +52,11 @@ export default {
     }
 
     if (url.pathname === "/api/internal/ticks" && request.method === "POST") {
-      const expected = env.FEED_INGEST_TOKEN;
       const authorization = request.headers.get("authorization");
-      if (!expected || authorization !== `Bearer ${expected}`) {
+      const acceptedTokens = [env.FEED_INGEST_TOKEN, env.COLLECTOR_INGEST_TOKEN].filter(
+        (token): token is string => typeof token === "string" && token.length > 0,
+      );
+      if (!authorization || !acceptedTokens.some((token) => authorization === `Bearer ${token}`)) {
         return json({ error: "Unauthorized" }, 401);
       }
       const contentLength = Number(request.headers.get("content-length") ?? 0);

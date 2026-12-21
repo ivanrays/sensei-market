@@ -1,5 +1,6 @@
 import { buildSenseiEntitlement, hasPremiumDevicePair } from "./license";
 
+// SENSEI Worker entrypoint: post-deploy health is verified by GitHub Actions.
 export interface Env {
   ASSETS: Fetcher;
   MARKET_ROOM: DurableObjectNamespace;
@@ -127,7 +128,7 @@ export default {
 
 
     if (url.pathname === "/api/v1/trading/permit" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
       if (!token) return json({ ok: false, allowed: false, reason: "SESSION_REQUIRED" }, 401);
       let payload: Record<string, unknown>;
       try { payload = await request.json() as Record<string, unknown>; }
@@ -154,7 +155,7 @@ export default {
     }
 
     if (url.pathname === "/api/v1/trading/report" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
       if (!token) return json({ ok: false, error: "SESSION_REQUIRED" }, 401);
       let payload: Record<string, unknown>;
       try { payload = await request.json() as Record<string, unknown>; }
@@ -167,10 +168,8 @@ export default {
     }
 
 
-
-
     if (url.pathname === "/api/v1/strategy-tester/config" && request.method === "GET") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
       if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
       const id = env.MARKET_ROOM.idFromName("global-market-room");
       return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/strategy-tester/config", {
@@ -179,7 +178,7 @@ export default {
     }
 
     if (url.pathname === "/api/v1/strategy-tester/run" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
       if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
       const length = Number(request.headers.get("content-length") ?? 0);
       if (length > 2_000_000) return json({ error: "Payload too large" }, 413);
@@ -195,7 +194,7 @@ export default {
     }
 
     if (url.pathname === "/api/v1/strategies/custom" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
       if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
       let payload: Record<string, unknown>;
       try { payload = await request.json() as Record<string, unknown>; }
@@ -209,7 +208,7 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/v1/strategies/custom/") && request.method === "DELETE") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
       if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
       const strategyId = decodeURIComponent(url.pathname.slice("/api/v1/strategies/custom/".length));
       const id = env.MARKET_ROOM.idFromName("global-market-room");
@@ -219,7 +218,7 @@ export default {
     }
 
     if (url.pathname === "/api/v1/ws/ticket" && request.method === "POST") {
-      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
       if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
       const id = env.MARKET_ROOM.idFromName("global-market-room");
       const response = await env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/ws-ticket", {

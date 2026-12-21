@@ -575,6 +575,7 @@ class MainActivity : Activity() {
   if (!NativeWebSocket) return;
   const ALLOWED = new Set(['updateAssets','updateStream','updateHistoryNewFast','updateHistoryNew']);
   const assetNames = new Map();
+  const socketStates = new WeakMap();
   let mainSocket = null, scannerSocket = null, scannerReady = false;
   let scannerAuthSent = false, scannerNamespaceSent = false, scannerTimer = null, scanTimer = null;
   let scanIndex = 0, scanAssets = [], pendingAsset = null, mainUrl = '', authPayload = null;
@@ -616,6 +617,7 @@ class MainActivity : Activity() {
       if (!mainSocket || mainSocket !== subscribedSocket || mainSocket.readyState !== NativeWebSocket.OPEN || !subforQueue.length) return;
       const symbol = subforQueue.shift();
       if (!sendPacket(mainSocket, 'subfor', symbol)) {
+        subscribedAssets.delete(symbol);
         subforQueue.unshift(symbol);
         return;
       }
@@ -747,16 +749,27 @@ class MainActivity : Activity() {
     forwardEvent(frame.event, frame.payload, '');
     if (frame.attachments > 0) state.pendingBinary = { name: frame.event, payload: frame.payload, fallbackAsset: pendingAsset || '' };
   }
+  const nativeSend = NativeWebSocket.prototype.send;
+  NativeWebSocket.prototype.send = function(data) {
+    const state = socketStates.get(this);
+    if (state && typeof data === 'string') {
+      const frame = parsePacket(data);
+      if (frame && frame.event === 'auth' && frame.payload && typeof frame.payload === 'object') {
+        state.authPayload = frame.payload;
+        authPayload = frame.payload;
+        mainUrl = state.url;
+        diag('ptr-auth-captured', 'auth payload retained locally only');
+        if (mainSocket === this) ensureScanner();
+      }
+    }
+    return nativeSend.call(this, data);
+  };
   function WrappedWebSocket(url, protocols) {
     const ws = protocols === undefined ? new NativeWebSocket(url) : new NativeWebSocket(url, protocols);
     let absolute = ''; try { absolute = new URL(String(url), location.href).href; } catch (_) { absolute = String(url || ''); }
     const state = { url: absolute, pendingBinary: null, binaryQueue: Promise.resolve(), authPayload: null };
+    socketStates.set(ws, state);
     diag('ws-created', (() => { try { return new URL(absolute).host; } catch (_) { return absolute; } })());
-    const nativeSend = ws.send.bind(ws);
-    ws.send = function(data) {
-      if (typeof data === 'string') { const frame = parsePacket(data); if (frame && frame.event === 'auth' && frame.payload && typeof frame.payload === 'object') { state.authPayload = frame.payload; authPayload = frame.payload; mainUrl = state.url; diag('ptr-auth-captured', 'auth payload retained locally only'); if (mainSocket === ws) ensureScanner(); } }
-      return nativeSend(data);
-    };
     ws.addEventListener('open', () => diag('ws-open', absolute));
     ws.addEventListener('error', () => diag('ws-error', absolute));
     ws.addEventListener('close', () => { if (mainSocket === ws) { mainSocket = null; stopScanner(); } });

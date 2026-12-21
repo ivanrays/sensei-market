@@ -253,6 +253,40 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun onBinaryMarketEvent(eventName: String, payload: String, base64: String) {
+            // Only parse binary attachments explicitly paired with market event headers.
+            if (eventName != "updateStream" && eventName != "updateHistoryNewFast" && eventName != "updateHistoryNew") return
+            try {
+                val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                binaryFrameCount.incrementAndGet()
+                lastBinaryLength = bytes.size
+                val prefix = bytes.take(12).joinToString(" ") { "%02x".format(it) }
+                lastDiagnostic = "$eventName attachment: ${bytes.size} байт [$prefix]"
+                val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                if (bytes.size >= 36) {
+                    streamBinaryCount.incrementAndGet()
+                    val assetId = buffer.int
+                    val price = buffer.double
+                    val rawTimestamp = buffer.int.toLong()
+                    val volume = buffer.float
+                    val symbol = synchronized(assetNames) { assetNames[assetId] }
+                    if (symbol == null) {
+                        unmappedBinaryCount.incrementAndGet()
+                        lastDiagnostic = "$eventName attachment: неизвестный asset_id=$assetId; ${bytes.size} байт"
+                    } else {
+                        tickCandidates.incrementAndGet()
+                        addTick(symbol, (rawTimestamp + POCKET_TIMESTAMP_OFFSET_SECONDS) * 1000L, price, volume.toDouble())
+                    }
+                } else {
+                    lastDiagnostic = "$eventName attachment: неподдерживаемый размер ${bytes.size}"
+                }
+                runOnUiThread { renderDiagnostics() }
+            } catch (_: Exception) {
+                lastDiagnostic = "ошибка разбора Socket.IO attachment"
+                runOnUiThread { renderDiagnostics() }
+            }
+        }
+        @JavascriptInterface
         fun onBinaryMarketFrame(base64: String) {
             try {
                 val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
@@ -493,28 +527,38 @@ class MainActivity : Activity() {
                 if (!allowed.has(name)) return;
                 try { window.SenseiNative && window.SenseiNative.onMarketEvent(name, JSON.stringify(data)); } catch (_) {}
               }
-              function decodeFrame(data) {
+              function decodeFrame(data, wsState) {
                 if (typeof data !== 'string') return;
-                // Robot parses Socket.IO packets from the first JSON array,
-                // including namespace/id prefixes and binary-event headers.
                 const start = data.indexOf('[');
                 if (start < 0) {
                   if (data === '40' || data.startsWith('0{')) diag('engine-handshake', data.slice(0, 24));
                   return;
                 }
                 try {
+                  const prefix = data.slice(0, start);
                   const parsed = JSON.parse(data.slice(start));
-                  if (Array.isArray(parsed) && typeof parsed[0] === 'string') {
-                    sendEvent(parsed[0], parsed[1]);
-                  } else {
+                  if (!Array.isArray(parsed) || typeof parsed[0] !== 'string') {
                     diag('non-market-frame', data.slice(0, 24));
+                    return;
                   }
+                  const binaryHeader = prefix.match(/45(\d+)-/);
+                  if (binaryHeader) {
+                    const attachments = Number(binaryHeader[1]);
+                    const name = parsed[0];
+                    diag('binary-event-header', name + ' attachments=' + attachments);
+                    if (allowed.has(name) && attachments > 0 && attachments < 16) {
+                      wsState.pendingBinary = { name, payload: parsed[1], remaining: attachments };
+                    }
+                    return;
+                  }
+                  sendEvent(parsed[0], parsed[1]);
                 } catch (_) {
                   diag('unparsed-frame', data.slice(0, 48));
                 }
               }
               function WrappedWebSocket(url, protocols) {
                 const ws = protocols === undefined ? new NativeWebSocket(url) : new NativeWebSocket(url, protocols);
+                const wsState = { pendingBinary: null, binaryQueue: Promise.resolve() };
                 let host = '';
                 try { host = new URL(String(url), location.href).host; } catch (_) {}
                 diag('ws-created', host);
@@ -522,23 +566,28 @@ class MainActivity : Activity() {
                 ws.addEventListener('error', () => diag('ws-error', host));
                 ws.addEventListener('message', event => {
                   diag(typeof event.data === 'string' ? 'ws-message' : 'ws-binary', host);
-                  if (typeof event.data === 'string') decodeFrame(event.data);
-                  else if (event.data instanceof ArrayBuffer) {
-                    const bytes = new Uint8Array(event.data);
-                    if (bytes.length >= 13) {
+                  if (typeof event.data === 'string') decodeFrame(event.data, wsState);
+                  else {
+                    const pending = wsState.pendingBinary;
+                    if (!pending) {
+                      diag('unpaired-binary', event.data instanceof ArrayBuffer ? event.data.byteLength : 'blob');
+                      return;
+                    }
+                    wsState.pendingBinary = null;
+                    const convert = event.data instanceof ArrayBuffer
+                      ? Promise.resolve(event.data)
+                      : event.data instanceof Blob ? event.data.arrayBuffer() : Promise.reject(new Error('unsupported binary'));
+                    wsState.binaryQueue = wsState.binaryQueue.then(() => convert).then(buffer => {
+                      const bytes = new Uint8Array(buffer);
                       let binary = '';
                       for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-                      try { window.SenseiNative && window.SenseiNative.onBinaryMarketFrame(btoa(binary)); } catch (_) {}
-                    }
-                  } else if (event.data instanceof Blob) {
-                    event.data.arrayBuffer().then(buffer => {
-                      const bytes = new Uint8Array(buffer);
-                      if (bytes.length >= 13) {
-                        let binary = '';
-                        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-                        try { window.SenseiNative && window.SenseiNative.onBinaryMarketFrame(btoa(binary)); } catch (_) {}
-                      }
-                    }).catch(() => {});
+                      try {
+                        window.SenseiNative && window.SenseiNative.onBinaryMarketEvent(
+                          pending.name, JSON.stringify(pending.payload), btoa(binary)
+                        );
+                      } catch (_) {}
+                      diag('binary-attachment', pending.name + ' ' + bytes.length + ' bytes');
+                    }).catch(() => diag('binary-attachment-error', pending.name));
                   }
                 });
                 return ws;

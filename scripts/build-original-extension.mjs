@@ -52,9 +52,9 @@ server = replaceRequired(server,
   "third-party affiliate URL");
 server = replaceRequired(server, "const CURRENT_AFFILIATE_CAMPAIGN_ID = '863136';", "const CURRENT_AFFILIATE_CAMPAIGN_ID = '';", "affiliate campaign id");
 server = replaceRequired(server, "const CURRENT_AFFILIATE_CODE = '2ZMIhcmXbAnA1h';", "const CURRENT_AFFILIATE_CODE = '';", "affiliate code");
-server = server.replaceAll("wss://ws.pockettraderobot.online/ws/v1/signals", "${wsBase}");
-server = server.replaceAll("admin.pockettraderobot.online", "${apiHost}");
-server = server.replaceAll("remote.pockettraderobot.online", "${apiHost}");
+server = server.replaceAll("wss://ws.pockettraderobot.online/ws/v1/signals", wsBase);
+server = server.replaceAll("admin.pockettraderobot.online", apiHost);
+server = server.replaceAll("remote.pockettraderobot.online", apiHost);
 write("server-client.js", server);
 
 // Replace old vendor legal-page links in visible UI with the SENSEI notice.

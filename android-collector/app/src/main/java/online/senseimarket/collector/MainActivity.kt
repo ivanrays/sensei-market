@@ -45,6 +45,12 @@ class MainActivity : Activity() {
     @Volatile private var lastEventName = "нет"
     private val socketCount = AtomicInteger(0)
     private val messageCount = AtomicInteger(0)
+    private val tickCandidates = AtomicInteger(0)
+    private val missingSymbolCandidates = AtomicInteger(0)
+    private val invalidTimeCandidates = AtomicInteger(0)
+    private val staleTimeCandidates = AtomicInteger(0)
+    private val invalidPriceCandidates = AtomicInteger(0)
+    @Volatile private var lastPayloadShape = "нет"
     @Volatile private var lastDiagnostic = "ожидание"
     @Volatile private var documentStartSupported = false
     private val assetNames = mutableMapOf<Int, String>()
@@ -143,7 +149,7 @@ class MainActivity : Activity() {
 
     private fun renderDiagnostics(prefix: String? = null) {
         val head = prefix ?: lastDiagnostic
-        status.text = "${head} · start-script: ${if (documentStartSupported) "да" else "нет"} · WS: ${socketCount.get()} · сообщений: ${messageCount.get()} · Socket.IO событий: ${parsedEventCount.get()} (последнее: $lastEventName) · рыночных: ${frameCount.get()} · тиков: ${sentCount.get()}"
+        status.text = "${head} · start-script: ${if (documentStartSupported) "да" else "нет"} · WS: ${socketCount.get()} · сообщений: ${messageCount.get()} · Socket.IO: ${parsedEventCount.get()} (последнее: $lastEventName) · рыночных: ${frameCount.get()} · активов: ${assetNames.size} · кандидатов: ${tickCandidates.get()} · без символа: ${missingSymbolCandidates.get()} · плохое время: ${invalidTimeCandidates.get()} · старое время: ${staleTimeCandidates.get()} · плохая цена: ${invalidPriceCandidates.get()} · отправлено: ${sentCount.get()} · форма: $lastPayloadShape"
     }
 
     private inner class MarketBridge {
@@ -169,6 +175,7 @@ class MainActivity : Activity() {
             try {
                 val trimmed = payload.trim()
                 val json = if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONArray().put(JSONObject(trimmed))
+                lastPayloadShape = describeShape(json)
                 if (eventName == "updateAssets") rememberAssets(json)
                 if (eventName == "updateStream" || eventName == "updateHistoryNewFast" || eventName == "updateHistoryNew") {
                     collectTicks(json)
@@ -193,6 +200,16 @@ class MainActivity : Activity() {
             } catch (_: Exception) {
                 // Unknown binary layouts are ignored rather than guessed.
             }
+        }
+    }
+
+    private fun describeShape(node: JSONArray): String {
+        if (node.length() == 0) return "array[0]"
+        val first = node.opt(0)
+        return when (first) {
+            is JSONObject -> "array[${node.length()}] object keys=${first.keys().asSequence().take(12).joinToString(",")}"
+            is JSONArray -> "array[${node.length()}] nested-array[${first.length()}] types=${(0 until minOf(5, first.length())).joinToString(",") { first.opt(it)?.javaClass?.simpleName ?: "null" }}"
+            else -> "array[${node.length()}] first=${first?.javaClass?.simpleName ?: "null"}"
         }
     }
 
@@ -236,8 +253,10 @@ class MainActivity : Activity() {
                     val resolved = explicit ?: synchronized(assetNames) { assetNames[assetId] } ?: inheritedSymbol
                     val price = firstNumber(value, listOf("value", "price", "quote", "rate"))
                     val time = firstNumber(value, listOf("timestamp", "time", "ts", "at", "createdAt"))
-                    if (resolved != null && price != null && time != null) {
-                        addTick(resolved, normalizeTime(time), price, firstNumber(value, listOf("volume")) ?: 0.0)
+                    if (price != null && time != null) {
+                        tickCandidates.incrementAndGet()
+                        if (resolved == null) missingSymbolCandidates.incrementAndGet()
+                        else addTick(resolved, normalizeTime(time), price, firstNumber(value, listOf("volume")) ?: 0.0)
                     }
                     val keys = value.keys()
                     while (keys.hasNext()) walk(value.opt(keys.next()), resolved, depth + 1)
@@ -250,12 +269,14 @@ class MainActivity : Activity() {
                         if (SYMBOL.matches(symbol) && time.isFinite() && price.isFinite()) {
                             addTick(symbol, normalizeTime(time), price, 0.0)
                         }
-                    } else if (value.length() == 2 && inheritedSymbol != null) {
+                    } else if (value.length() == 2) {
+                        tickCandidates.incrementAndGet()
+                        if (inheritedSymbol == null) missingSymbolCandidates.incrementAndGet()
                         val time = value.optDouble(0, Double.NaN)
                         val price = value.optDouble(1, Double.NaN)
-                        if (time.isFinite() && price.isFinite()) {
+                        if (inheritedSymbol != null && time.isFinite() && price.isFinite()) {
                             addTick(inheritedSymbol, normalizeTime(time), price, 0.0)
-                        }
+                        } else if (!time.isFinite()) invalidTimeCandidates.incrementAndGet()
                     }
                     for (i in 0 until value.length()) walk(value.opt(i), inheritedSymbol, depth + 1)
                 }
@@ -284,8 +305,10 @@ class MainActivity : Activity() {
 
     private fun addTick(symbol: String, timestamp: Long, price: Double, volume: Double) {
         val now = System.currentTimeMillis()
-        if (!SYMBOL.matches(symbol) || !price.isFinite() || price <= 0.0) return
-        if (timestamp <= 0L || abs(now - timestamp) > 60_000L) return
+        if (!SYMBOL.matches(symbol)) { missingSymbolCandidates.incrementAndGet(); return }
+        if (!price.isFinite() || price <= 0.0) { invalidPriceCandidates.incrementAndGet(); return }
+        if (timestamp <= 0L) { invalidTimeCandidates.incrementAndGet(); return }
+        if (abs(now - timestamp) > 60_000L) { staleTimeCandidates.incrementAndGet(); return }
         synchronized(pending) {
             pending.add(JSONObject()
                 .put("symbol", symbol)

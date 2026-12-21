@@ -1,0 +1,48 @@
+name: Build original SENSEI extension
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base:
+        description: "Deployed SENSEI Worker HTTPS origin (e.g. https://your-worker.workers.dev)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout SENSEI backend
+        uses: actions/checkout@v4
+      - name: Download the supplied original extension archive
+        run: |
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/ivanrays/sensei-ai-ultimate/main/robot-source.zip \
+            --output /tmp/robot-source.zip
+          mkdir -p source
+          unzip -q /tmp/robot-source.zip -d source
+          test -f source/manifest.json
+          test -f source/server-client.js
+      - name: Patch original MV3 extension for SENSEI
+        env:
+          SOURCE_DIR: source
+          SENSEI_API_BASE: ${{ inputs.api_base }}
+        run: node scripts/build-original-extension.mjs
+      - name: Validate extension package
+        run: |
+          node --check source/server-client.js
+          node --check source/background.js
+          node --check source/content.js
+          node --check source/page-bridge.js
+          node -e "const m=require('./source/manifest.json'); if(m.manifest_version!==3 || !m.background?.service_worker) process.exit(1)"
+          cd source && zip -qr ../SENSEI-ORIGINAL-EXTENSION-TEST.zip .
+      - name: Upload installable MV3 test archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: SENSEI-ORIGINAL-EXTENSION-TEST
+          path: SENSEI-ORIGINAL-EXTENSION-TEST.zip
+          if-no-files-found: error
+          retention-days: 14

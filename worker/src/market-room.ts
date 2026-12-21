@@ -334,7 +334,7 @@ export class MarketRoom {
       const latest = symbol ? (this.latest.get(symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${symbol}`) ?? null) : null;
       if (latest) this.latest.set(symbol, latest);
       const fresh = latest !== null && Date.now() - latest.timestamp <= FRESH_MS;
-      server.send(JSON.stringify({ type: "hello", pocketUid: ticketData.pocketUid, entitlement: ticketData.entitlement ?? null, strategies: publicStrategyCatalog()] }));
+      server.send(JSON.stringify({ type: "hello", pocketUid: ticketData.pocketUid, entitlement: ticketData.entitlement ?? null, strategies: publicStrategyCatalog() }));
       if (fresh && latest) server.send(JSON.stringify({ type: "market_status", connected: true, symbol, tick: latest }));
       return new Response(null, { status: 101, webSocket: client });
     }

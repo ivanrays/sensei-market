@@ -39,6 +39,7 @@ export interface StrategyContext {
 const EXPIRY_CANDIDATES: Record<Timeframe, number[]> = {
   "5s": [5, 10, 15, 30],
   "15s": [15, 30, 45, 60],
+  "30s": [30, 60, 90, 120],
   "1m": [30, 60, 120, 180],
   "3m": [60, 120, 180, 300],
   "5m": [60, 180, 300, 600],
@@ -179,7 +180,7 @@ export function suggestExpirySeconds(candles: Candle[], timeframe: Timeframe, ca
   if (candles.length < 15 || candidates.length === 0) return null;
   const volatility = atr(candles, 14);
   if (volatility === null || volatility <= 0) return null;
-  const barMs: Record<Timeframe, number> = { "5s": 5000, "15s": 15000, "1m": 60000, "3m": 180000, "5m": 300000, "15m": 900000 };
+  const barMs: Record<Timeframe, number> = { "5s": 5000, "15s": 15000, "30s": 30000, "1m": 60000, "3m": 180000, "5m": 300000, "15m": 900000 };
   const last = candles[candles.length - 1];
   const body = Math.abs(last.close - last.open);
   const momentum = body / volatility;

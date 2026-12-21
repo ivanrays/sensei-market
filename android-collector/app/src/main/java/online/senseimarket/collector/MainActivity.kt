@@ -160,7 +160,7 @@ class MainActivity : Activity() {
     private fun shareDiagnostics() {
         val symbols = synchronized(assetNames) {
             assetNames.entries.sortedBy { it.key }.take(80)
-                .joinToString("\\n") { "${it.key} = ${it.value}" }
+                .joinToString("\n") { "${it.key} = ${it.value}" }
         }
         val report = buildString {
             appendLine("SENSEI COLLECTOR DIAGNOSTICS")

@@ -424,8 +424,8 @@ export class MarketRoom {
     if (message.type === "ping") { socket.send(JSON.stringify({ type: "pong", ts: Date.now() })); return; }
     if (message.type === "market_snapshot") { await this.handleMarketSnapshot(socket, message.snapshot as Record<string, unknown> | undefined); return; }
     if (message.type !== "subscribe") return;
-    const assets = Array.isArray(message.assets) ? message.assets.map(String).filter((v) => /^[A-Z]{6}(?:_otc)?$/.test(v)).slice(0, 30) : [];
-    const strategyIds = Array.isArray(message.strategyIds) ? [...new Set(message.strategyIds.map(String))].filter((id) => /^[a-zA-Z0-9._:-]{1,96}$/.test(id)).slice(0, 12) : [];
+    const assets = Array.isArray(message.assets) ? message.assets.map(String).filter((v) => /^[A-Z]{6}(?:_otc)?$/.test(v)).slice(0, 120) : [];
+    const strategyIds = Array.isArray(message.strategyIds) ? [...new Set(message.strategyIds.map(String))].filter((id) => /^[a-zA-Z0-9._:-]{1,96}$/.test(id)).slice(0, 64) : [];
     const fallbackId = String(message.strategyId ?? "");
     if (!strategyIds.length && /^[a-zA-Z0-9._:-]{1,96}$/.test(fallbackId)) strategyIds.push(fallbackId);
     const period = Number(message.period) || 60;
@@ -456,7 +456,7 @@ export class MarketRoom {
     const asset = String(snapshot.asset ?? snapshot.symbol ?? "").trim().slice(0, 64);
     const snapshotRevision = Number(snapshot.subscriptionRevision ?? state.revision);
     const snapshotKey = String(snapshot.snapshotKey ?? "").slice(0, 256);
-    if (!snapshotId || !/^[A-Z]{6}(?:_otc)?$/.test(asset)) {
+    if (!snapshotId || !/^[A-Z]{6}(?:_otc)?$/.test(asset) || !state.assets.includes(asset)) {
       socket.send(JSON.stringify({ type: "market_ack", ok: false, code: "INVALID_MARKET_SNAPSHOT", snapshotId: snapshotId || null, asset: asset || null }));
       return;
     }

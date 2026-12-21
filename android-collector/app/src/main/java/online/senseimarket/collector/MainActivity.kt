@@ -41,6 +41,10 @@ class MainActivity : Activity() {
     private val pending = mutableListOf<JSONObject>()
     private val sentCount = AtomicInteger(0)
     private val frameCount = AtomicInteger(0)
+    private val updateStreamCount = AtomicInteger(0)
+    private val updateAssetsCount = AtomicInteger(0)
+    private val historyFastCount = AtomicInteger(0)
+    @Volatile private var lastMarketPayloadPreview = "нет"
     private val parsedEventCount = AtomicInteger(0)
     @Volatile private var lastEventName = "нет"
     private val socketCount = AtomicInteger(0)
@@ -172,6 +176,10 @@ class MainActivity : Activity() {
             appendLine("Socket.IO событий: ${parsedEventCount.get()}")
             appendLine("Последнее событие: $lastEventName")
             appendLine("Рыночных кадров: ${frameCount.get()}")
+            appendLine("updateStream: ${updateStreamCount.get()}")
+            appendLine("updateAssets: ${updateAssetsCount.get()}")
+            appendLine("updateHistoryNewFast: ${historyFastCount.get()}")
+            appendLine("Последний рыночный payload (до 700 символов): $lastMarketPayloadPreview")
             appendLine("Бинарных кадров: ${binaryFrameCount.get()}")
             appendLine("Stream frames: ${streamBinaryCount.get()}")
             appendLine("Chafor frames: ${chaforBinaryCount.get()}")
@@ -223,6 +231,12 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun onMarketEvent(eventName: String, payload: String) {
             frameCount.incrementAndGet()
+            when (eventName) {
+                "updateStream" -> updateStreamCount.incrementAndGet()
+                "updateAssets" -> updateAssetsCount.incrementAndGet()
+                "updateHistoryNewFast" -> historyFastCount.incrementAndGet()
+            }
+            lastMarketPayloadPreview = payload.take(700).replace('\\n', ' ')
             lastDiagnostic = "событие $eventName"
             runOnUiThread { renderDiagnostics() }
             try {
@@ -338,7 +352,7 @@ class MainActivity : Activity() {
                     if (price != null && time != null) {
                         tickCandidates.incrementAndGet()
                         if (resolved == null) missingSymbolCandidates.incrementAndGet()
-                        else addTick(resolved, normalizeTime(time), price, firstNumber(value, listOf("volume")) ?: 0.0)
+                        else addTick(resolved, normalizeJsonTime(time), price, firstNumber(value, listOf("volume")) ?: 0.0)
                     }
                     val keys = value.keys()
                     while (keys.hasNext()) walk(value.opt(keys.next()), resolved, depth + 1)
@@ -378,6 +392,13 @@ class MainActivity : Activity() {
             if (number != null && number.isFinite()) return number
         }
         return null
+    }
+
+    // updateStream dictionary items already carry their normalized timestamp.
+    // The documented -7200s correction applies to binary/tuple timestamps only.
+    private fun normalizeJsonTime(value: Double): Long {
+        val n = value.toLong()
+        return if (n in 1..99_999_999_999L) n * 1000L else n
     }
 
     private fun normalizeTime(value: Double): Long {

@@ -124,7 +124,7 @@ export class MarketRoom {
           supportedTimeframes: item.supportedTimeframes,
           defaultExpirySeconds: item.defaultExpirySeconds
         })),
-        limits: { maxAssets: 30, maxCandlesPerSet: 2500, maxStrategies: STRATEGIES.length }
+        limits: { maxAssets: 5, maxCandlesPerSet: 800, maxStrategies: STRATEGIES.length }
       });
     }
     if (url.pathname === "/license/strategy-tester/run" && request.method === "POST") {
@@ -134,13 +134,13 @@ export class MarketRoom {
       if (session.entitlement?.premium !== true || session.entitlement?.features?.strategyTester !== true) return Response.json({ error: "PREMIUM_REQUIRED" }, { status: 403 });
       const payload = await request.json() as Record<string, any>;
       const strategyIds = Array.isArray(payload.strategyIds) ? [...new Set(payload.strategyIds.map(String))].slice(0, STRATEGIES.length) : [];
-      const assets = Array.isArray(payload.assets) ? [...new Set(payload.assets.map(String))].slice(0, 30) : [];
+      const assets = Array.isArray(payload.assets) ? [...new Set(payload.assets.map(String))].slice(0, 5) : [];
       const periods = Array.isArray(payload.timeframes) ? [...new Set(payload.timeframes.map(Number))].filter(Number.isFinite) : [];
       const expirations = Array.isArray(payload.expirations) ? [...new Set(payload.expirations.map(Number))].filter((v) => Number.isFinite(v) && v > 0 && v <= 86400) : [];
       const history = payload.history && typeof payload.history === "object" ? payload.history : {};
       const amount = Math.max(0.01, Math.min(1_000_000, Number(payload.amount) || 1));
       const minPayout = Math.max(0, Math.min(100, Number(payload.minPayout) || 0));
-      if (!strategyIds.length || !assets.length || !periods.length || !expirations.length) return Response.json({ error: "STRATEGY_ASSET_TIMEFRAME_AND_EXPIRY_REQUIRED" }, { status: 400 });
+      if (!strategyIds.length || !assets.length || !periods.length || !expirations.length) return Response.json({ error: "STRATEGY_ASSET_TIMEFRAME_AND_EXPIRY_REQUIRED" }, { status: 400 });\n      if (strategyIds.length * assets.length * periods.length * expirations.length > 720) return Response.json({ error: "TEST_MATRIX_TOO_LARGE", limits: { maxAssets: 5, maxCandlesPerSet: 800, maxStrategies: STRATEGIES.length } }, { status: 413 });
       const frameBySeconds: Record<number, "1m" | "3m" | "5m" | "15m"> = { 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
       const detailResults: Record<string, any>[] = [];
       const aggregates = new Map<string, Record<string, any>>();
@@ -153,7 +153,7 @@ export class MarketRoom {
             const timeframe = frameBySeconds[period];
             if (!timeframe || !strategy.supportedTimeframes.includes(timeframe)) continue;
             const record = history[`${asset}|${period}`] ?? history[`${asset}|${String(period)}`];
-            const rawCandles = Array.isArray(record?.candles) ? record.candles.slice(0, 2500) : [];
+            const rawCandles = Array.isArray(record?.candles) ? record.candles.slice(0, 800) : [];
             const candles = rawCandles.map((c: any) => ({
               symbol: asset, timeframe,
               timestamp: Number(c.timestamp ?? c.time ?? c.t) < 1e12 ? Number(c.timestamp ?? c.time ?? c.t) * 1000 : Number(c.timestamp ?? c.time ?? c.t),
@@ -168,6 +168,11 @@ export class MarketRoom {
             const payout = Number.isFinite(rawPayout) && rawPayout > 0 ? (rawPayout <= 1 ? rawPayout * 100 : rawPayout) : null;
             if (payout == null) unknownPayout += 1;
             if (payout != null && payout < minPayout) continue;
+            const signalRows: Array<{ index: number; direction: "CALL" | "PUT" }> = [];
+            for (let idx = strategy.minimumCandles - 1; idx < candles.length - 1; idx += 1) {
+              const signal = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles: candles.slice(0, idx + 1), now: candles[idx].timestamp });
+              if (signal.direction === "CALL" || signal.direction === "PUT") signalRows.push({ index: idx, direction: signal.direction });
+            }
             for (const expiration of expirations) {
               const row: Record<string, any> = {
                 strategyId, strategyTitle: strategy.name, asset, period,
@@ -178,17 +183,17 @@ export class MarketRoom {
               };
               const barMs = period * 1000;
               const barsToExpiry = Math.max(1, Math.ceil(expiration * 1000 / barMs));
-              for (let idx = strategy.minimumCandles - 1; idx < candles.length - barsToExpiry; idx += 1) {
-                const signal = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles: candles.slice(0, idx + 1), now: candles[idx].timestamp });
-                if (signal.direction !== "CALL" && signal.direction !== "PUT") continue;
+              for (const candidate of signalRows) {
+                const idx = candidate.index;
                 const entryIndex = idx + 1, exitIndex = entryIndex + barsToExpiry - 1;
+                if (exitIndex >= candles.length) { skippedExpirations += 1; continue; }
                 if (exitIndex >= candles.length) { skippedExpirations += 1; continue; }
                 let contiguous = candles[entryIndex].timestamp - candles[idx].timestamp === barMs;
                 for (let cursor = entryIndex + 1; contiguous && cursor <= exitIndex; cursor += 1) contiguous = candles[cursor].timestamp - candles[cursor - 1].timestamp === barMs;
                 if (!contiguous) { skippedGaps += 1; row.skippedGaps += 1; continue; }
                 const entry = candles[entryIndex].open, exit = candles[exitIndex].close;
                 const draw = exit === entry;
-                const win = !draw && (signal.direction === "CALL" ? exit > entry : exit < entry);
+                const win = !draw && (candidate.direction === "CALL" ? exit > entry : exit < entry);
                 const pnl = draw ? 0 : win ? amount * ((payout ?? 70) / 100) : -amount;
                 row.trades += 1;
                 if (draw) row.draws += 1; else if (win) row.wins += 1; else row.losses += 1;
@@ -224,7 +229,7 @@ export class MarketRoom {
       const best = results[0] ?? null;
       return Response.json({
         ok: true, results, detailResults, best,
-        recommendation: best ? { strategyId: best.strategyId, timeframe: best.period, expiration: best.expiration, minPayout, assets: assets.slice(0, 30) } : null,
+        recommendation: best ? { strategyId: best.strategyId, timeframe: best.period, expiration: best.expiration, minPayout, assets: assets.slice(0, 5) } : null,
         summary: {
           results: results.length, detailResults: detailResults.length, assets: assets.length,
           precision: "SENSEI_CLOSED_OHLC_REPLAY", skippedGaps, skippedExpirations, unknownPayout,

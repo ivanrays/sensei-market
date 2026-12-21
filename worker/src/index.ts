@@ -74,7 +74,7 @@ export default {
         limits: { maxAssets: premium ? null : 30, maxDailyTrades: premium ? null : 50 },
         features: {
           ai: premium, strategyBuilder: premium, basicStrategies: true,
-          premiumStrategies: premium, autoTrading: premium, realTrading: false,
+          premiumStrategies: premium, autoTrading: false, realTrading: false,
           remoteControl: false, strategyTester: premium
         },
         trial: { available: false, hours: 24, automatic: false },

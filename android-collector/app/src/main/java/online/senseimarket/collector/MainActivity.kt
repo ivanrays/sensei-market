@@ -649,7 +649,16 @@ class MainActivity : Activity() {
     stopScanner();
     try {
       const socket = new NativeWebSocket(mainUrl); scannerSocket = socket;
-      socket.addEventListener('message', e => scannerPacket(e.data));
+      const scannerState = { pendingBinary: null, binaryQueue: Promise.resolve() };
+      socket.addEventListener('message', e => {
+        if (typeof e.data !== 'string') { handleBinary(scannerState, e.data); return; }
+        const frame = parsePacket(e.data);
+        if (frame && frame.attachments > 0) {
+          scannerState.pendingBinary = { name: frame.event, payload: frame.payload, fallbackAsset: pendingAsset || '', scanner: true };
+          return;
+        }
+        scannerPacket(e.data);
+      });
       socket.addEventListener('close', () => { if (scannerSocket !== socket) return; scannerSocket = null; scannerReady = false; pendingAsset = null; diag('ptr-scanner-close', 'history socket closed'); scheduleScannerReconnect(); });
       socket.addEventListener('error', () => diag('ptr-scanner-error', 'history socket error'));
       diag('ptr-scanner-open', 'dedicated history socket opening');
@@ -672,6 +681,12 @@ class MainActivity : Activity() {
       const metadata = JSON.stringify({ __senseiAsset: pending.fallbackAsset || '', original: pending.payload });
       try { window.SenseiNative && window.SenseiNative.onBinaryMarketEvent(pending.name, metadata, btoa(binary)); } catch (_) {}
       if (pending.name === 'updateAssets') { try { rememberAssets(JSON.parse(new TextDecoder().decode(bytes))); collectSymbols(); } catch (_) {} }
+      if (pending.scanner && (pending.name === 'updateHistoryNewFast' || pending.name === 'updateHistoryNew' || pending.name === 'updateStream')) {
+        pendingAsset = null;
+        if (scanTimer) clearTimeout(scanTimer);
+        scanTimer = null;
+        setTimeout(scanNext, 70);
+      }
       diag('binary-attachment', pending.name + ' ' + bytes.length + ' bytes');
     }).catch(() => diag('binary-attachment-error', pending.name));
   }

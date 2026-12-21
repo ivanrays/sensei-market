@@ -168,6 +168,32 @@ export default {
 
 
 
+
+    if (url.pathname === "/api/v1/strategy-tester/config" && request.method === "GET") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/strategy-tester/config", {
+        method: "GET", headers: { authorization: `Bearer ${token}` }
+      });
+    }
+
+    if (url.pathname === "/api/v1/strategy-tester/run" && request.method === "POST") {
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
+      const length = Number(request.headers.get("content-length") ?? 0);
+      if (length > 2_000_000) return json({ error: "Payload too large" }, 413);
+      let payload: Record<string, unknown>;
+      try { payload = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      const response = await env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/strategy-tester/run", {
+        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      return new Response(response.body, { status: response.status, headers: response.headers });
+    }
+
     if (url.pathname === "/api/v1/strategies/custom" && request.method === "POST") {
       const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       if (!token) return json({ error: "SESSION_REQUIRED" }, 401);

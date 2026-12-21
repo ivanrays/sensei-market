@@ -207,10 +207,17 @@ export default {
     }
 
     if (url.pathname === "/api/v1/ws/ticket" && request.method === "POST") {
-      // The original Robot expects a proprietary signal-engine protocol. The
-      // SENSEI market stream currently carries ticks only; never issue a ticket
-      // that would make the original extension treat the incompatible stream as ready.
-      return json({ error: "SIGNAL_ENGINE_NOT_PORTED", code: "FEATURE_NOT_PORTED" }, 501);
+      const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      if (!token) return json({ error: "SESSION_REQUIRED" }, 401);
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      const response = await env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/ws-ticket", {
+        method: "POST", headers: { authorization: `Bearer ${token}` }
+      });
+      const data = await response.json() as Record<string, unknown>;
+      if (!response.ok) return json(data, response.status);
+      const wsUrl = new URL("/api/stream", url.origin);
+      wsUrl.protocol = "wss:";
+      return json({ ...data, wsUrl: wsUrl.toString() });
     }
 
     const notYetPorted = new Set([

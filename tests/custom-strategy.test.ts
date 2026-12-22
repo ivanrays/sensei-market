@@ -30,6 +30,28 @@ describe("custom strategy engine", () => {
   });
 
 
+
+  it("treats indicator conditions that return filter results as filters in all-mode logic", () => {
+    const config = {
+      timeframe: 60, expiration: 60, logic: "all", confirmations: 1,
+      rules: [
+        { indicator: "ema", operator: "above", period: 9, weight: 1, timeframe: "current" },
+        { indicator: "rsi", operator: "above", value: "50", period: 14, weight: 1, timeframe: "current" }
+      ]
+    };
+    const accepted = evaluateCustomStrategy("filter-mode-test", config, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(), now: 1_700_000_000_000
+    });
+    const rejected = evaluateCustomStrategy("filter-mode-test", {
+      ...config, rules: [config.rules[0], { ...config.rules[1], value: "101" }]
+    }, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(), now: 1_700_000_000_000
+    });
+    expect(accepted.direction).toBe("CALL");
+    expect(rejected.direction).toBe("WAIT");
+    expect(rejected.reasons).toContain("CUSTOM_STRATEGY_FILTER_REJECTED:rsi");
+  });
+
   it("runs additional builder indicators such as SMA and RSI filters", () => {
     const config = {
       timeframe: 60, expiration: 30, logic: "score", confirmations: 1,

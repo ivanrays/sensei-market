@@ -53,7 +53,11 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
   if (!Array.isArray(config.rules) || config.rules.length < 1 || config.rules.length > 30) return { supported: false, reason: "CUSTOM_STRATEGY_RULES_REQUIRED" };
   const seconds = Number(config.timeframe);
   if (!Number.isFinite(seconds) || !Object.values(TIMEFRAME_SECONDS).includes(seconds)) return { supported: false, reason: "CUSTOM_STRATEGY_TIMEFRAME_UNSUPPORTED" };
-  if (String(config.mtf || "off") !== "off") return { supported: false, reason: "CUSTOM_STRATEGY_MTF_NOT_SUPPORTED_YET" };
+  const mtf=String(config.mtf||"off");
+  if(mtf!=="off"){
+    const mtfSeconds=mtf==="2x"?seconds*2:mtf==="5x"?seconds*5:Number(TIMEFRAME_SECONDS[mtf]||0);
+    if(!mtfSeconds||!Object.values(TIMEFRAME_SECONDS).includes(mtfSeconds)||mtfSeconds<=seconds)return {supported:false,reason:"CUSTOM_STRATEGY_MTF_TIMEFRAME_UNSUPPORTED"};
+  }
   if (config.usesAi === true || config.newsFilter === true || String(config.session || "any") !== "any") return { supported: false, reason: "CUSTOM_STRATEGY_EXTERNAL_FILTER_NOT_SUPPORTED" };
   if (!["off","confirm","required"].includes(String(config.tickAcceleration || "off"))) return { supported: false, reason: "CUSTOM_STRATEGY_TICK_FILTER_NOT_SUPPORTED" };
   if (!["any","trend","range","impulse","lowvol","highvol"].includes(String(config.regime || "any"))) return { supported: false, reason: "CUSTOM_STRATEGY_REGIME_NOT_SUPPORTED" };
@@ -69,7 +73,8 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
     if (!ALLOWED_SIGNAL_MODES.has(String(rule?.signalMode || "auto"))) return { supported: false, reason: "CUSTOM_STRATEGY_SIGNAL_MODE_NOT_SUPPORTED" };
     if (rule?.source && !SUPPORTED_SOURCES.has(String(rule.source))) return { supported: false, reason: "CUSTOM_STRATEGY_PRICE_SOURCE_NOT_SUPPORTED:" + rule.source };
     const tf = String(rule?.timeframe || "current").toLowerCase();
-    if (!["current","same","same_tf","analysis",String(seconds)].includes(tf)) return { supported: false, reason: "CUSTOM_STRATEGY_MULTI_TIMEFRAME_RULE_NOT_SUPPORTED" };
+    const ruleSeconds=tf==="current"||tf==="same"||tf==="same_tf"||tf==="analysis"?seconds:tf==="2x"?seconds*2:tf==="5x"?seconds*5:Number(TIMEFRAME_SECONDS[tf]||Number(tf));
+    if(!ruleSeconds||!Object.values(TIMEFRAME_SECONDS).includes(ruleSeconds)||ruleSeconds<seconds)return {supported:false,reason:"CUSTOM_STRATEGY_MULTI_TIMEFRAME_RULE_NOT_SUPPORTED"};
     if (rule?.params) {
       if (indicator === "candleSequence") {
         try { const parsed=JSON.parse(rule.params); if (!Array.isArray(parsed?.candles)) return { supported:false,reason:"CUSTOM_STRATEGY_SEQUENCE_PARAMS_INVALID" }; }
@@ -95,6 +100,28 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
   return { supported: true, reason: null };
 }
 
+function timeframeForSeconds(seconds:number):Timeframe|null{
+  const entry=Object.entries(TIMEFRAME_SECONDS).find(([,value])=>value===seconds);
+  return (entry?.[0] as Timeframe|undefined)??null;
+}
+function resampleCandles(candles:Candle[],sourceSeconds:number,targetSeconds:number):Candle[]{
+  if(targetSeconds===sourceSeconds)return candles;
+  if(targetSeconds<sourceSeconds||targetSeconds%sourceSeconds!==0)return [];
+  const targetMs=targetSeconds*1000,sourceMs=sourceSeconds*1000,groups=new Map<number,Candle>();
+  for(const candle of candles){
+    const bucket=Math.floor(candle.timestamp/targetMs)*targetMs,previous=groups.get(bucket);
+    if(previous){previous.high=Math.max(previous.high,candle.high);previous.low=Math.min(previous.low,candle.low);previous.close=candle.close;previous.volume+=candle.volume;previous.tickCount+=candle.tickCount;}
+    else groups.set(bucket,{...candle,timeframe:timeframeForSeconds(targetSeconds)??candle.timeframe,timestamp:bucket,isClosed:false});
+  }
+  const lastSourceEnd=candles[candles.length-1]?.timestamp+sourceMs;
+  return [...groups.values()].filter(c=>c.timestamp+targetMs<=lastSourceEnd).map(c=>({...c,isClosed:true}));
+}
+function strategyTargetSeconds(value:string|number|undefined,baseSeconds:number):number{
+  const raw=String(value??"current").toLowerCase();
+  if(["current","same","same_tf","analysis",""].includes(raw))return baseSeconds;
+  if(raw==="2x")return baseSeconds*2;if(raw==="5x")return baseSeconds*5;
+  return Number(TIMEFRAME_SECONDS[raw]||Number(raw)||0);
+}
 function periodOf(rule: Rule, fallback = 14): number { return Math.max(2, Math.min(300, Math.round(Number(rule.period) || fallback))); }
 function parseRuleParams(raw:string):Record<string,string>|null{
   const result:Record<string,string>={};
@@ -338,9 +365,21 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
   if(TIMEFRAME_SECONDS[context.timeframe]!==Number(config.timeframe))return empty("CUSTOM_STRATEGY_TIMEFRAME_MISMATCH");
   const marketType=String(config.marketType||"all"),isOtc=context.symbol.toLowerCase().endsWith("_otc");
   if((marketType==="otc"&&!isOtc)||(marketType==="live"&&isOtc))return empty("CUSTOM_STRATEGY_MARKET_TYPE_MISMATCH");
-  const minimum=Math.max(35,...config.rules!.map(r=>periodOf(r)+2));if(candles.length<minimum)return empty("CUSTOM_STRATEGY_HISTORY_REQUIRED:"+minimum);
+  const baseSeconds=TIMEFRAME_SECONDS[context.timeframe];
+  const requiredTargets=[...config.rules!.map(rule=>strategyTargetSeconds(rule.timeframe,baseSeconds)),...(String(config.mtf||"off")==="off"?[]:[strategyTargetSeconds(config.mtf,baseSeconds)])];
+  const largestRatio=Math.max(1,...requiredTargets.map(target=>target/baseSeconds));
+  const minimum=Math.max(20,...config.rules!.map(r=>periodOf(r)+2),Math.ceil(20*largestRatio));
+  if(candles.length<minimum)return empty("CUSTOM_STRATEGY_HISTORY_REQUIRED:"+minimum);
   const filters=globalFilters(config,candles);if(!filters.pass)return empty(filters.reason||"GLOBAL_FILTER_REJECTED");
-  const results=config.rules!.map(rule=>({rule,result:evaluateRule(rule,candles)}));
+  if(String(config.mtf||"off")!=="off"){
+    const mtfSeconds=strategyTargetSeconds(config.mtf,baseSeconds),higher=resampleCandles(candles,baseSeconds,mtfSeconds);
+    if(higher.length<22)return empty("CUSTOM_STRATEGY_MTF_HISTORY_REQUIRED");
+    const baseFast=ema(candles.map(c=>c.close),9),baseSlow=ema(candles.map(c=>c.close),21);
+    const highFast=ema(higher.map(c=>c.close),9),highSlow=ema(higher.map(c=>c.close),21);
+    if(baseFast==null||baseSlow==null||highFast==null||highSlow==null)return empty("CUSTOM_STRATEGY_MTF_HISTORY_REQUIRED");
+    if((baseFast>baseSlow)!==(highFast>highSlow))return empty("CUSTOM_STRATEGY_MTF_TREND_CONFLICT");
+  }
+  const results=config.rules!.map(rule=>{const target=strategyTargetSeconds(rule.timeframe,baseSeconds),ruleCandles=resampleCandles(candles,baseSeconds,target);return {rule,result:evaluateRule(rule,ruleCandles)};});
   const rejected=results.find(({rule,result})=>rule.signalMode==="filterOnly"&&!result.pass);if(rejected)return empty("CUSTOM_STRATEGY_FILTER_REJECTED:"+rejected.rule.indicator);
   let votes=results.filter(({rule,result})=>rule.signalMode!=="filterOnly"&&result.direction!=="WAIT").map(({rule,result})=>{
     let direction=result.direction;if(rule.signalMode==="confirmBuy"&&direction!=="CALL")return null;if(rule.signalMode==="confirmSell"&&direction!=="PUT")return null;

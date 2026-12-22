@@ -295,11 +295,19 @@ const mobileCss = `
     align-items: center !important; position: sticky !important; top: 0 !important;
     z-index: 20; background: rgba(4,9,25,.96) !important; backdrop-filter: blur(14px);
   }
-  .header .miniBrand, .header .eyebrow, .header p { display: none !important; }
-  .header h2 { margin: 0 !important; font-size: 17px !important; line-height: 1.2; }
-  .headerActions { gap: 5px !important; flex-wrap: nowrap !important; }
-  .headerActions > * { max-width: 44vw; }
-  .headerActions .languageSwitch { min-width: 0 !important; }
+  .header { display: flex !important; flex-wrap: wrap !important; justify-content: space-between !important; }
+  .header > div:first-child { flex: 1 1 100% !important; min-width: 0 !important; }
+  .header .miniBrand { display: block !important; margin: 0 !important; font-size: 10px !important; letter-spacing: .12em; }
+  .header .miniBrand em { display: inline !important; }
+  .header .eyebrow, .header p, .header h2 { display: none !important; }
+  .compactNav { display: flex !important; flex: 1 1 48% !important; min-width: 0 !important; max-width: 58% !important; align-items: center !important; gap: 6px !important; }
+  .compactNav > span { display: none !important; }
+  .compactNav select { min-width: 0 !important; width: 100% !important; height: 40px !important; }
+  .headerActions { flex: 0 1 auto !important; min-width: 0 !important; margin-left: auto !important; gap: 5px !important; flex-wrap: nowrap !important; }
+  .headerActions > * { max-width: 42vw !important; }
+  .headerActions .topUtilityBar, .headerActions .terminalLanguageDock { display: none !important; }
+  .connectionBadge { padding: 7px 8px !important; font-size: 9px !important; white-space: nowrap !important; }
+  .trialHeaderIndicator { max-width: 40vw !important; }
   .content { width: 100%; min-width: 0 !important; padding: 11px 10px 22px !important; overflow: visible !important; }
   .view { min-width: 0 !important; }
   .card { min-width: 0 !important; padding: 12px !important; border-radius: 13px !important; }
@@ -313,7 +321,11 @@ const mobileCss = `
   .formGrid, .formGrid.two, .formGrid.three { grid-template-columns: minmax(0,1fr) !important; }
   .strategyGrid { grid-template-columns: minmax(0,1fr) !important; }
   .strategyCard { min-height: 0 !important; }
+  .strategySubnav, .viewSubnav, .builderStepNav { display: flex !important; max-width: 100% !important; overflow-x: auto !important; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .strategySubnav::-webkit-scrollbar, .viewSubnav::-webkit-scrollbar, .builderStepNav::-webkit-scrollbar { display: none; }
+  .strategySubnav button, .viewSubnav button, .builderStepNav button { flex: 0 0 auto !important; white-space: nowrap !important; min-height: 40px !important; }
   .builderStepNav { display: flex; max-width: 100%; overflow-x: auto; }
+  .builderWorkspace > *, .strategyPanel > *, .premiumHeroGrid > *, .referralGrid > * { min-width: 0 !important; }
   .buttonRow { display: grid !important; grid-template-columns: minmax(0,1fr) !important; }
   .buttonRow > button, .buttonRow > a, .primary, .secondary, .ghost { width: 100%; min-height: 42px !important; }
   input, select, textarea { max-width: 100%; min-height: 42px !important; font-size: 14px !important; }

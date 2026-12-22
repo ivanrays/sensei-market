@@ -127,6 +127,7 @@ background = replaceRequired(background,
   "const PT_CACHE_BRIDGE_API_KEY = '';",
   "third-party cache credential");
 background = background.replaceAll("'wss://ws.pockettraderobot.online/ws/v1/signals'", "'" + wsBase + "'");
+background = replaceRequired(background, "const POCKET_OPTION_SMART_URL = 'https://u3.shortink.io/register?utm_campaign=863136&utm_source=affiliate&utm_medium=sr&a=2ZMIhcmXbAnA1h&al=1791102&ac=softwaretraffic&cid=976392';", "const POCKET_OPTION_SMART_URL = 'https://pocketoption.com/';", "third-party affiliate registration URL");
 background = replaceRequired(background, "const ACTIVE_AFFILIATE_CAMPAIGN_ID = '863136';", "const ACTIVE_AFFILIATE_CAMPAIGN_ID = '';", "background affiliate campaign id");
 background = replaceRequired(background, "const ACTIVE_AFFILIATE_CODE = '2ZMIhcmXbAnA1h';", "const ACTIVE_AFFILIATE_CODE = '';", "background affiliate code");
 background = replaceRequired(background, "const PRODUCT_PAGE_URL = 'https://pockettraderobot.ru/';", "const PRODUCT_PAGE_URL = 'https://t.me/senseiwip';", "vendor product page");

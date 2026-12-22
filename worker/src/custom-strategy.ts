@@ -66,6 +66,7 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
   if (!["all","any","score","groups"].includes(String(config.logic || "score"))) return { supported: false, reason: "CUSTOM_STRATEGY_LOGIC_NOT_SUPPORTED" };
   if (!["both","buy","sell","call","put"].includes(String(config.direction || "both"))) return { supported: false, reason: "CUSTOM_STRATEGY_DIRECTION_NOT_SUPPORTED" };
   if (!["all","live","otc"].includes(String(config.marketType || "all"))) return { supported: false, reason: "CUSTOM_STRATEGY_MARKET_TYPE_NOT_SUPPORTED" };
+  if(String(config.assetMode||"selected")!=="selected"||(Array.isArray(config.assets)&&config.assets.length>0))return {supported:false,reason:"CUSTOM_STRATEGY_ASSET_SELECTION_NOT_SUPPORTED"};
   const candleOffset=Number(config.candleOffset ?? (config.candleMode==="current"?0:-1));
   if(![0,-1,-2].includes(candleOffset))return {supported:false,reason:"CUSTOM_STRATEGY_CANDLE_OFFSET_NOT_SUPPORTED"};
   for (const rule of config.rules) {
@@ -149,7 +150,7 @@ function paramsCompatible(rule:Rule,params:Record<string,string>):boolean{
   if(indicator==="support"){expected.lookback="100";expected.touch="2";expected.tolerance="0.1%";}
   if(indicator==="candlePattern"){expected.engulfing="true";expected.doji="true";expected.stars="true";}
   if(indicator==="breakout"){expected.lookback="100";expected.retest="false";}
-  if(indicator==="heikenAshi"&&Object.keys(params).length)return false;
+  if(indicator==="heikenAshi")expected.period=period;
   return Object.entries(params).every(([key,value])=>expected[key]!==undefined&&expected[key]===value);
 }
 function sourceValues(candles: Candle[], source = "close"): number[] {
@@ -302,7 +303,14 @@ function evaluateRule(rule:Rule,candles:Candle[]):RuleResult{
   if(ind==="stddev"){const v=stddev(values,p),pv=stddev(values.slice(0,-1),p);if(v==null||pv==null)return result("WAIT",false,"STDDEV_HISTORY");return filter(op==="rising"?v>pv:op==="falling"?v<pv:op==="above"?v>numericValue(rule.value,0):v<numericValue(rule.value,0),"STDDEV_FILTER");}
   if(ind==="obv"){const series=obvSeries(candles),signal=ema(series,Math.min(9,series.length));if(series.length<2||signal==null)return result("WAIT",false,"OBV_HISTORY");const previousSignal=ema(series.slice(0,-1),Math.min(9,series.length-1))??signal;const d=op==="crossUp"||op==="crossDown"?crossover(series[series.length-1],signal,series[series.length-2],previousSignal):compareDirection(series[series.length-1],signal);return op==="rising"||op==="falling"?filter(op==="rising"?series[series.length-1]>series[series.length-2]:series[series.length-1]<series[series.length-2]):result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);}
   if(ind==="volume"||ind==="tickRate"||ind==="tickAcceleration"){const series=candles.map(c=>ind==="volume"?c.volume:c.tickCount);const current=series[series.length-1],base=mean(series.slice(Math.max(0,series.length-p-1),-1))??0;const prior=series[series.length-2]??0;const params=rule.params?parseRuleParams(rule.params):null;const fallback=ind==="volume"?1.5:ind==="tickRate"?1.3:1.8;const multiplier=Number(params?.multiplier)||numericValue(rule.value,fallback);const pass=op==="rising"?current>prior:current>Math.max(0,base)*multiplier;return filter(pass,ind.toUpperCase());}
-  if(ind==="candlePattern"){const d=candlePatternDirection(candles);return result(d);}
+  if(ind==="candlePattern"){
+    const params=rule.params?parseRuleParams(rule.params):{};
+    const candidates=[...(params?.engulfing==="true"?["engulfing"]:[]),...(params?.doji==="true"?["doji"]:[]),...(params?.stars==="true"?["morningEvening","threeSoldiersCrows"]:[])];
+    const matches=candidates.map(name=>({name,...patternMatch(name,candles)})).filter(item=>item.matched);
+    const directional=matches.map(item=>item.direction).filter(d=>d!=="WAIT");
+    const direction=directional.includes("CALL")&&!directional.includes("PUT")?"CALL":directional.includes("PUT")&&!directional.includes("CALL")?"PUT":"WAIT";
+    return {direction,pass:matches.length>0,reason:"CANDLE_PATTERN"};
+  }
   if(ind==="candleSequence"){const d=candleSequence(rule,candles);return result(d);}
   if(ind==="heikenAshi"){const t=candles.slice(-4);if(t.length<3)return result("WAIT",false,"HA_HISTORY");let ho=(t[0].open+t[0].close)/2,hc=(t[0].open+t[0].high+t[0].low+t[0].close)/4;for(const c of t.slice(1)){const nc=(c.open+c.high+c.low+c.close)/4;ho=(ho+hc)/2;hc=nc;}return result(hc>ho?"CALL":hc<ho?"PUT":"WAIT");}
   if(ind==="priceAction"){const t=candles.slice(-3);if(t.length<3)return result("WAIT",false,"PRICE_ACTION_HISTORY");const up=t[2].high>t[1].high&&t[2].low>t[1].low,down=t[2].high<t[1].high&&t[2].low<t[1].low;return result(up?"CALL":down?"PUT":"WAIT");}

@@ -80,7 +80,7 @@ dashboardJs = dashboardJs
   .replaceAll("Premium Pocket TRADE ROBOT", "SENSEI Premium")
   .replaceAll("Pocket TRADE ROBOT AI Analysis", "SENSEI AI Analysis (в разработке)")
   .replaceAll("Pocket TRADE ROBOT", "SENSEI")
-  .replace("2.1.3-account-stake-guard-20261212", "2.2.1-sensei-independent-brand-20261222");
+  .replace("2.1.3-account-stake-guard-20261212", "2.2.6-sensei-pro-android-20261222");
 write("dashboard.js", dashboardJs);
 
 // Replace old vendor legal-page links in visible UI with the SENSEI notice.
@@ -127,6 +127,9 @@ background = replaceRequired(background,
   "const PT_CACHE_BRIDGE_API_KEY = '';",
   "third-party cache credential");
 background = background.replaceAll("'wss://ws.pockettraderobot.online/ws/v1/signals'", "'" + wsBase + "'");
+background = replaceRequired(background, "const ACTIVE_AFFILIATE_CAMPAIGN_ID = '863136';", "const ACTIVE_AFFILIATE_CAMPAIGN_ID = '';", "background affiliate campaign id");
+background = replaceRequired(background, "const ACTIVE_AFFILIATE_CODE = '2ZMIhcmXbAnA1h';", "const ACTIVE_AFFILIATE_CODE = '';", "background affiliate code");
+background = replaceRequired(background, "const PRODUCT_PAGE_URL = 'https://pockettraderobot.ru/';", "const PRODUCT_PAGE_URL = 'https://t.me/senseiwip';", "vendor product page");
 // A terminal engine error proves the WebSocket is alive, not that analysis is ready.
 // Keep the socket in "analyzing" until at least one successful engine_status arrives.
 background = replaceRequired(background,
@@ -150,7 +153,7 @@ content = replaceRequired(content,
   "third-party candle cache client");
 content = replaceRequired(content,
   "const PT_CONTENT_BUILD_ID = '2.1.3-account-stake-guard-20261212';",
-  "const PT_CONTENT_BUILD_ID = '2.2.1-sensei-independent-brand-20261222';",
+  "const PT_CONTENT_BUILD_ID = '2.2.6-sensei-pro-android-20261222';",
   "content bridge build marker");
 content = replaceRequired(content,
   "              autoRuntime.lastEngineStatusAt = Date.now();\n              autoRuntime.signalSocketStatus = 'online';\n              autoRuntime.signalSocketStatusAt = Date.now();",
@@ -159,7 +162,7 @@ content = replaceRequired(content,
 write("content.js", content);
 
 const manifest = JSON.parse(read("manifest.json"));
-manifest.version = "2.2.1";
+manifest.version = "2.2.6";
 delete manifest.update_url;
 delete manifest.key;
 manifest.name = "SENSEI Pocket Terminal";
@@ -174,6 +177,20 @@ manifest.host_permissions = [
   "wss://" + apiHost + "/*"
 ];
 write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+
+// Final visible-brand sweep across all shipped runtime/UI files; preserve internal PT compatibility identifiers.
+for (const name of ["server-client.js", "page-bridge.js", "background.js", "content.js", "dashboard.html", "dashboard.js"]) {
+  let branded = read(name);
+  branded = branded
+    .replaceAll("Pocket TRADE ROBOT", "SENSEI")
+    .replaceAll("Pocket TRADE", "SENSEI")
+    .replaceAll("Pockettraderobotsoftware", "senseiwip")
+    .replaceAll("@senseiwipsoftware", "@senseiwip")
+    .replaceAll("https://t.me/+uhYcu8xVxJ9jY2Zi", "https://t.me/senseiwip")
+    .replaceAll("https://pockettraderobot.ru/", "https://t.me/senseiwip")
+    .replaceAll("https://pockettraderobot.ru", "https://t.me/senseiwip");
+  write(name, branded);
+}
 
 const remaining = [];
 for (const name of ["server-client.js", "page-bridge.js", "background.js", "content.js", "manifest.json"]) {
@@ -198,7 +215,7 @@ const status = [
   "Third-party cache bridge disabled; market data must use the Pocket Option page bridge until a SENSEI candle service is implemented.",
   "SENSEI strategy WebSocket adapter processes original-client market_snapshot packets and returns correlated engine_status/signal messages.",
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
-  "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
+  "Original vendor AI model is not included and remains unavailable. The SENSEI server-side custom-strategy evaluator is included in this branch; only validated supported configurations are executable, and unsupported rules are reported unavailable.",
   "Automated execution is enabled only for Premium DEMO accounts after server-issued one-time permits and a MAIN-world active-DEMO check. REAL trading remains disabled.",
   "This archive is for integration testing only, not public distribution.",
   "Vendor product links and visible Pocket TRADE ROBOT labels are replaced with SENSEI branding and the SENSEI Telegram support channel. Internal compatibility identifiers remain where required by the retained bridge."

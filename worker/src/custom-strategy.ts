@@ -366,6 +366,94 @@ function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null}={
   const filter=(pass:boolean,reason=ind.toUpperCase()):RuleResult=>({direction:"WAIT",pass,reason});
   const avg=(kind:string)=>movingAverage(values,kind,p);
   if(ind==="payout"){const params=rule.params?parseRuleParams(rule.params):null;const minimum=Number(params?.min)||numericValue(rule.value,75);const payout=Number(context.payout);return filter(Number.isFinite(payout)&&payout>=minimum,"PAYOUT_FILTER");}
+  if(ind==="vwap"){
+    const lastTime=candles[candles.length-1].timestamp,day=new Date(lastTime).toISOString().slice(0,10),session=candles.filter(c=>new Date(c.timestamp).toISOString().slice(0,10)===day);
+    const weighted=session.reduce((a,c)=>{const v=Math.max(0,c.volume||c.tickCount);return {pv:a.pv+((c.high+c.low+c.close)/3)*v,v:a.v+v};},{pv:0,v:0});
+    const vwap=weighted.v?weighted.pv/weighted.v:mean(session.map(c=>(c.high+c.low+c.close)/3));
+    if(vwap==null)return result("WAIT",false,"VWAP_HISTORY");
+    const previous=candles.slice(0,-1),prevSession=previous.filter(c=>new Date(c.timestamp).toISOString().slice(0,10)===day);
+    const prevW=prevSession.reduce((a,c)=>{const v=Math.max(0,c.volume||c.tickCount);return {pv:a.pv+((c.high+c.low+c.close)/3)*v,v:a.v+v};},{pv:0,v:0});
+    const prevVwap=prevW.v?prevW.pv/prevW.v:mean(prevSession.map(c=>(c.high+c.low+c.close)/3))??vwap;
+    if(op==="above")return filter(last>vwap);if(op==="below")return filter(last<vwap);
+    const d=op==="crossUp"||op==="crossDown"?crossover(last,vwap,prev,prevVwap):compareDirection(last,vwap);
+    return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);
+  }
+  if(ind==="alligator"){
+    const mid=candles.map(c=>(c.high+c.low)/2),params=rule.params?parseRuleParams(rule.params):null;
+    const shifted=(period:number,shift:number)=>smma(mid.slice(0,Math.max(0,mid.length-shift)),period);
+    const jaw=shifted(Number(params?.jaw)||13,Number(params?.jawShift)||8),teeth=shifted(Number(params?.teeth)||8,Number(params?.teethShift)||5),lips=shifted(Number(params?.lips)||5,Number(params?.lipsShift)||3);
+    const pj=smma(mid.slice(0,-(Number(params?.jawShift)||8)-1),Number(params?.jaw)||13),pt=smma(mid.slice(0,-(Number(params?.teethShift)||5)-1),Number(params?.teeth)||8),pl=smma(mid.slice(0,-(Number(params?.lipsShift)||3)-1),Number(params?.lips)||5);
+    if(jaw==null||teeth==null||lips==null)return result("WAIT",false,"ALLIGATOR_HISTORY");
+    if(op==="rising"||op==="falling")return filter(op==="rising"?lips>(pl??lips):lips<(pl??lips));
+    if(op==="crossUp"||op==="crossDown"){const d=crossover(lips,teeth,pl??lips,pt??teeth);return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);}
+    return result(lips>teeth&&teeth>jaw?"CALL":lips<teeth&&teeth<jaw?"PUT":"WAIT");
+  }
+  if(ind==="supertrend"){
+    const params=rule.params?parseRuleParams(rule.params):null,trend=supertrendDirection(candles,Number(params?.atr)||10,Number(params?.multiplier)||3);
+    if(trend==="WAIT")return result("WAIT",false,"SUPERTREND_HISTORY");
+    if(op==="above")return filter(last>ema(values,p)!);if(op==="below")return filter(last<ema(values,p)!);
+    if(op==="crossUp"||op==="crossDown"){const before=supertrendDirection(candles.slice(0,-1),Number(params?.atr)||10,Number(params?.multiplier)||3);return result(op==="crossUp"&&trend==="CALL"&&before==="PUT"?"CALL":op==="crossDown"&&trend==="PUT"&&before==="CALL"?"PUT":"WAIT");}
+    return result(trend);
+  }
+  if(ind==="parabolicSar"){
+    const params=rule.params?parseRuleParams(rule.params):null,trend=parabolicSarDirection(candles,Number(params?.step)||0.02,Number(params?.max)||0.2);
+    if(trend==="WAIT")return result("WAIT",false,"SAR_HISTORY");
+    if(op==="above")return filter(trend==="CALL");if(op==="below")return filter(trend==="PUT");
+    if(op==="crossUp"||op==="crossDown"){const before=parabolicSarDirection(candles.slice(0,-1),Number(params?.step)||0.02,Number(params?.max)||0.2);return result(op==="crossUp"&&trend==="CALL"&&before==="PUT"?"CALL":op==="crossDown"&&trend==="PUT"&&before==="CALL"?"PUT":"WAIT");}
+    return result(trend);
+  }
+  if(ind==="ichimoku"){
+    const params=rule.params?parseRuleParams(rule.params):null,cloud=ichimokuCloud(candles,Number(params?.tenkan)||9,Number(params?.kijun)||26,Number(params?.senkou)||52);
+    if(!cloud)return result("WAIT",false,"ICHIMOKU_HISTORY");
+    if(op==="above")return filter(last>cloud.cloudHigh);if(op==="below")return filter(last<cloud.cloudLow);
+    if(op==="crossUp"||op==="crossDown"){const d=crossover(cloud.tenkan,cloud.kijun,ema(values.slice(0,-1),9)??cloud.tenkan,ema(values.slice(0,-1),26)??cloud.kijun);return result(op==="crossUp"&&d==="CALL"?"CALL":op==="crossDown"&&d==="PUT"?"PUT":"WAIT");}
+    return result(last>cloud.cloudHigh?"CALL":last<cloud.cloudLow?"PUT":"WAIT");
+  }
+  if(ind==="pivot"){
+    if(candles.length<2)return result("WAIT",false,"PIVOT_HISTORY");
+    const previous=candles[candles.length-2],pivot=(previous.high+previous.low+previous.close)/3;
+    if(op==="above")return filter(last>pivot);if(op==="below")return filter(last<pivot);
+    return result(last>pivot&&prev<=pivot?"CALL":last<pivot&&prev>=pivot?"PUT":"WAIT");
+  }
+  if(ind==="fractals"){
+    let high:number|null=null,low:number|null=null;const left=2,right=2,start=Math.max(left,candles.length-100-right);
+    for(let i=candles.length-right-1;i>=start&&(high==null||low==null);i--){
+      const c=candles[i],window=candles.slice(i-left,i+right+1);
+      if(high==null&&window.every((x,j)=>j===left||c.high>x.high))high=c.high;
+      if(low==null&&window.every((x,j)=>j===left||c.low<x.low))low=c.low;
+    }
+    return result(high!=null&&last>high?"CALL":low!=null&&last<low?"PUT":"WAIT");
+  }
+  if(ind==="zigzag"){
+    const depth=12,deviation=0.05,window=candles.slice(-depth),swingHigh=Math.max(...window.map(c=>c.high)),swingLow=Math.min(...window.map(c=>c.low));
+    return result(last>=swingLow*(1+deviation)?"CALL":last<=swingHigh*(1-deviation)?"PUT":"WAIT");
+  }
+  if(ind==="trendline"){
+    const lookback=Math.min(100,Math.max(10,p)),window=candles.slice(-lookback),upper=regression(window.map(c=>c.high)),lower=regression(window.map(c=>c.low));
+    if(!upper||!lower)return result("WAIT",false,"TRENDLINE_HISTORY");
+    const tolerance=Math.max((atr(candles,14)||Math.abs(last-prev))*0.15,last*0.0005),nearSupport=last-lower.last<=tolerance&&last>=lower.last-tolerance,nearResistance=upper.last-last<=tolerance&&last<=upper.last+tolerance;
+    if(op==="above")return filter(last>(upper.last+lower.last)/2);if(op==="below")return filter(last<(upper.last+lower.last)/2);
+    return result(nearSupport&&!nearResistance?"CALL":nearResistance&&!nearSupport?"PUT":"WAIT");
+  }
+  if(ind==="falseBreakout"||ind==="liquidity"||ind==="retest"){
+    const lookback=ind==="liquidity"?50:100,window=candles.slice(-(lookback+2),-1),hi=Math.max(...window.map(c=>c.high)),lo=Math.min(...window.map(c=>c.low)),c=candles[candles.length-1],prior=candles[candles.length-2],tol=Math.max(last*0.001,(atr(candles,14)||0)*0.1);
+    if(ind==="falseBreakout")return result(prior.high>hi&&prior.close<=hi&&c.close<hi?"PUT":prior.low<lo&&prior.close>=lo&&c.close>lo?"CALL":"WAIT");
+    if(ind==="liquidity")return result(c.low<lo&&c.close>lo?"CALL":c.high>hi&&c.close<hi?"PUT":"WAIT");
+    const brokeUp=window.slice(-6).some(x=>x.close>hi),brokeDown=window.slice(-6).some(x=>x.close<lo);
+    return result(brokeUp&&c.low<=hi+tol&&c.close>hi?"CALL":brokeDown&&c.high>=lo-tol&&c.close<lo?"PUT":"WAIT");
+  }
+  if(ind==="orderBlock"){
+    const lookback=Math.min(80,candles.length-3),c=candles[candles.length-1];let found:Direction="WAIT",zoneLow=0,zoneHigh=0;
+    for(let i=candles.length-2;i>=Math.max(1,candles.length-lookback);i--){const block=candles[i],impulse=candles[i+1];const bull=block.close<block.open&&impulse.close>block.high,bear=block.close>block.open&&impulse.close<block.low;if(bull||bear){found=bull?"CALL":"PUT";zoneLow=block.low;zoneHigh=block.high;break;}}
+    return result(found!=="WAIT"&&c.low<=zoneHigh&&c.high>=zoneLow&&((found==="CALL"&&c.close>c.open)||(found==="PUT"&&c.close<c.open))?found:"WAIT");
+  }
+  if(ind==="marketRegime"){
+    const adx=adxApprox(candles,14);if(!adx)return result("WAIT",false,"REGIME_HISTORY");
+    const params=rule.params?parseRuleParams(rule.params):null,trendMin=Number(params?.trendMin)||60,rangeMax=Number(params?.rangeMax)||40;
+    const trendScore=Math.min(100,adx.adx*2.5),rangeScore=Math.max(0,100-trendScore);
+    const regime=String(rule.value||"trend").toLowerCase();
+    return filter(regime.includes("range")?rangeScore>=rangeMax:regime.includes("trend")?trendScore>=trendMin:trendScore>=trendMin,"MARKET_REGIME");
+  }
   if(ind==="price"){const d=compareDirection(last,prev);return result(op==="below"||op==="falling"||op==="crossDown"?(d==="CALL"?"PUT":d==="PUT"?"CALL":"WAIT"):d);}
   if(["sma","ema","wma","hma","dema","tema"].includes(ind)){
     const now=avg(ind),before=movingAverage(values.slice(0,-1),ind,p);
@@ -531,7 +619,7 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
     if((baseFast>baseSlow)!==(highFast>highSlow))return empty("CUSTOM_STRATEGY_MTF_TREND_CONFLICT");
   }
   const results=config.rules!.map(rule=>{const ruleParams=rule.params?parseRuleParams(rule.params):null;const target=strategyTargetSeconds(rule.indicator==="mtfTrend"?(ruleParams?.higherTf||rule.timeframe):rule.timeframe,baseSeconds),ruleCandles=target===baseSeconds?candles:resampleCandles(closedCandles,baseSeconds,target);return {rule,result:evaluateRule(rule,ruleCandles,context)};});
-  const isFilterRule=(rule:Rule)=>rule.signalMode==="filterOnly"||rule.indicator==="payout";
+  const isFilterRule=(rule:Rule)=>rule.signalMode==="filterOnly"||rule.indicator==="payout"||rule.indicator==="marketRegime";
   const rejected=results.find(({rule,result})=>isFilterRule(rule)&&!result.pass);if(rejected)return empty("CUSTOM_STRATEGY_FILTER_REJECTED:"+rejected.rule.indicator);
   let votes=results.filter(({rule,result})=>!isFilterRule(rule)&&result.direction!=="WAIT").map(({rule,result})=>{
     let direction=result.direction;if(rule.signalMode==="confirmBuy"&&direction!=="CALL")return null;if(rule.signalMode==="confirmSell"&&direction!=="PUT")return null;

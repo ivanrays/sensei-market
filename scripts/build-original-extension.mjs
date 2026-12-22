@@ -155,7 +155,13 @@ write("dashboard.html", dashboard);
 let dashboardJs = read("dashboard.js");
 dashboardJs = replaceRequired(dashboardJs,
   "document.querySelectorAll('[data-strategy-panel]').forEach((button) => button.addEventListener('click', () => setStrategyPanel(button.dataset.strategyPanel)));",
-  "document.querySelectorAll('[data-strategy-panel]').forEach((button) => button.addEventListener('click', () => setStrategyPanel(button.dataset.strategyPanel)));\\n  document.querySelectorAll('[data-trade-section]').forEach((button) => button.addEventListener('click', () => {\\n    const target = document.getElementById(button.dataset.tradeSection);\\n    if (!target) return;\\n    document.querySelectorAll('[data-trade-section]').forEach((item) => item.classList.toggle('active', item === button));\n    target.scrollIntoView({ behavior: 'smooth', block: 'start' });\n  }));",
+  `document.querySelectorAll('[data-strategy-panel]').forEach((button) => button.addEventListener('click', () => setStrategyPanel(button.dataset.strategyPanel)));
+  document.querySelectorAll('[data-trade-section]').forEach((button) => button.addEventListener('click', () => {
+    const target = document.getElementById(button.dataset.tradeSection);
+    if (!target) return;
+    document.querySelectorAll('[data-trade-section]').forEach((item) => item.classList.toggle('active', item === button));
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));`,
   "mobile trade section navigation behavior");
 dashboardJs = dashboardJs
   .replaceAll("Premium Pocket TRADE ROBOT", "SENSEI Premium")

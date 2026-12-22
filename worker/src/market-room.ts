@@ -566,7 +566,12 @@ export class MarketRoom {
         let strategyCandles = candles;
         if (!builtin && custom?.config && typeof custom.config === "object") {
           const customConfig = custom.config as Record<string, unknown>;
-          const candleOffset = Number(customConfig.candleOffset ?? (customConfig.candleMode === "current" ? 0 : -1));
+          const offsetMap = snapshot.strategyCandleOffsets && typeof snapshot.strategyCandleOffsets === "object" ? snapshot.strategyCandleOffsets as Record<string, unknown> : {};
+          const candleOffset = Number(offsetMap[strategyId] ?? customConfig.candleOffset ?? (customConfig.candleMode === "current" ? 0 : -1));
+          if (candleOffset === 0 && !currentCandle) {
+            evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "CURRENT_CANDLE_MISSING" });
+            continue;
+          }
           if (candleOffset === 0 && currentCandle) strategyCandles = [...candles.filter((c) => c.timestamp !== currentCandle!.timestamp), currentCandle];
           else if (candleOffset === -2) strategyCandles = candles.slice(0, -1);
         }

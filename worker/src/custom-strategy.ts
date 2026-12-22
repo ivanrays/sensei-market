@@ -319,6 +319,47 @@ function candleSequence(rule:Rule,candles:Candle[]):Direction{
   }
   return params.entry==="call"?"CALL":params.entry==="put"?"PUT":sample[sample.length-1].close>sample[sample.length-1].open?"CALL":"PUT";
 }
+function smma(values:number[],p:number):number|null{
+  if(values.length<p)return null;let value=mean(values.slice(0,p))!;for(let i=p;i<values.length;i++)value=(value*(p-1)+values[i])/p;return value;
+}
+function rangeMid(candles:Candle[],p:number):number|null{
+  if(candles.length<p)return null;const t=candles.slice(-p);return (Math.max(...t.map(c=>c.high))+Math.min(...t.map(c=>c.low)))/2;
+}
+function supertrendDirection(candles:Candle[],p:number,mult:number):Direction{
+  if(candles.length<p+2)return "WAIT";let upper=0,lower=0,trend:Direction="PUT";
+  for(let i=p;i<candles.length;i++){
+    const sample=candles.slice(0,i+1),vol=atr(sample,p);if(vol==null)continue;
+    const mid=(candles[i].high+candles[i].low)/2,basicUpper=mid+mult*vol,basicLower=mid-mult*vol;
+    if(i===p){upper=basicUpper;lower=basicLower;trend=candles[i].close>=mid?"CALL":"PUT";continue;}
+    const previousClose=candles[i-1].close,oldUpper=upper,oldLower=lower;
+    upper=basicUpper<oldUpper||previousClose>oldUpper?basicUpper:oldUpper;
+    lower=basicLower>oldLower||previousClose<oldLower?basicLower:oldLower;
+    if(trend==="PUT"&&candles[i].close>oldUpper)trend="CALL";
+    else if(trend==="CALL"&&candles[i].close<oldLower)trend="PUT";
+  }
+  return trend;
+}
+function parabolicSarDirection(candles:Candle[],step:number,max:number):Direction{
+  if(candles.length<5)return "WAIT";let up=candles[1].close>=candles[0].close,af=step;
+  let sar=up?Math.min(candles[0].low,candles[1].low):Math.max(candles[0].high,candles[1].high);
+  let extreme=up?Math.max(candles[0].high,candles[1].high):Math.min(candles[0].low,candles[1].low);
+  for(let i=2;i<candles.length;i++){
+    const c=candles[i],prev=candles[i-1],prev2=candles[i-2];sar=sar+af*(extreme-sar);
+    if(up){sar=Math.min(sar,prev.low,prev2.low);if(c.low<sar){up=false;sar=extreme;extreme=c.low;af=step;}else if(c.high>extreme){extreme=c.high;af=Math.min(max,af+step);}}
+    else{sar=Math.max(sar,prev.high,prev2.high);if(c.high>sar){up=true;sar=extreme;extreme=c.high;af=step;}else if(c.low<extreme){extreme=c.low;af=Math.min(max,af+step);}}
+  }
+  return up?"CALL":"PUT";
+}
+function ichimokuCloud(candles:Candle[],tenkanP:number,kijunP:number,senkouP:number){
+  const tenkan=rangeMid(candles,tenkanP),kijun=rangeMid(candles,kijunP),senkouB=rangeMid(candles,senkouP);
+  if(tenkan==null||kijun==null||senkouB==null)return null;
+  const a=(tenkan+kijun)/2;return {tenkan,kijun,cloudHigh:Math.max(a,senkouB),cloudLow:Math.min(a,senkouB)};
+}
+function regression(values:number[]):{slope:number;last:number}|null{
+  if(values.length<5)return null;const n=values.length,xMean=(n-1)/2,yMean=mean(values)!;
+  let numerator=0,denominator=0;for(let i=0;i<n;i++){numerator+=(i-xMean)*(values[i]-yMean);denominator+=(i-xMean)**2;}
+  const slope=denominator?numerator/denominator:0;return {slope,last:yMean+slope*(n-1)};
+}
 function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null}={}):RuleResult{
   const values=sourceValues(candles,rule.source),last=values[values.length-1],prev=values[values.length-2],p=periodOf(rule),op=String(rule.operator||"signal"),ind=String(rule.indicator||"");
   const result=(direction:Direction,pass=direction!=="WAIT",reason=ind.toUpperCase()):RuleResult=>({direction,pass,reason});

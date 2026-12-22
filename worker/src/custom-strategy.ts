@@ -63,7 +63,8 @@ const OPERATORS: Record<string, Set<string>> = {
 };
 const SUPPORTED_PATTERNS = new Set([
   "pinbar","engulfing","doji","hammer","marubozu","morningEvening",
-  "threeSoldiersCrows","insideOutside"
+  "threeSoldiersCrows","insideOutside","doubleTopBottom","triangleWedge","flagPennant",
+  "breakoutRetest","falseBreakout","liquiditySweep","heikenReversal"
 ]);
 const ALLOWED_SIGNAL_MODES = new Set(["auto","confirmBuy","confirmSell","filterOnly","reversal"]);
 const SUPPORTED_SOURCES = new Set(["close","open","high","low","hl2","ohlc4","ticks"]);
@@ -192,7 +193,7 @@ function paramsCompatible(rule:Rule,params:Record<string,string>):boolean{
   if(indicator==="tickRate"){expected.window=period;expected.multiplier="1.3";}
   if(indicator==="tickAcceleration"){expected.window=period;expected.multiplier="1.8";}
   if(indicator==="support"){expected.lookback="100";expected.touch="2";expected.tolerance="0.1%";}
-  if(indicator==="candlePattern"){expected.engulfing="true";expected.doji="true";expected.stars="true";}
+  if(indicator==="candlePattern"){expected.engulfing="true";expected.doji="true";expected.stars="true";expected.pinbar="true";expected.hammer="true";expected.marubozu="true";expected.dojiFilter="true";}
   if(indicator==="breakout"){expected.lookback="100";expected.retest="false";}
   if(indicator==="heikenAshi")expected.period=period;
   if(indicator==="mtfTrend"){expected.higherTf="5x";expected.strength="60";}
@@ -527,7 +528,7 @@ function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null;re
   if(ind==="volume"||ind==="tickRate"||ind==="tickAcceleration"){const series=candles.map(c=>ind==="volume"?c.volume:c.tickCount);const current=series[series.length-1],base=mean(series.slice(Math.max(0,series.length-p-1),-1))??0;const prior=series[series.length-2]??0;const params=rule.params?parseRuleParams(rule.params):null;const fallback=ind==="volume"?1.5:ind==="tickRate"?1.3:1.8;const multiplier=Number(params?.multiplier)||numericValue(rule.value,fallback);const pass=op==="rising"?current>prior:current>Math.max(0,base)*multiplier;return filter(pass,ind.toUpperCase());}
   if(ind==="candlePattern"){
     const params=rule.params?parseRuleParams(rule.params):{};
-    const candidates=[...(params?.engulfing==="true"?["engulfing"]:[]),...(params?.doji==="true"?["doji"]:[]),...(params?.stars==="true"?["morningEvening","threeSoldiersCrows"]:[])];
+    const candidates=[...(params?.pinbar==="true"?["pinbar"]:[]),...(params?.engulfing==="true"?["engulfing"]:[]),...(params?.doji==="true"||params?.dojiFilter==="true"?["doji"]:[]),...(params?.hammer==="true"?["hammer"]:[]),...(params?.marubozu==="true"?["marubozu"]:[]),...(params?.stars==="true"?["morningEvening","threeSoldiersCrows"]:[])];
     const matches=candidates.map(name=>({name,...patternMatch(name,candles)})).filter(item=>item.matched);
     const directional=matches.map(item=>item.direction).filter(d=>d!=="WAIT");
     const direction=directional.includes("CALL")&&!directional.includes("PUT")?"CALL":directional.includes("PUT")&&!directional.includes("CALL")?"PUT":"WAIT";
@@ -581,6 +582,46 @@ function patternMatch(pattern:string,candles:Candle[]):{matched:boolean;directio
   }
   if(pattern==="threeSoldiersCrows"){
     const c=candles.slice(-3),up=c.every(x=>x.close>x.open),down=c.every(x=>x.close<x.open);
+    return {matched:up||down,direction:up?"CALL":down?"PUT":"WAIT"};
+  }
+  if(pattern==="doubleTopBottom"){
+    const window=candles.slice(-40),peaks:number[]=[],troughs:number[]=[];
+    for(let i=2;i<window.length-2;i++){if(window[i].high>window[i-1].high&&window[i].high>window[i+1].high)peaks.push(window[i].high);if(window[i].low<window[i-1].low&&window[i].low<window[i+1].low)troughs.push(window[i].low);}
+    const top=peaks.slice(-2),bottom=troughs.slice(-2),tol=(Math.max(...window.map(c=>c.high))-Math.min(...window.map(c=>c.low)))*0.08;
+    if(top.length===2&&Math.abs(top[0]-top[1])<=tol)return {matched:b.close<Math.min(top[0],top[1])&&bearish,direction:"PUT"};
+    if(bottom.length===2&&Math.abs(bottom[0]-bottom[1])<=tol)return {matched:b.close>Math.max(bottom[0],bottom[1])&&bullish,direction:"CALL"};
+    return {matched:false,direction:"WAIT"};
+  }
+  if(pattern==="triangleWedge"){
+    const half=Math.floor(candles.length/2),older=candles.slice(-half*2,-half),recent=candles.slice(-half-1,-1);
+    if(!older.length||!recent.length)return {matched:false,direction:"WAIT"};
+    const oldRange=Math.max(...older.map(c=>c.high))-Math.min(...older.map(c=>c.low)),newRange=Math.max(...recent.map(c=>c.high))-Math.min(...recent.map(c=>c.low));
+    const priorHigh=Math.max(...recent.map(c=>c.high)),priorLow=Math.min(...recent.map(c=>c.low));
+    return {matched:oldRange>0&&newRange<oldRange*.7&&(b.close>priorHigh||b.close<priorLow),direction:b.close>priorHigh?"CALL":b.close<priorLow?"PUT":"WAIT"};
+  }
+  if(pattern==="flagPennant"){
+    const pole=candles.slice(-20,-8),flag=candles.slice(-8,-1);if(pole.length<5||flag.length<4)return {matched:false,direction:"WAIT"};
+    const move=pole[pole.length-1].close-pole[0].open,range=Math.max(...flag.map(c=>c.high))-Math.min(...flag.map(c=>c.low));
+    const compact=range<Math.abs(move)*.65,up=move>0&&compact&&b.close>Math.max(...flag.map(c=>c.high)),down=move<0&&compact&&b.close<Math.min(...flag.map(c=>c.low));
+    return {matched:up||down,direction:up?"CALL":down?"PUT":"WAIT"};
+  }
+  if(pattern==="breakoutRetest"){
+    const base=candles.slice(-18,-6),recent=candles.slice(-6,-1);if(base.length<5)return {matched:false,direction:"WAIT"};
+    const hi=Math.max(...base.map(c=>c.high)),lo=Math.min(...base.map(c=>c.low)),tol=(atr(candles,14)||Math.abs(b.close-b.open))*.2;
+    const up=recent.some(c=>c.close>hi)&&b.low<=hi+tol&&bullish&&b.close>hi,down=recent.some(c=>c.close<lo)&&b.high>=lo-tol&&bearish&&b.close<lo;
+    return {matched:up||down,direction:up?"CALL":down?"PUT":"WAIT"};
+  }
+  if(pattern==="falseBreakout"||pattern==="liquiditySweep"){
+    const base=candles.slice(-21,-1);if(base.length<5)return {matched:false,direction:"WAIT"};
+    const hi=Math.max(...base.map(c=>c.high)),lo=Math.min(...base.map(c=>c.low));
+    const down=b.high>hi&&b.close<hi&&bearish,up=b.low<lo&&b.close>lo&&bullish;
+    return {matched:down||up,direction:up?"CALL":down?"PUT":"WAIT"};
+  }
+  if(pattern==="heikenReversal"){
+    const t=candles.slice(-4);if(t.length<4)return {matched:false,direction:"WAIT"};
+    let haOpen=(t[0].open+t[0].close)/2,haClose=(t[0].open+t[0].high+t[0].low+t[0].close)/4;const colors:boolean[]=[];
+    for(const c of t.slice(1)){const nextClose=(c.open+c.high+c.low+c.close)/4;haOpen=(haOpen+haClose)/2;haClose=nextClose;colors.push(haClose>haOpen);}
+    const up=colors.slice(-3).filter(Boolean).length>=2&&!colors[0],down=colors.slice(-3).filter(v=>!v).length>=2&&colors[0];
     return {matched:up||down,direction:up?"CALL":down?"PUT":"WAIT"};
   }
   if(pattern==="insideOutside"){

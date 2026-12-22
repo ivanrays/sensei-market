@@ -257,14 +257,14 @@ for (const size of [16, 32, 48, 128, 256]) {
   const png = makeSenseiPng(size);
   fs.writeFileSync(path.join(root, "icon" + size + ".png"), png);
 }
-const senseiMark = \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+const senseiMark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07152f"/><stop offset="1" stop-color="#092b57"/></linearGradient><linearGradient id="line" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#08d9f4"/><stop offset="1" stop-color="#22efaa"/></linearGradient></defs>
 <rect x="4" y="4" width="120" height="120" rx="27" fill="url(#bg)" stroke="#08cce8" stroke-width="2"/>
 <path d="M35 37h56v21H43l-6 6v16l6 6h42l6 6v4H37" fill="none" stroke="url(#line)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
 <g stroke="#08d9f4" stroke-width="3"><path d="M35 51v42M59 34v45M83 45v54"/></g>
 <g fill="#22efaa"><rect x="54" y="45" width="10" height="23" rx="2"/><rect x="78" y="59" width="10" height="27" rx="2"/></g>
 <path d="M27 103 101 28m0 0-13 3m13-3-3 14" fill="none" stroke="#22efaa" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>\`;
+</svg>`;
 fs.writeFileSync(path.join(root, "branding", "sensei-mark.svg"), senseiMark + "\n");
 for (const old of ["pocket-trade-robot-hero-mark.png", "pocket-trade-robot-icon-master.png"]) {
   const oldPath = path.join(root, "branding", old);

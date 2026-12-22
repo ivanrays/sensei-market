@@ -740,7 +740,10 @@ function patternMatch(pattern:string,candles:Candle[],settings:Record<string,unk
 export function selectCustomStrategyCandles(candles:Candle[],offset:number):Candle[]|null{
   if(![0,-1,-2].includes(offset))return null;
   const closed=candles.filter(c=>c.isClosed);
-  return closed.slice(0,Math.max(0,closed.length+offset));
+  // UI contract: 0=current candle, -1=latest closed, -2=previous closed.
+  // The evaluator intentionally uses confirmed candles only, so mode 0 falls
+  // back to the latest confirmed candle until the live candle is closed.
+  return offset===-2?closed.slice(0,Math.max(0,closed.length-1)):closed;
 }
 
 export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:string;timeframe:Timeframe;candles:Candle[];now?:number;payout?:number|null;brokerClockOffsetSec?:number}):StrategySignal{

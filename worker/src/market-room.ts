@@ -559,6 +559,12 @@ export class MarketRoom {
       for (const strategyId of knownIds) {
         const builtin = STRATEGIES.find((item) => item.id === strategyId);
         const custom = customById.get(strategyId);
+        const strategyAssetMap = snapshot.strategyAssets && typeof snapshot.strategyAssets === "object" ? snapshot.strategyAssets as Record<string, unknown> : {};
+        const strategyAssetList = strategyAssetMap[strategyId];
+        if (Array.isArray(strategyAssetList) && !strategyAssetList.map((v) => String(v).trim().toUpperCase()).includes(asset.toUpperCase())) {
+          evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "STRATEGY_ASSET_SCOPE_FILTER" });
+          continue;
+        }
         if (!builtin && custom?.config && typeof custom.config === "object") {
           const cfg = custom.config as Record<string, unknown>;
           const marketType = String(cfg.marketType || "all");

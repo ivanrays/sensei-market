@@ -1,5 +1,6 @@
 import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
 import { buildSenseiEntitlement } from "./license";
+import { customStrategyEngineSupport, evaluateCustomStrategy } from "./custom-strategy";
 import { isClosedBucket } from "./candle-history";
 type Timeframe = "5s" | "15s" | "30s" | "1m" | "3m" | "5m" | "15m";
 interface NormalizedTick { symbol: string; timestamp: number; price: number; volume?: number; source: string; }
@@ -20,6 +21,11 @@ function publicStrategyCatalog(): Array<Record<string, unknown>> {
     })),
     { id: "builtin-ai", title: "Pocket TRADE ROBOT AI Analysis", name: "Pocket TRADE ROBOT AI Analysis", category: "hybrid", ai: true, premium: true, available: false, implemented: false, engineReady: false, compatibilityNote: "ORIGINAL_AI_ENGINE_NOT_INCLUDED", description: "Original vendor AI engine/model was not included in the supplied archive and is not available in this SENSEI port." },
   ];
+}
+function customStrategyCatalogItem(item: Record<string, unknown>): Record<string, unknown> {
+  const config = item.config && typeof item.config === "object" ? item.config : null;
+  const support = customStrategyEngineSupport(config);
+  return { ...item, available: support.supported, engineReady: support.supported, compatibilityNote: support.reason };
 }
 function candleKey(symbol: string, timeframe: Timeframe, time: number): string {
   return `candle:${symbol}:${timeframe}:${String(time).padStart(13, "0")}`;
@@ -69,7 +75,7 @@ export class MarketRoom {
       const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${pocketUid}:` });
       return Response.json({
         ok: true, sessionToken, entitlement: body.entitlement,
-        strategies: [...publicStrategyCatalog(), ...[...storedStrategies.values()].map((item) => ({ ...item, available: false, engineReady: false, compatibilityNote: "CUSTOM_STRATEGY_ENGINE_NOT_PORTED" }))], deletedCustomStrategyIds: [], notifications: [],
+        strategies: [...publicStrategyCatalog(), ...[...storedStrategies.values()].map(customStrategyCatalogItem)], deletedCustomStrategyIds: [], notifications: [],
         wsUrl: null
       }, { headers: { "cache-control": "no-store" } });
     }
@@ -505,8 +511,14 @@ export class MarketRoom {
       : (Array.isArray(snapshot.strategyIds) ? snapshot.strategyIds : state.strategyIds);
     const selectedIds = snapshotStrategyIds.map(String);
     const strategyIds = [...new Set(selectedIds)].filter((id) => state.strategyIds.includes(id)).slice(0, 12);
-    const knownIds = strategyIds.filter((id) => STRATEGIES.some((item) => item.id === id));
-    const missingStrategyIds = strategyIds.filter((id) => !STRATEGIES.some((item) => item.id === id));
+    const storedCustomRows = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${state.pocketUid}:` });
+    const customById = new Map([...storedCustomRows.values()].map((item) => [String(item.id ?? ""), item]));
+    const knownIds = strategyIds.filter((id) => {
+      if (STRATEGIES.some((item) => item.id === id)) return true;
+      const custom = customById.get(id);
+      return Boolean(custom && customStrategyEngineSupport(custom.config).supported);
+    });
+    const missingStrategyIds = strategyIds.filter((id) => !knownIds.includes(id));
     const rawCandles = Array.isArray(snapshot.closedCandles) ? snapshot.closedCandles.slice(-500) : [];
     const candles = rawCandles.map((raw) => {
       const candle = raw as Record<string, unknown>;
@@ -534,16 +546,20 @@ export class MarketRoom {
     const candidates: Array<{ strategyId: string; strategyName: string; result: ReturnType<typeof evaluateStrategy>; duration: number }> = [];
     if (timeframe && !staleData) {
       for (const strategyId of knownIds) {
-        const strategy = STRATEGIES.find((item) => item.id === strategyId);
-        if (!strategy || !strategy.supportedTimeframes.includes(timeframe)) {
+        const builtin = STRATEGIES.find((item) => item.id === strategyId);
+        const custom = customById.get(strategyId);
+        if (builtin && !builtin.supportedTimeframes.includes(timeframe)) {
           evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "UNSUPPORTED_TIMEFRAME" });
           continue;
         }
-        const result = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() });
+        const result = builtin
+          ? evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() })
+          : evaluateCustomStrategy(strategyId, custom?.config, { symbol: asset, timeframe, candles, now: Date.now() });
+        const strategyName = String(builtin?.name || custom?.name || custom?.title || strategyId);
         evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough, reasons: result.reasons });
         const configuredDuration = Number((snapshot.strategyDurations as Record<string, unknown> | undefined)?.[strategyId]);
         const duration = Number.isFinite(configuredDuration) && configuredDuration > 0 ? Math.min(86_400, configuredDuration) : (result.suggestedExpirySeconds ?? state.duration);
-        if (result.direction !== "WAIT" && duration > 0 && result.dataThrough > 0) candidates.push({ strategyId, strategyName: strategy.name, result, duration });
+        if (result.direction !== "WAIT" && duration > 0 && result.dataThrough > 0) candidates.push({ strategyId, strategyName, result, duration });
       }
     }
     if (staleData) {

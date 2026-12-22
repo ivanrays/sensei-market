@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { MarketRoom } from "../worker/src/market-room";
+
+// Cloudflare Workers provides WebSocket.OPEN; Node's Vitest environment does not.
+beforeAll(() => vi.stubGlobal("WebSocket", { OPEN: 1 }));
+afterAll(() => vi.unstubAllGlobals());
 
 function makeCandles() {
   const minute = 60_000;

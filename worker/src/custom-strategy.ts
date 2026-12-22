@@ -406,7 +406,7 @@ function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null}={
     const params=rule.params?parseRuleParams(rule.params):null,cloud=ichimokuCloud(candles,Number(params?.tenkan)||9,Number(params?.kijun)||26,Number(params?.senkou)||52);
     if(!cloud)return result("WAIT",false,"ICHIMOKU_HISTORY");
     if(op==="above")return filter(last>cloud.cloudHigh);if(op==="below")return filter(last<cloud.cloudLow);
-    if(op==="crossUp"||op==="crossDown"){const d=crossover(cloud.tenkan,cloud.kijun,ema(values.slice(0,-1),9)??cloud.tenkan,ema(values.slice(0,-1),26)??cloud.kijun);return result(op==="crossUp"&&d==="CALL"?"CALL":op==="crossDown"&&d==="PUT"?"PUT":"WAIT");}
+    if(op==="crossUp"||op==="crossDown"){const prior=ichimokuCloud(candles.slice(0,-1),Number(params?.tenkan)||9,Number(params?.kijun)||26,Number(params?.senkou)||52);if(!prior)return result("WAIT",false,"ICHIMOKU_HISTORY");const d=crossover(cloud.tenkan,cloud.kijun,prior.tenkan,prior.kijun);return result(op==="crossUp"&&d==="CALL"?"CALL":op==="crossDown"&&d==="PUT"?"PUT":"WAIT");}
     return result(last>cloud.cloudHigh?"CALL":last<cloud.cloudLow?"PUT":"WAIT");
   }
   if(ind==="pivot"){
@@ -425,8 +425,8 @@ function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null}={
     return result(high!=null&&last>high?"CALL":low!=null&&last<low?"PUT":"WAIT");
   }
   if(ind==="zigzag"){
-    const depth=12,deviation=0.05,window=candles.slice(-depth),swingHigh=Math.max(...window.map(c=>c.high)),swingLow=Math.min(...window.map(c=>c.low));
-    return result(last>=swingLow*(1+deviation)?"CALL":last<=swingHigh*(1-deviation)?"PUT":"WAIT");
+    const depth=12,deviation=0.05,window=candles.slice(-depth),origin=window[0]?.close??last,change=origin?(last-origin)/origin:0;
+    return result(change>=deviation?"CALL":change<=-deviation?"PUT":"WAIT");
   }
   if(ind==="trendline"){
     const lookback=Math.min(100,Math.max(10,p)),window=candles.slice(-lookback),upper=regression(window.map(c=>c.high)),lower=regression(window.map(c=>c.low));
@@ -436,10 +436,11 @@ function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null}={
     return result(nearSupport&&!nearResistance?"CALL":nearResistance&&!nearSupport?"PUT":"WAIT");
   }
   if(ind==="falseBreakout"||ind==="liquidity"||ind==="retest"){
-    const lookback=ind==="liquidity"?50:100,window=candles.slice(-(lookback+2),-1),hi=Math.max(...window.map(c=>c.high)),lo=Math.min(...window.map(c=>c.low)),c=candles[candles.length-1],prior=candles[candles.length-2],tol=Math.max(last*0.001,(atr(candles,14)||0)*0.1);
+    const lookback=ind==="liquidity"?50:100,reference=candles.slice(-(lookback+2),-2),recent=candles.slice(-7,-2),hi=Math.max(...reference.map(c=>c.high)),lo=Math.min(...reference.map(c=>c.low)),c=candles[candles.length-1],prior=candles[candles.length-2],tol=Math.max(last*0.001,(atr(candles,14)||0)*0.1);
+    if(!reference.length)return result("WAIT",false,"STRUCTURE_HISTORY");
     if(ind==="falseBreakout")return result(prior.high>hi&&prior.close<=hi&&c.close<hi?"PUT":prior.low<lo&&prior.close>=lo&&c.close>lo?"CALL":"WAIT");
     if(ind==="liquidity")return result(c.low<lo&&c.close>lo?"CALL":c.high>hi&&c.close<hi?"PUT":"WAIT");
-    const brokeUp=window.slice(-6).some(x=>x.close>hi),brokeDown=window.slice(-6).some(x=>x.close<lo);
+    const brokeUp=recent.some(x=>x.close>hi),brokeDown=recent.some(x=>x.close<lo);
     return result(brokeUp&&c.low<=hi+tol&&c.close>hi?"CALL":brokeDown&&c.high>=lo-tol&&c.close<lo?"PUT":"WAIT");
   }
   if(ind==="orderBlock"){

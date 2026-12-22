@@ -39,6 +39,18 @@ export class MarketRoom {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
+    if (url.pathname === "/license/premium/devices" && request.method === "GET") {
+      const pocketUid = String(url.searchParams.get("pocketUid") ?? "").trim();
+      if (!/^[A-Za-z0-9._-]{1,128}$/.test(pocketUid)) return Response.json({ error: "INVALID_POCKET_UID" }, { status: 400 });
+      const rows = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:device:${pocketUid}:` });
+      const devices = [...rows.values()].sort((x, y) => Number(y.lastSeenAt ?? 0) - Number(x.lastSeenAt ?? 0));
+      const withStatus = await Promise.all(devices.map(async (device) => ({
+        ...device,
+        premium: await this.state.storage.get<boolean>(`license:premium:${pocketUid}:${String(device.installationId ?? "")}`) === true
+      })));
+      return Response.json({ ok: true, devices: withStatus }, { headers: { "cache-control": "no-store" } });
+    }
+
     if (url.pathname === "/license/premium/check" && request.method === "GET") {
       const pocketUid = String(url.searchParams.get("pocketUid") ?? "").trim();
       const installationId = String(url.searchParams.get("installationId") ?? "").trim();
@@ -68,6 +80,7 @@ export class MarketRoom {
       if (!pocketUid || !installationId || !body.entitlement) return Response.json({ error: "Invalid bootstrap payload" }, { status: 400 });
       const sessionToken = `sensei_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
       const now = Date.now();
+      await this.state.storage.put(`license:device:${pocketUid}:${installationId}`, { pocketUid, installationId, firstSeenAt: now, lastSeenAt: now });
       await this.state.storage.put(`license:session:${sessionToken}`, {
         pocketUid, installationId, entitlement: body.entitlement, premiumAllowlisted: body.premiumAllowlisted === true, createdAt: now, lastSeenAt: now
       });

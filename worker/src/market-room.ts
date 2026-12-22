@@ -495,7 +495,7 @@ export class MarketRoom {
     const asset = String(snapshot.asset ?? snapshot.symbol ?? "").trim().slice(0, 120);
     const snapshotRevision = Number(snapshot.subscriptionRevision ?? state.revision);
     const snapshotKey = String(snapshot.snapshotKey ?? "").slice(0, 256);
-    if (!snapshotId || !/^[A-Z]{6}(?:_otc)?$/.test(asset) || !state.assets.includes(asset)) {
+    if (!snapshotId || !/^#?[A-Z0-9][A-Z0-9._-]{0,119}$/i.test(asset) || !state.assets.includes(asset)) {
       socket.send(JSON.stringify({ type: "market_ack", ok: false, code: "INVALID_MARKET_SNAPSHOT", snapshotId: snapshotId || null, asset: asset || null }));
       return;
     }

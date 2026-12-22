@@ -93,7 +93,7 @@ export default {
     // Owner-only Premium device lookup. The token is accepted only in the Authorization header.
     if (url.pathname === "/api/internal/premium/devices" && request.method === "GET") {
       const configuredToken = env.SENSEI_ADMIN_TOKEN ?? "";
-      const suppliedToken = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const suppliedToken = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       if (configuredToken.length < 24 || !constantTimeEqual(suppliedToken, configuredToken)) return json({ error: "Unauthorized" }, 401);
       const pocketUid = String(url.searchParams.get("pocketUid") ?? "").trim();
       if (!/^[A-Za-z0-9._-]{1,128}$/.test(pocketUid)) return json({ error: "INVALID_POCKET_UID" }, 400);

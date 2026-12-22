@@ -44,11 +44,10 @@ jobs:
           node --check source/content.js
           node --check source/page-bridge.js
           node -e "const m=require('./source/manifest.json'); if(m.manifest_version!==3 || !m.background?.service_worker) process.exit(1)"
-          cd source && zip -qr ../SENSEI-ORIGINAL-EXTENSION-TEST.zip .
       - name: Upload installable MV3 test archive
         uses: actions/upload-artifact@v4
         with:
           name: SENSEI-ORIGINAL-EXTENSION-TEST
-          path: SENSEI-ORIGINAL-EXTENSION-TEST.zip
+          path: source/
           if-no-files-found: error
           retention-days: 14

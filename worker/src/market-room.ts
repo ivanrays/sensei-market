@@ -1,6 +1,6 @@
 import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
 import { buildSenseiEntitlement } from "./license";
-import { customStrategyEngineSupport, evaluateCustomStrategy } from "./custom-strategy";
+import { customStrategyEngineSupport, evaluateCustomStrategy, selectCustomStrategyCandles } from "./custom-strategy";
 import { isClosedBucket } from "./candle-history";
 type Timeframe = "5s" | "10s" | "15s" | "30s" | "1m" | "2m" | "3m" | "5m" | "10m" | "15m" | "30m" | "1h" | "4h" | "1d";
 interface NormalizedTick { symbol: string; timestamp: number; price: number; volume?: number; source: string; }
@@ -703,12 +703,12 @@ export class MarketRoom {
           const customConfig = custom.config as Record<string, unknown>;
           const offsetMap = snapshot.strategyCandleOffsets && typeof snapshot.strategyCandleOffsets === "object" ? snapshot.strategyCandleOffsets as Record<string, unknown> : {};
           const candleOffset = Number(offsetMap[strategyId] ?? customConfig.candleOffset ?? (customConfig.candleMode === "current" ? 0 : -1));
-          if (candleOffset === 0 && !currentCandle) {
-            evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "CURRENT_CANDLE_MISSING" });
+          const selectedCandles = selectCustomStrategyCandles(candles, candleOffset);
+          if (!selectedCandles) {
+            evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "INVALID_CANDLE_OFFSET" });
             continue;
           }
-          if (candleOffset === 0 && currentCandle) strategyCandles = [...candles.filter((c) => c.timestamp !== currentCandle!.timestamp), currentCandle];
-          else if (candleOffset === -2) strategyCandles = candles.slice(0, -1);
+          strategyCandles = selectedCandles;
         }
         const result = builtin
           ? evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() })

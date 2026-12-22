@@ -549,7 +549,14 @@ export class MarketRoom {
     }
     const latestCandle = candles[candles.length - 1];
     const candleDurationMs = timeframe ? FRAME_MS[timeframe] : 60_000;
-    const dataAgeMs = latestCandle ? Date.now() - (latestCandle.timestamp + candleDurationMs) : null;
+    // Pocket Option candle timestamps use broker time. Compare them with the same clock
+    // used by the page bridge; otherwise a legitimate broker offset can mark fresh
+    // 5s/15s candles stale and suppress every strategy evaluation.
+    const rawBrokerOffsetSec = Number(snapshot.brokerClockOffsetSec);
+    const brokerClockOffsetMs = Number.isFinite(rawBrokerOffsetSec)
+      ? Math.max(-86_400, Math.min(86_400, rawBrokerOffsetSec)) * 1_000
+      : 0;
+    const dataAgeMs = latestCandle ? (Date.now() + brokerClockOffsetMs) - (latestCandle.timestamp + candleDurationMs) : null;
     const staleLimitMs = candleDurationMs * 2;
     const staleData = dataAgeMs === null || dataAgeMs > staleLimitMs || dataAgeMs < -staleLimitMs;
     socket.send(JSON.stringify({ type: "market_ack", ok: true, accepted: true, snapshotId, asset, snapshotKey }));

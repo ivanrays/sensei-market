@@ -738,7 +738,7 @@ function patternMatch(pattern:string,candles:Candle[],settings:Record<string,unk
 }
 
 export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:string;timeframe:Timeframe;candles:Candle[];now?:number;payout?:number|null;brokerClockOffsetSec?:number}):StrategySignal{
-  const config=(raw&&typeof raw==="object"?raw:{}) as Config,support=customStrategyEngineSupport(raw),candles=context.candles,closedCandles=context.candles.filter(c=>c.isClosed),last=candles[candles.length-1];
+  const config=(raw&&typeof raw==="object"?raw:{}) as Config,support=customStrategyEngineSupport(raw),closedCandles=context.candles.filter(c=>c.isClosed),candles=closedCandles,last=closedCandles[closedCandles.length-1];
   const empty=(reason:string):StrategySignal=>({strategyId:id,symbol:context.symbol,direction:"WAIT",score:0,chartTimeframe:context.timeframe,suggestedExpirySeconds:null,reasons:[reason],evaluatedAt:context.now??Date.now(),dataThrough:last?.timestamp??0});
   if(!support.supported)return empty(support.reason||"CUSTOM_STRATEGY_UNSUPPORTED");
   const now=new Date((context.now??Date.now())+(Number(context.brokerClockOffsetSec)||0)*1000);

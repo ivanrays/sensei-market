@@ -19,7 +19,7 @@ function publicStrategyCatalog(): Array<Record<string, unknown>> {
         ? "SENSEI-compatible implementation. Original vendor strategy algorithm was not included in the supplied extension archive; this is an explicitly labeled SENSEI adaptation."
         : "Native SENSEI strategy engine.",
     })),
-    { id: "builtin-ai", title: "Pocket TRADE ROBOT AI Analysis", name: "Pocket TRADE ROBOT AI Analysis", category: "hybrid", ai: true, premium: true, available: false, implemented: false, engineReady: false, compatibilityNote: "ORIGINAL_AI_ENGINE_NOT_INCLUDED", description: "Original vendor AI engine/model was not included in the supplied archive and is not available in this SENSEI port." },
+    { id: "builtin-ai", title: "SENSEI AI Analysis", name: "SENSEI AI Analysis", category: "hybrid", ai: true, premium: true, available: false, implemented: false, engineReady: false, compatibilityNote: "AI_ENGINE_NOT_INCLUDED", description: "The original AI model was not included in the supplied archive; SENSEI AI analysis is not available in this build." },
   ];
 }
 function customStrategyCatalogItem(item: Record<string, unknown>): Record<string, unknown> {

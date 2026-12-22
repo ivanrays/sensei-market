@@ -73,6 +73,10 @@ dashboard = dashboard
   .replaceAll("TradeRobotSoftwareSupport", "senseiwip")
   .replaceAll("Support@t.me/senseiwip", "@senseiwip")
   .replaceAll("Support@pockettraderobot.ru", "@senseiwip");
+dashboard = replaceRequired(dashboard,
+  '</div></nav>\n<nav class="nav referralNav"',
+  '</div><button class="tab mobileOnlyNav" data-tab="premium" type="button"><span aria-hidden="true">♛</span><b>Premium</b></button><button class="tab mobileOnlyNav" data-tab="referral" type="button"><span aria-hidden="true">◎</span><b>Рефералы</b></button></nav>\n<nav class="nav referralNav"',
+  "mobile Premium and referral navigation");
 write("dashboard.html", dashboard);
 
 let dashboardJs = read("dashboard.js");
@@ -229,6 +233,7 @@ for (const locale of ["ru", "en", "es", "hi", "ar"]) {
 // touch-first single-column workspace on phones, with a horizontally scrollable
 // bottom navigation. No dashboard IDs or business logic are changed.
 const mobileCss = `
+.mobileOnlyNav{display:none!important}
 @media (max-width: 760px) {
   html, body {
     width: 100% !important; min-width: 0 !important; max-width: 100% !important;
@@ -283,6 +288,7 @@ const mobileCss = `
     text-overflow: ellipsis; white-space: nowrap;
   }
   .sidebar .tab small { display: none !important; }
+  .sidebar .mobileOnlyNav { display: grid !important; }
   .sidebar .tab.active { box-shadow: inset 0 2px 0 var(--cyan), 0 0 15px rgba(18,217,239,.08) !important; }
   .header {
     min-height: 62px !important; padding: 10px 12px !important; gap: 8px;

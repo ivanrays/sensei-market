@@ -263,11 +263,11 @@ describe("custom strategy engine", () => {
   it("does not claim readiness for indicators the evaluator cannot execute", () => {
     const config = {
       timeframe: 60, expiration: 60, mtf: "off",
-      rules: [{ indicator: "chartPattern", operator: "signal", period: 100 }]
+      rules: [{ indicator: "headShoulders", operator: "signal", period: 100 }]
     };
     expect(customStrategyEngineSupport(config)).toMatchObject({
       supported: false,
-      reason: "CUSTOM_STRATEGY_INDICATOR_NOT_SUPPORTED:chartPattern"
+      reason: "CUSTOM_STRATEGY_INDICATOR_NOT_SUPPORTED:headShoulders"
     });
   });
 });

@@ -66,6 +66,8 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
   if (!["all","any","score","groups"].includes(String(config.logic || "score"))) return { supported: false, reason: "CUSTOM_STRATEGY_LOGIC_NOT_SUPPORTED" };
   if (!["both","buy","sell","call","put"].includes(String(config.direction || "both"))) return { supported: false, reason: "CUSTOM_STRATEGY_DIRECTION_NOT_SUPPORTED" };
   if (!["all","live","otc"].includes(String(config.marketType || "all"))) return { supported: false, reason: "CUSTOM_STRATEGY_MARKET_TYPE_NOT_SUPPORTED" };
+  const candleOffset=Number(config.candleOffset ?? (config.candleMode==="current"?0:-1));
+  if(![0,-1,-2].includes(candleOffset))return {supported:false,reason:"CUSTOM_STRATEGY_CANDLE_OFFSET_NOT_SUPPORTED"};
   for (const rule of config.rules) {
     const indicator = String(rule?.indicator || "");
     if (!OPERATORS[indicator]) return { supported: false, reason: "CUSTOM_STRATEGY_INDICATOR_NOT_SUPPORTED:" + (indicator || "unknown") };

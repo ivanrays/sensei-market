@@ -92,7 +92,7 @@ export class MarketRoom {
       session.lastSeenAt = Date.now();
       await this.state.storage.put(key, session);
       const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${session.pocketUid}:` });
-      return Response.json({ ok: true, entitlement: session.entitlement, strategies: [...publicStrategyCatalog(), ...[...storedStrategies.values()].map((item) => ({ ...item, available: false, engineReady: false, compatibilityNote: "CUSTOM_STRATEGY_ENGINE_NOT_PORTED" }))], deletedCustomStrategyIds: [], notifications: [] }, {
+      return Response.json({ ok: true, entitlement: session.entitlement, strategies: [...publicStrategyCatalog(), ...[...storedStrategies.values()].map(customStrategyCatalogItem)], deletedCustomStrategyIds: [], notifications: [] }, {
         headers: { "cache-control": "no-store" }
       });
     }
@@ -504,7 +504,7 @@ export class MarketRoom {
       return;
     }
     const period = Number(snapshot.evaluationPeriod ?? snapshot.period ?? state.period);
-    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 30: "30s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
+    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 10: "10s", 15: "15s", 30: "30s", 60: "1m", 120: "2m", 180: "3m", 300: "5m", 600: "10m", 900: "15m", 1800: "30m", 3600: "1h", 14400: "4h", 86400: "1d" };
     const timeframe = timeframeBySeconds[period];
     const snapshotStrategyIds = Array.isArray(snapshot.evaluationStrategyIds)
       ? snapshot.evaluationStrategyIds

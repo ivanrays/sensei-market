@@ -84,7 +84,14 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
   const unsupportedPattern = patterns.find((item) => !SUPPORTED_PATTERNS.has(String(item)));
   if (unsupportedPattern) return { supported: false, reason: "CUSTOM_STRATEGY_PATTERN_NOT_SUPPORTED:" + String(unsupportedPattern) };
   if (config.logic === "groups" && config.rules.some((rule) => !String(rule.group || "").trim())) return { supported: false, reason: "CUSTOM_STRATEGY_GROUP_LABEL_REQUIRED" };
-  if (config.patternSettings && (config.patternSettings.role && !["confirm","primary","filter"].includes(config.patternSettings.role))) return { supported: false, reason: "CUSTOM_STRATEGY_PATTERN_ROLE_NOT_SUPPORTED" };
+  if (config.patternSettings) {
+    const ps=config.patternSettings;
+    if (ps.role && !["confirm","primary","filter"].includes(ps.role)) return { supported: false, reason: "CUSTOM_STRATEGY_PATTERN_ROLE_NOT_SUPPORTED" };
+    if ((ps.searchMode && ps.searchMode!=="auto") || (ps.lookback!=null&&Number(ps.lookback)!==100) || (ps.touches!=null&&Number(ps.touches)!==2)
+      || (ps.tolerance!=null&&Number(ps.tolerance)!==25) || (ps.confirmation&&ps.confirmation!=="breakout")
+      || (ps.strength!=null&&Number(ps.strength)!==60) || ps.freshOnly===false)
+      return { supported: false, reason: "CUSTOM_STRATEGY_PATTERN_SETTINGS_NOT_SUPPORTED" };
+  }
   return { supported: true, reason: null };
 }
 

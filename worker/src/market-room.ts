@@ -610,7 +610,11 @@ export class MarketRoom {
     // Persist authenticated Pocket Option page data into the shared market store.
     // The extension's own session-authenticated snapshot is the live source; no
     // separate collector token or Android companion app is required.
-    if (timeframe && !staleData) {
+    if (timeframe) {
+      // Seed candle history only from a fresh chart snapshot. A stale candle
+      // batch must not overwrite history, but a separately fresh last tick can
+      // still refresh the live quote and the shared stream.
+      if (!staleData) {
       const historyMarkerKey = `market:history-seeded:${asset}:${timeframe}`;
       const historyMarker = await this.state.storage.get<number>(historyMarkerKey);
       const historyToStore = historyMarker == null
@@ -633,6 +637,7 @@ export class MarketRoom {
       if (historyToStore.length) {
         const newestHistoryTime = Math.max(...historyToStore.map((candle) => candle.timestamp));
         await this.state.storage.put(historyMarkerKey, Math.max(historyMarker ?? 0, newestHistoryTime));
+      }
       }
 
       const rawLastTickTime = Number(snapshot.lastTickTime);

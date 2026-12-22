@@ -437,6 +437,66 @@ const mobileCss = `
   table { min-width: 560px; }
   .appFooter { margin: 10px 10px 12px !important; }
 }
+  /* SENSEI mobile trade cockpit: clearer hierarchy for touch use. */
+  #view-trade .autoMainCard {
+    border: 1px solid rgba(30,214,238,.28) !important;
+    background: linear-gradient(155deg, rgba(10,29,59,.98), rgba(5,13,31,.98)) !important;
+    box-shadow: 0 14px 36px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.035);
+  }
+  #view-trade .autoMainCard > .sectionHead { align-items: center !important; }
+  #view-trade .autoMainCard .eyebrow,
+  #view-strategies .builderStepTitle > div > small { color: #80a9c8 !important; }
+  #view-trade .autoState {
+    min-height: 58px; padding: 12px 13px !important; margin: 12px 0 15px !important;
+    border: 1px solid rgba(130,160,190,.18); border-radius: 12px;
+    background: rgba(3,10,25,.58);
+  }
+  #view-trade .autoConfigBlock {
+    padding: 13px !important; margin-top: 12px !important;
+    border: 1px solid rgba(102,155,190,.17) !important;
+    border-radius: 13px !important; background: rgba(5,15,34,.72) !important;
+  }
+  #view-trade .autoConfigBlockHead { gap: 9px !important; align-items: flex-start !important; }
+  #view-trade .autoConfigBlockHead em { white-space: nowrap; }
+  #view-trade .autoConfigBlock label,
+  #view-trade .riskLimitsBlock label { min-width: 0 !important; }
+  #view-trade .autoConfigBlock input,
+  #view-trade .autoConfigBlock select,
+  #view-trade .riskLimitsBlock input,
+  #view-trade .martingaleControls select {
+    width: 100% !important; border-radius: 10px !important;
+    background-color: #091a35 !important; border-color: rgba(89,163,201,.28) !important;
+  }
+  #view-trade #saveAutoTrade {
+    position: relative; margin-top: 14px !important; min-height: 48px !important;
+    border-radius: 12px !important; font-weight: 800; letter-spacing: .01em;
+  }
+  #view-trade .riskCard {
+    border: 1px solid rgba(255,180,90,.18) !important;
+    background: linear-gradient(155deg, rgba(31,25,32,.96), rgba(9,15,31,.98)) !important;
+  }
+  #view-trade .riskLimitsBlock, #view-trade .martingalePanel {
+    padding: 12px !important; border-radius: 12px !important;
+    background: rgba(4,11,26,.58) !important; border: 1px solid rgba(255,255,255,.07);
+  }
+  #view-strategies .strategySubnav {
+    position: sticky; top: 61px; z-index: 18; padding: 5px 0 8px;
+    background: rgba(4,9,25,.96); backdrop-filter: blur(12px);
+  }
+  #view-strategies .strategyPanel .card,
+  #view-strategies .builderWorkspace .card {
+    border: 1px solid rgba(49,190,220,.16) !important;
+    background: linear-gradient(155deg, rgba(9,24,49,.97), rgba(5,12,29,.98)) !important;
+  }
+  #view-strategies .builderStep {
+    padding: 13px !important; border-radius: 12px;
+    background: rgba(3,10,25,.48); border: 1px solid rgba(91,154,190,.13);
+  }
+  #view-strategies .builderStepTitle { align-items: flex-start !important; gap: 10px !important; }
+  #view-strategies .builderStepTitle > span {
+    flex: 0 0 29px; width: 29px; height: 29px; display: grid; place-items: center;
+    border-radius: 9px; background: rgba(20,207,230,.12); color: #4de4f0;
+  }
 @media (max-width: 390px) {
   .header h2 { font-size: 15px !important; }
   .headerActions .usageBadge, .headerActions .planPill { display: none !important; }

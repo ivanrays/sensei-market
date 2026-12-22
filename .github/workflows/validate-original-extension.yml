@@ -4,7 +4,7 @@ on:
   push:
     branches: [pocket-trade-robot-port]
   pull_request:
-    branches: [main]
+    branches: [main, pocket-trade-robot-port]
 
 permissions:
   contents: read
@@ -35,8 +35,8 @@ jobs:
       - name: Syntax and manifest checks
         run: |
           for f in server-client.js page-bridge.js background.js content.js dashboard.js; do node --check "source/$f"; done
-          node -e "const m=require('./source/manifest.json'); if(m.manifest_version!==3 || m.background?.service_worker!=='background.js') process.exit(1); if(m.host_permissions.some(x=>/pockettraderobot|remote\.pocket|cache\.pocket/i.test(x))) process.exit(2); console.log('MV3 manifest OK')"
-          ! grep -R -E 'api\.pockettraderobot\.online|ws\.pockettraderobot\.online|remote\.pockettraderobot\.online|cache\.pockettraderobot\.online|cashe\.pockettraderobot\.online' source/{server-client.js,page-bridge.js,background.js,content.js,manifest.json}
+          node -e "const m=require('./source/manifest.json'); if(m.manifest_version!==3 || m.background?.service_worker!=='background.js') process.exit(1); if(m.host_permissions.some(x=>/pockettraderobot|remote\\.pocket|cache\\.pocket/i.test(x))) process.exit(2); console.log('MV3 manifest OK')"
+          ! grep -R -E 'api\\.pockettraderobot\\.online|ws\\.pockettraderobot\\.online|remote\\.pockettraderobot\\.online|cache\\.pockettraderobot\\.online|cashe\\.pockettraderobot\\.online' source/{server-client.js,page-bridge.js,background.js,content.js,manifest.json}
           test -f source/SENSEI_PORT_STATUS.txt
           cd source && zip -qr ../SENSEI-ORIGINAL-EXTENSION-TEST.zip .
       - name: Upload SENSEI extension test package

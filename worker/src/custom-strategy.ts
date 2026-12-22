@@ -18,10 +18,7 @@ const OPERATORS: Record<string, Set<string>> = {
   hma: new Set(["above","below","crossUp","crossDown","rising","falling"]),
   dema: new Set(["above","below","crossUp","crossDown","rising","falling"]),
   tema: new Set(["above","below","crossUp","crossDown","rising","falling"]),
-  vwap: new Set(["above","below","crossUp","crossDown"]),
   rsi: new Set(["signal","above","below","turnsUp","turnsDown"]),
-  stochastic: new Set(["signal","crossUp","crossDown","turnsUp","turnsDown"]),
-  stochRsi: new Set(["signal","crossUp","crossDown","turnsUp","turnsDown"]),
   macd: new Set(["signal","above","below","crossUp","crossDown","rising","falling"]),
   awesome: new Set(["signal","above","below","rising","falling"]),
   momentum: new Set(["signal","above","below","rising","falling"]),
@@ -30,7 +27,6 @@ const OPERATORS: Record<string, Set<string>> = {
   williams: new Set(["signal","above","below","turnsUp","turnsDown"]),
   adx: new Set(["above","rising","falling","signal"]),
   bollinger: new Set(["signal","above","below"]),
-  keltner: new Set(["signal","above","below"]),
   donchian: new Set(["signal","above","below"]),
   atr: new Set(["above","below","rising","falling"]),
   stddev: new Set(["above","below","rising","falling"]),
@@ -44,7 +40,6 @@ const OPERATORS: Record<string, Set<string>> = {
   priceAction: new Set(["signal"]),
   support: new Set(["signal","above","below"]),
   breakout: new Set(["signal","above","below"]),
-  marketRegime: new Set(["signal"])
 };
 const SUPPORTED_PATTERNS = new Set([
   "pinbar","engulfing","doji","hammer","marubozu","morningEvening",
@@ -77,7 +72,12 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
     const tf = String(rule?.timeframe || "current").toLowerCase();
     if (!["current","same","same_tf","analysis",String(seconds)].includes(tf)) return { supported: false, reason: "CUSTOM_STRATEGY_MULTI_TIMEFRAME_RULE_NOT_SUPPORTED" };
     if (rule?.params) {
-      try { JSON.parse(rule.params); } catch { return { supported: false, reason: "CUSTOM_STRATEGY_RULE_PARAMS_INVALID" }; }
+      if (indicator === "candleSequence") {
+        try { const parsed=JSON.parse(rule.params); if (!Array.isArray(parsed?.candles)) return { supported:false,reason:"CUSTOM_STRATEGY_SEQUENCE_PARAMS_INVALID" }; }
+        catch { return { supported: false, reason: "CUSTOM_STRATEGY_RULE_PARAMS_INVALID" }; }
+      } else if (!/^[a-zA-Z][a-zA-Z0-9]*\s*=\s*[^,]+(?:\s*,\s*[a-zA-Z][a-zA-Z0-9]*\s*=\s*[^,]+)*$/.test(rule.params.trim())) {
+        return { supported: false, reason: "CUSTOM_STRATEGY_RULE_PARAMS_INVALID" };
+      }
     }
   }
   const patterns = Array.isArray(config.patterns) ? config.patterns : [];
@@ -243,7 +243,6 @@ function evaluateRule(rule:Rule,candles:Candle[]):RuleResult{
   }
   if(ind==="atr"){const v=atr(candles,p),pv=atr(candles.slice(0,-1),p);if(v==null||pv==null)return result("WAIT",false,"ATR_HISTORY");if(op==="rising")return filter(v>pv);if(op==="falling")return filter(v<pv);return filter(op==="above"?v>numericValue(rule.value,0):op==="below"?v<numericValue(rule.value,0):v>pv,"ATR_FILTER");}
   if(ind==="stddev"){const v=stddev(values,p),pv=stddev(values.slice(0,-1),p);if(v==null||pv==null)return result("WAIT",false,"STDDEV_HISTORY");return filter(op==="rising"?v>pv:op==="falling"?v<pv:op==="above"?v>numericValue(rule.value,0):v<numericValue(rule.value,0),"STDDEV_FILTER");}
-  if(ind==="vwap"){const t=candles.slice(-p),volume=t.reduce((n,c)=>n+c.volume,0);if(!volume)return result("WAIT",false,"VWAP_VOLUME_UNAVAILABLE");const v=t.reduce((n,c)=>n+((c.high+c.low+c.close)/3)*c.volume,0)/volume;const d=op==="crossUp"||op==="crossDown"?crossover(last,v,prev,values[values.length-2]):compareDirection(last,v);return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);}
   if(ind==="obv"){const s=obvSeries(candles);if(s.length<2)return result("WAIT",false,"OBV_HISTORY");const d=op==="crossUp"||op==="crossDown"?crossover(s[s.length-1],0,s[s.length-2],0):compareDirection(s[s.length-1],s[s.length-2]);return op==="rising"||op==="falling"?filter(op==="rising"?s[s.length-1]>s[s.length-2]:s[s.length-1]<s[s.length-2]):result(d);}
   if(ind==="volume"||ind==="tickRate"||ind==="tickAcceleration"){const series=candles.map(c=>ind==="volume"?c.volume:c.tickCount);const current=series[series.length-1],base=mean(series.slice(Math.max(0,series.length-p-1),-1))??0;const prior=series[series.length-2]??0;const pass=op==="rising"?current>prior:current>Math.max(0,base)*numericValue(rule.value,1);return filter(pass,ind.toUpperCase());}
   if(ind==="candlePattern"){const d=candlePatternDirection(candles);return result(d);}
@@ -251,7 +250,6 @@ function evaluateRule(rule:Rule,candles:Candle[]):RuleResult{
   if(ind==="heikenAshi"){const t=candles.slice(-4);if(t.length<3)return result("WAIT",false,"HA_HISTORY");let ho=(t[0].open+t[0].close)/2,hc=(t[0].open+t[0].high+t[0].low+t[0].close)/4;for(const c of t.slice(1)){const nc=(c.open+c.high+c.low+c.close)/4;ho=(ho+hc)/2;hc=nc;}return result(hc>ho?"CALL":hc<ho?"PUT":"WAIT");}
   if(ind==="priceAction"){const t=candles.slice(-3);if(t.length<3)return result("WAIT",false,"PRICE_ACTION_HISTORY");const up=t[2].high>t[1].high&&t[2].low>t[1].low,down=t[2].high<t[1].high&&t[2].low<t[1].low;return result(up?"CALL":down?"PUT":"WAIT");}
   if(ind==="support"||ind==="breakout"){const t=candles.slice(-p);if(t.length<5)return result("WAIT",false,"LEVEL_HISTORY");const prevs=t.slice(0,-1),hi=Math.max(...prevs.map(c=>c.high)),lo=Math.min(...prevs.map(c=>c.low)),vol=atr(candles,Math.min(14,p))??Math.abs(last-prev);if(ind==="breakout")return result(last>hi?"CALL":last<lo?"PUT":"WAIT");const ns=last-lo<=vol*.2&&last>=lo,nr=hi-last<=vol*.2&&last<=hi;return result(ns&&!nr?"CALL":nr&&!ns?"PUT":"WAIT");}
-  if(ind==="marketRegime"){const a=adxApprox(candles,p),v=atr(candles,p);if(!a||v==null)return result("WAIT",false,"REGIME_HISTORY");const regime=a.adx>25?"trend":a.adx<15?"range":"impulse";const desired=String(rule.value||"trend").toLowerCase();return filter(desired==="any"||desired===regime,"MARKET_REGIME");}
   return result("WAIT",false,"UNSUPPORTED_RULE");
 }
 

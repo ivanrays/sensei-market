@@ -56,7 +56,7 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
   const mtf=String(config.mtf||"off");
   if(mtf!=="off"){
     const mtfSeconds=mtf==="2x"?seconds*2:mtf==="5x"?seconds*5:Number(TIMEFRAME_SECONDS[mtf]||0);
-    if(!mtfSeconds||!Object.values(TIMEFRAME_SECONDS).includes(mtfSeconds)||mtfSeconds<=seconds)return {supported:false,reason:"CUSTOM_STRATEGY_MTF_TIMEFRAME_UNSUPPORTED"};
+    if(!mtfSeconds||mtfSeconds<=seconds||mtfSeconds%seconds!==0)return {supported:false,reason:"CUSTOM_STRATEGY_MTF_TIMEFRAME_UNSUPPORTED"};
   }
   if (config.usesAi === true || config.newsFilter === true || String(config.session || "any") !== "any") return { supported: false, reason: "CUSTOM_STRATEGY_EXTERNAL_FILTER_NOT_SUPPORTED" };
   if (!["off","confirm","required"].includes(String(config.tickAcceleration || "off"))) return { supported: false, reason: "CUSTOM_STRATEGY_TICK_FILTER_NOT_SUPPORTED" };
@@ -74,7 +74,7 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
     if (rule?.source && !SUPPORTED_SOURCES.has(String(rule.source))) return { supported: false, reason: "CUSTOM_STRATEGY_PRICE_SOURCE_NOT_SUPPORTED:" + rule.source };
     const tf = String(rule?.timeframe || "current").toLowerCase();
     const ruleSeconds=tf==="current"||tf==="same"||tf==="same_tf"||tf==="analysis"?seconds:tf==="2x"?seconds*2:tf==="5x"?seconds*5:Number(TIMEFRAME_SECONDS[tf]||Number(tf));
-    if(!ruleSeconds||!Object.values(TIMEFRAME_SECONDS).includes(ruleSeconds)||ruleSeconds<seconds)return {supported:false,reason:"CUSTOM_STRATEGY_MULTI_TIMEFRAME_RULE_NOT_SUPPORTED"};
+    if(!ruleSeconds||!Object.values(TIMEFRAME_SECONDS).includes(ruleSeconds)||ruleSeconds<seconds||ruleSeconds%seconds!==0)return {supported:false,reason:"CUSTOM_STRATEGY_MULTI_TIMEFRAME_RULE_NOT_SUPPORTED"};
     if (rule?.params) {
       if (indicator === "candleSequence") {
         try { const parsed=JSON.parse(rule.params); if (!Array.isArray(parsed?.candles)) return { supported:false,reason:"CUSTOM_STRATEGY_SEQUENCE_PARAMS_INVALID" }; }

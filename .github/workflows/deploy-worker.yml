@@ -6,8 +6,10 @@ on:
     branches:
       - main
       - sensei-custom-strategy-engine
+      - pocket-trade-robot-port
     paths:
       - "worker/**"
+      - "public/**"
       - "src/core/strategies/**"
       - "wrangler.jsonc"
       - "package.json"

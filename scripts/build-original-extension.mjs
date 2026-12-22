@@ -19,8 +19,7 @@ function replaceRequired(source, from, to, label) {
   return source.replace(from, to);
 }
 
-// Keep the supplied original UI, dashboard, content UI and page bridge intact.
-// Only re-point network clients and disable third-party-only integrations.
+// Retain the proven Pocket Option page bridge and extension mechanics while progressively replacing vendor branding and service dependencies.
 let server = read("server-client.js");
 server = replaceRequired(server, "const API_BASE = 'https://api.pockettraderobot.online';", "const API_BASE = '" + apiBase + "';", "API origin");
 server = replaceRequired(server, "const ADMIN_URL = 'https://admin.pockettraderobot.online';", "const ADMIN_URL = '" + apiBase + "';", "admin origin");
@@ -64,7 +63,8 @@ dashboard = dashboard
   .replace("<div><h1>Pocket <em>TRADE</em></h1><p>ROBOT · Pocket Option</p></div>", "<div><h1>SENSEI</h1><p>MARKET INTELLIGENCE · POCKET OPTION</p></div>")
   .replace("<div class=\"miniBrand\"><i></i> Pocket <em>TRADE ROBOT</em></div>", "<div class=\"miniBrand\"><i></i> SENSEI <em>MARKET TERMINAL</em></div>")
   .replaceAll("Pocket TRADE ROBOT", "SENSEI")
-  .replaceAll("Pocket TRADE", "SENSEI");
+  .replaceAll("Pocket TRADE", "SENSEI")
+  .replaceAll("https://api.pockettraderobot.online/refund", "https://t.me/senseiwip");
 write("dashboard.html", dashboard);
 
 let dashboardJs = read("dashboard.js");
@@ -123,7 +123,7 @@ delete manifest.update_url;
 delete manifest.key;
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";
-manifest.description = "SENSEI terminal for Pocket Option";
+manifest.description = "SENSEI market analysis terminal for Pocket Option";
 manifest.homepage_url = "https://github.com/ivanrays/sensei-market";
 manifest.host_permissions = [
   "https://*.pocketoption.com/*",
@@ -151,7 +151,7 @@ if (remaining.length) throw new Error("Vendor network host remains in runtime fi
 
 const status = [
   "SENSEI ORIGINAL EXTENSION PORT — TEST BUILD",
-  "Original supplied MV3 source and UI preserved; server network profile redirected to SENSEI.",
+  "Pocket Option MV3 bridge and extension mechanics retained; visible dashboard branding changed to SENSEI. The legacy dashboard layout is not yet a full independent redesign.",
   "SENSEI API: " + apiBase,
   "Signal WebSocket: " + wsBase,
   "Third-party cache bridge disabled; market data must use the Pocket Option page bridge until a SENSEI candle service is implemented.",
@@ -160,7 +160,7 @@ const status = [
   "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
   "Automated execution is enabled only for Premium DEMO accounts after server-issued one-time permits and a MAIN-world active-DEMO check. REAL trading remains disabled.",
   "This archive is for integration testing only, not public distribution.",
-  "Original legal/disclosure copy remains in the UI and requires review/replacement before redistribution."
+  "Vendor refund URL is replaced with SENSEI Telegram channel. Some original layout/assets and legacy UI copy remain and require a full independent redesign/review before redistribution."
 ].join("\n") + "\n";
 fs.writeFileSync(path.join(root, "SENSEI_PORT_STATUS.txt"), status);
 console.log("Patched original extension. API=" + apiBase + " files=" + fs.readdirSync(root).length);

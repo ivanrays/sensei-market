@@ -31,6 +31,28 @@ describe("custom strategy engine", () => {
 
 
 
+  it("ignores an unfinished candle so custom signals use closed chart data only", () => {
+    const config = {
+      timeframe: 60, expiration: 60, logic: "score", confirmations: 1,
+      rules: [{ indicator: "ema", operator: "above", period: 9, weight: 1, timeframe: "current" }]
+    };
+    const history = risingCandles();
+    const closedOnly = evaluateCustomStrategy("closed-only", config, {
+      symbol: "EURUSD", timeframe: "1m", candles: history, now: 1_700_000_000_000
+    });
+    const withLiveCandle = evaluateCustomStrategy("with-live", config, {
+      symbol: "EURUSD", timeframe: "1m",
+      candles: [...history, {
+        ...history[history.length - 1], timestamp: history[history.length - 1].timestamp + 60_000,
+        open: 1.2, high: 9, low: 0.1, close: 8, isClosed: false
+      }],
+      now: 1_700_000_000_000
+    });
+    expect(withLiveCandle.direction).toBe(closedOnly.direction);
+    expect(withLiveCandle.score).toBe(closedOnly.score);
+    expect(withLiveCandle.dataThrough).toBe(closedOnly.dataThrough);
+  });
+
   it("treats indicator conditions that return filter results as filters in all-mode logic", () => {
     const config = {
       timeframe: 60, expiration: 60, logic: "all", confirmations: 1,

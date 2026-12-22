@@ -2,7 +2,7 @@ name: Build original SENSEI extension
 
 on:
   push:
-    branches: [pocket-trade-robot-port]
+    branches: [pocket-trade-robot-port, sensei-custom-strategy-engine]
     paths:
       - 'scripts/build-original-extension.mjs'
       - '.github/workflows/build-original-extension.yml'

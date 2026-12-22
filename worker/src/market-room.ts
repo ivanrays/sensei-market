@@ -1,11 +1,12 @@
 import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
 import { buildSenseiEntitlement } from "./license";
+import { customStrategyEngineSupport, evaluateCustomStrategy, selectCustomStrategyCandles } from "./custom-strategy";
 import { isClosedBucket } from "./candle-history";
-type Timeframe = "5s" | "15s" | "30s" | "1m" | "3m" | "5m" | "15m";
+type Timeframe = "5s" | "10s" | "15s" | "30s" | "1m" | "2m" | "3m" | "5m" | "10m" | "15m" | "30m" | "1h" | "4h" | "1d";
 interface NormalizedTick { symbol: string; timestamp: number; price: number; volume?: number; source: string; }
 interface StoredCandle { symbol: string; timeframe: Timeframe; time: number; open: number; high: number; low: number; close: number; volume: number; tickCount: number; firstTickAt?: number; lastTickAt?: number; }
 interface Snapshot { symbol: string; connected: boolean; lastTickAt: number | null; lastPrice: number | null; source: string | null; }
-const FRAME_MS: Record<Timeframe, number> = { "5s": 5_000, "15s": 15_000, "30s": 30_000, "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000 };
+const FRAME_MS: Record<Timeframe, number> = { "5s": 5_000, "10s": 10_000, "15s": 15_000, "30s": 30_000, "1m": 60_000, "2m": 120_000, "3m": 180_000, "5m": 300_000, "10m": 600_000, "15m": 900_000, "30m": 1_800_000, "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000 };
 const FRAMES = Object.keys(FRAME_MS) as Timeframe[];
 const FRESH_MS = 15_000;
 function publicStrategyCatalog(): Array<Record<string, unknown>> {
@@ -18,8 +19,13 @@ function publicStrategyCatalog(): Array<Record<string, unknown>> {
         ? "SENSEI-compatible implementation. Original vendor strategy algorithm was not included in the supplied extension archive; this is an explicitly labeled SENSEI adaptation."
         : "Native SENSEI strategy engine.",
     })),
-    { id: "builtin-ai", title: "Pocket TRADE ROBOT AI Analysis", name: "Pocket TRADE ROBOT AI Analysis", category: "hybrid", ai: true, premium: true, available: false, implemented: false, engineReady: false, compatibilityNote: "ORIGINAL_AI_ENGINE_NOT_INCLUDED", description: "Original vendor AI engine/model was not included in the supplied archive and is not available in this SENSEI port." },
+    { id: "builtin-ai", title: "SENSEI AI Analysis", name: "SENSEI AI Analysis", category: "hybrid", ai: true, premium: true, available: false, implemented: false, engineReady: false, compatibilityNote: "AI_ENGINE_NOT_INCLUDED", description: "The original AI model was not included in the supplied archive; SENSEI AI analysis is not available in this build." },
   ];
+}
+function customStrategyCatalogItem(item: Record<string, unknown>): Record<string, unknown> {
+  const config = item.config && typeof item.config === "object" ? item.config : null;
+  const support = customStrategyEngineSupport(config);
+  return { ...item, available: support.supported, engineReady: support.supported, compatibilityNote: support.reason };
 }
 function candleKey(symbol: string, timeframe: Timeframe, time: number): string {
   return `candle:${symbol}:${timeframe}:${String(time).padStart(13, "0")}`;
@@ -32,6 +38,18 @@ export class MarketRoom {
   constructor(private readonly state: DurableObjectState) {}
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === "/license/premium/devices" && request.method === "GET") {
+      const pocketUid = String(url.searchParams.get("pocketUid") ?? "").trim();
+      if (!/^[A-Za-z0-9._-]{1,128}$/.test(pocketUid)) return Response.json({ error: "INVALID_POCKET_UID" }, { status: 400 });
+      const rows = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:device:${pocketUid}:` });
+      const devices = [...rows.values()].sort((x, y) => Number(y.lastSeenAt ?? 0) - Number(x.lastSeenAt ?? 0));
+      const withStatus = await Promise.all(devices.map(async (device) => ({
+        ...device,
+        premium: await this.state.storage.get<boolean>(`license:premium:${pocketUid}:${String(device.installationId ?? "")}`) === true
+      })));
+      return Response.json({ ok: true, devices: withStatus }, { headers: { "cache-control": "no-store" } });
+    }
 
     if (url.pathname === "/license/premium/check" && request.method === "GET") {
       const pocketUid = String(url.searchParams.get("pocketUid") ?? "").trim();
@@ -62,6 +80,7 @@ export class MarketRoom {
       if (!pocketUid || !installationId || !body.entitlement) return Response.json({ error: "Invalid bootstrap payload" }, { status: 400 });
       const sessionToken = `sensei_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
       const now = Date.now();
+      await this.state.storage.put(`license:device:${pocketUid}:${installationId}`, { pocketUid, installationId, firstSeenAt: now, lastSeenAt: now });
       await this.state.storage.put(`license:session:${sessionToken}`, {
         pocketUid, installationId, entitlement: body.entitlement, premiumAllowlisted: body.premiumAllowlisted === true, createdAt: now, lastSeenAt: now
       });
@@ -69,7 +88,7 @@ export class MarketRoom {
       const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${pocketUid}:` });
       return Response.json({
         ok: true, sessionToken, entitlement: body.entitlement,
-        strategies: [...publicStrategyCatalog(), ...[...storedStrategies.values()].map((item) => ({ ...item, available: false, engineReady: false, compatibilityNote: "CUSTOM_STRATEGY_ENGINE_NOT_PORTED" }))], deletedCustomStrategyIds: [], notifications: [],
+        strategies: [...publicStrategyCatalog(), ...[...storedStrategies.values()].map(customStrategyCatalogItem)], deletedCustomStrategyIds: [], notifications: [],
         wsUrl: null
       }, { headers: { "cache-control": "no-store" } });
     }
@@ -86,7 +105,7 @@ export class MarketRoom {
       session.lastSeenAt = Date.now();
       await this.state.storage.put(key, session);
       const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${session.pocketUid}:` });
-      return Response.json({ ok: true, entitlement: session.entitlement, strategies: [...publicStrategyCatalog(), ...[...storedStrategies.values()].map((item) => ({ ...item, available: false, engineReady: false, compatibilityNote: "CUSTOM_STRATEGY_ENGINE_NOT_PORTED" }))], deletedCustomStrategyIds: [], notifications: [] }, {
+      return Response.json({ ok: true, entitlement: session.entitlement, strategies: [...publicStrategyCatalog(), ...[...storedStrategies.values()].map(customStrategyCatalogItem)], deletedCustomStrategyIds: [], notifications: [] }, {
         headers: { "cache-control": "no-store" }
       });
     }
@@ -97,8 +116,8 @@ export class MarketRoom {
       const session = await this.state.storage.get<{ pocketUid: string; installationId: string; entitlement: Record<string, any>; createdAt: number }>(sessionKey);
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ ok: false, allowed: false, reason: "SESSION_EXPIRED" }, { status: 401 });
       const payload = await request.json() as Record<string, unknown>;
-      const demo = payload.isDemo === true || String(payload.accountMode ?? "").toUpperCase() === "DEMO";
-      const asset = String(payload.asset ?? "").trim().slice(0, 64);
+      const demo = payload.isDemo === true && String(payload.accountMode ?? "").toUpperCase() === "DEMO";
+      const asset = String(payload.asset ?? "").trim().slice(0, 120);
       const action = String(payload.action ?? "").trim().toUpperCase();
       const amount = Number(payload.amount);
       const duration = Number(payload.duration);
@@ -106,7 +125,7 @@ export class MarketRoom {
       if (session.entitlement?.premium !== true || session.entitlement?.features?.autoTrading !== true) {
         return Response.json({ ok: true, allowed: false, reason: "AUTOTRADING_UNAVAILABLE", entitlement: session.entitlement });
       }
-      if (!/^[A-Z]{6}(?:_otc)?$/.test(asset) || !["CALL", "PUT", "UP", "DOWN", "BUY", "SELL"].includes(action) || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000 || !Number.isFinite(duration) || duration <= 0 || duration > 86_400) {
+      if (!/^#?[A-Z0-9][A-Z0-9._-]{0,119}$/i.test(asset) || !["CALL", "PUT", "UP", "DOWN", "BUY", "SELL"].includes(action) || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000 || !Number.isFinite(duration) || duration <= 0 || duration > 86_400) {
         return Response.json({ ok: true, allowed: false, reason: "INVALID_TRADE_REQUEST" });
       }
       const requestId = String(payload.requestId ?? "").trim().slice(0, 128);
@@ -363,7 +382,55 @@ export class MarketRoom {
       server.addEventListener("error", () => this.sockets.delete(server));
       const socketState = { symbol, pocketUid: ticketData.pocketUid, assets: symbol ? [symbol] : [], strategyIds: [] as string[], period: 60, duration: 60, strategyMode: "best" as const, revision: 0, strategyPeriods: {}, strategyDurations: {}, lastDataThrough: new Map<string, number>() };
       this.sockets.set(server, socketState);
-      server.addEventListener("message", (event) => { void this.handleSignalSocketMessage(server, String(event.data ?? "")); });
+      server.addEventListener("message", (event) => {
+        const raw = String(event.data ?? "");
+        void this.handleSignalSocketMessage(server, raw).catch((error) => {
+          // A storage/evaluation exception must not leave the extension waiting for
+          // an ACK timeout. Return a terminal engine_status tied to this snapshot.
+          try {
+            const message = JSON.parse(raw) as Record<string, unknown>;
+            if (message.type !== "market_snapshot" || server.readyState !== WebSocket.OPEN) return;
+            const snapshot = message.snapshot && typeof message.snapshot === "object"
+              ? message.snapshot as Record<string, unknown>
+              : {};
+            const snapshotId = String(snapshot.snapshotId ?? "").slice(0, 160);
+            if (!snapshotId) return;
+            const period = Number(snapshot.evaluationPeriod ?? snapshot.period ?? 0);
+            // Resolve the transport-level ACK waiter before reporting the terminal
+            // engine error; otherwise the client waits for its 60s ACK timeout even
+            // though this handler has already received and rejected the snapshot.
+            server.send(JSON.stringify({
+              type: "market_ack",
+              ok: true,
+              accepted: true,
+              snapshotId,
+              asset: String(snapshot.asset ?? snapshot.symbol ?? "").trim().slice(0, 120),
+              snapshotKey: String(snapshot.snapshotKey ?? "").slice(0, 256)
+            }));
+            server.send(JSON.stringify({
+              type: "engine_status",
+              snapshotId,
+              asset: String(snapshot.asset ?? snapshot.symbol ?? "").trim().slice(0, 120),
+              snapshotKey: String(snapshot.snapshotKey ?? "").slice(0, 256),
+              subscriptionRevision: Number(snapshot.subscriptionRevision) || 0,
+              period: Number.isFinite(period) ? period : null,
+              state: "error",
+              error: "engine_processing_failed",
+              evaluations: [],
+              signals: 0,
+              evaluated: 0,
+              missingStrategyIds: [],
+              candleCount: 0,
+              dataThrough: null,
+              dataAgeMs: null,
+              staleData: false,
+              bootstrapProbe: snapshot.bootstrapProbe === true
+            }));
+          } catch {
+            // Invalid frames and closed sockets cannot be recovered here.
+          }
+        });
+      });
       const latest = symbol ? (this.latest.get(symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${symbol}`) ?? null) : null;
       if (latest) this.latest.set(symbol, latest);
       const fresh = latest !== null && Date.now() - latest.timestamp <= FRESH_MS;
@@ -451,20 +518,20 @@ export class MarketRoom {
   }
   private async handleSignalSocketMessage(socket: WebSocket, raw: string): Promise<void> {
     const state = this.sockets.get(socket);
-    if (!state || raw.length > 512_000) return;
+    if (!state || raw.length > 1_500_000) return;
     let message: Record<string, unknown>;
     try { message = JSON.parse(raw) as Record<string, unknown>; } catch { return; }
     if (message.type === "ping") { socket.send(JSON.stringify({ type: "pong", ts: Date.now() })); return; }
     if (message.type === "market_snapshot") { await this.handleMarketSnapshot(socket, message.snapshot as Record<string, unknown> | undefined); return; }
     if (message.type !== "subscribe") return;
-    const assets = Array.isArray(message.assets) ? message.assets.map(String).filter((v) => /^[A-Z]{6}(?:_otc)?$/.test(v)).slice(0, 120) : [];
+    const assets = Array.isArray(message.assets) ? message.assets.map(String).filter((v) => /^#?[A-Z0-9][A-Z0-9._-]{0,119}$/i.test(v)).slice(0, 120) : [];
     const strategyIds = Array.isArray(message.strategyIds) ? [...new Set(message.strategyIds.map(String))].filter((id) => /^[a-zA-Z0-9._:-]{1,96}$/.test(id)).slice(0, 64) : [];
     const fallbackId = String(message.strategyId ?? "");
     if (!strategyIds.length && /^[a-zA-Z0-9._:-]{1,96}$/.test(fallbackId)) strategyIds.push(fallbackId);
     const period = Number(message.period) || 60;
     const duration = Number(message.duration) || 60;
     const revision = Number(message.subscriptionRevision) || 1;
-    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 30: "30s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
+    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 10: "10s", 15: "15s", 30: "30s", 60: "1m", 120: "2m", 180: "3m", 300: "5m", 600: "10m", 900: "15m", 1800: "30m", 3600: "1h", 14400: "4h", 86400: "1d" };
     if (!assets.length || !strategyIds.length || !timeframeBySeconds[period]) {
       socket.send(JSON.stringify({ type: "subscription_error", error: "INVALID_SIGNAL_SUBSCRIPTION" }));
       return;
@@ -473,7 +540,7 @@ export class MarketRoom {
     state.duration = duration; state.strategyMode = message.strategyMode === "independent" ? "independent" : "best";
     const rawPeriods = message.strategyPeriods && typeof message.strategyPeriods === "object" ? message.strategyPeriods as Record<string, unknown> : {};
     const rawDurations = message.strategyDurations && typeof message.strategyDurations === "object" ? message.strategyDurations as Record<string, unknown> : {};
-    state.strategyPeriods = Object.fromEntries(strategyIds.map((id) => [id, [5, 15, 60, 180, 300, 900].includes(Number(rawPeriods[id])) ? Number(rawPeriods[id]) : period]));
+    state.strategyPeriods = Object.fromEntries(strategyIds.map((id) => [id, [5, 10, 15, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 14400, 86400].includes(Number(rawPeriods[id])) ? Number(rawPeriods[id]) : period]));
     state.strategyDurations = Object.fromEntries(strategyIds.map((id) => [id, Number.isFinite(Number(rawDurations[id])) && Number(rawDurations[id]) > 0 ? Math.min(86_400, Number(rawDurations[id])) : duration]));
     state.revision = revision; state.lastDataThrough.clear();
     socket.send(JSON.stringify({ type: "subscribed", pocketUid: state.pocketUid, assets, strategyIds, strategyMode: state.strategyMode, subscriptionRevision: revision }));
@@ -486,10 +553,10 @@ export class MarketRoom {
     if (!state || !rawSnapshot || socket.readyState !== WebSocket.OPEN) return;
     const snapshot = rawSnapshot;
     const snapshotId = String(snapshot.snapshotId ?? "").slice(0, 160);
-    const asset = String(snapshot.asset ?? snapshot.symbol ?? "").trim().slice(0, 64);
+    const asset = String(snapshot.asset ?? snapshot.symbol ?? "").trim().slice(0, 120);
     const snapshotRevision = Number(snapshot.subscriptionRevision ?? state.revision);
     const snapshotKey = String(snapshot.snapshotKey ?? "").slice(0, 256);
-    if (!snapshotId || !/^[A-Z]{6}(?:_otc)?$/.test(asset) || !state.assets.includes(asset)) {
+    if (!snapshotId || !/^#?[A-Z0-9][A-Z0-9._-]{0,119}$/i.test(asset) || !state.assets.includes(asset)) {
       socket.send(JSON.stringify({ type: "market_ack", ok: false, code: "INVALID_MARKET_SNAPSHOT", snapshotId: snapshotId || null, asset: asset || null }));
       return;
     }
@@ -498,16 +565,22 @@ export class MarketRoom {
       return;
     }
     const period = Number(snapshot.evaluationPeriod ?? snapshot.period ?? state.period);
-    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 30: "30s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
+    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 10: "10s", 15: "15s", 30: "30s", 60: "1m", 120: "2m", 180: "3m", 300: "5m", 600: "10m", 900: "15m", 1800: "30m", 3600: "1h", 14400: "4h", 86400: "1d" };
     const timeframe = timeframeBySeconds[period];
     const snapshotStrategyIds = Array.isArray(snapshot.evaluationStrategyIds)
       ? snapshot.evaluationStrategyIds
       : (Array.isArray(snapshot.strategyIds) ? snapshot.strategyIds : state.strategyIds);
     const selectedIds = snapshotStrategyIds.map(String);
-    const strategyIds = [...new Set(selectedIds)].filter((id) => state.strategyIds.includes(id)).slice(0, 12);
-    const knownIds = strategyIds.filter((id) => STRATEGIES.some((item) => item.id === id));
-    const missingStrategyIds = strategyIds.filter((id) => !STRATEGIES.some((item) => item.id === id));
-    const rawCandles = Array.isArray(snapshot.closedCandles) ? snapshot.closedCandles.slice(-500) : [];
+    const strategyIds = [...new Set(selectedIds)].filter((id) => state.strategyIds.includes(id)).slice(0, 20);
+    const storedCustomRows = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${state.pocketUid}:` });
+    const customById = new Map([...storedCustomRows.values()].map((item) => [String(item.id ?? ""), item]));
+    const knownIds = strategyIds.filter((id) => {
+      if (STRATEGIES.some((item) => item.id === id)) return true;
+      const custom = customById.get(id);
+      return Boolean(custom && customStrategyEngineSupport(custom.config).supported);
+    });
+    const missingStrategyIds = strategyIds.filter((id) => !knownIds.includes(id));
+    const rawCandles = Array.isArray(snapshot.closedCandles) ? snapshot.closedCandles.slice(-5_000) : [];
     const candles = rawCandles.map((raw) => {
       const candle = raw as Record<string, unknown>;
       const rawTime = candle.timestamp ?? candle.time ?? candle.t;
@@ -524,26 +597,140 @@ export class MarketRoom {
       && candle.high >= candle.low && candle.high >= Math.max(candle.open,candle.close)
       && candle.low <= Math.min(candle.open,candle.close));
     candles.sort((a, b) => a.timestamp - b.timestamp);
+    const rawCurrent = snapshot.currentCandle && typeof snapshot.currentCandle === "object" ? snapshot.currentCandle as Record<string, unknown> : null;
+    let currentCandle: (typeof candles)[number] | null = null;
+    if (rawCurrent && timeframe) {
+      const rawTime = rawCurrent.timestamp ?? rawCurrent.time ?? rawCurrent.t;
+      let timestamp = typeof rawTime === "string" && !/^\d+(?:\.\d+)?$/.test(rawTime) ? Date.parse(rawTime) : Number(rawTime);
+      if (timestamp > 0 && timestamp < 1_000_000_000_000) timestamp *= 1000;
+      const open=Number(rawCurrent.open??rawCurrent.o),high=Number(rawCurrent.high??rawCurrent.h),low=Number(rawCurrent.low??rawCurrent.l),close=Number(rawCurrent.close??rawCurrent.c);
+      if(Number.isFinite(timestamp)&&timestamp>0&&[open,high,low,close].every(Number.isFinite)&&high>=Math.max(open,close)&&low<=Math.min(open,close)&&high>=low){
+        currentCandle={symbol:asset,timeframe,timestamp,open,high,low,close,volume:Number(rawCurrent.volume??rawCurrent.v)||0,tickCount:Number(rawCurrent.tickCount)||0,isClosed:false};
+      }
+    }
     const latestCandle = candles[candles.length - 1];
     const candleDurationMs = timeframe ? FRAME_MS[timeframe] : 60_000;
-    const dataAgeMs = latestCandle ? Date.now() - (latestCandle.timestamp + candleDurationMs) : null;
+    // Pocket Option candle timestamps use broker time. Compare them with the same clock
+    // used by the page bridge; otherwise a legitimate broker offset can mark fresh
+    // 5s/15s candles stale and suppress every strategy evaluation.
+    const rawBrokerOffsetSec = Number(snapshot.brokerClockOffsetSec);
+    const brokerClockOffsetMs = Number.isFinite(rawBrokerOffsetSec)
+      ? Math.max(-86_400, Math.min(86_400, rawBrokerOffsetSec)) * 1_000
+      : 0;
+    const dataAgeMs = latestCandle ? (Date.now() + brokerClockOffsetMs) - (latestCandle.timestamp + candleDurationMs) : null;
     const staleLimitMs = candleDurationMs * 2;
     const staleData = dataAgeMs === null || dataAgeMs > staleLimitMs || dataAgeMs < -staleLimitMs;
+    // Persist authenticated Pocket Option page data into the shared market store.
+    // The extension's own session-authenticated snapshot is the live source; no
+    // separate collector token or Android companion app is required.
+    if (timeframe) {
+      // Seed candle history only from a fresh chart snapshot. A stale candle
+      // batch must not overwrite history, but a separately fresh last tick can
+      // still refresh the live quote and the shared stream.
+      if (!staleData) {
+      const historyMarkerKey = `market:history-seeded:${asset}:${timeframe}`;
+      const historyMarker = await this.state.storage.get<number>(historyMarkerKey);
+      const historyToStore = historyMarker == null
+        ? candles.slice(-500)
+        : candles.filter((candle) => candle.timestamp > historyMarker).slice(-500);
+      for (const candle of historyToStore) {
+        // Snapshot candle times are in Pocket Option broker time (seconds were
+        // normalized to milliseconds above). Store them on the Worker clock so
+        // chart history, live ticks, and candle buckets share one timeline.
+        const candleTimestamp = candle.timestamp - brokerClockOffsetMs;
+        const bucketTime = Math.floor(candleTimestamp / FRAME_MS[timeframe]) * FRAME_MS[timeframe];
+        const stored: StoredCandle = {
+          symbol: asset, timeframe, time: bucketTime,
+          open: candle.open, high: candle.high, low: candle.low, close: candle.close,
+          volume: Math.max(0, candle.volume || 0), tickCount: Math.max(0, candle.tickCount || 0),
+          firstTickAt: candleTimestamp, lastTickAt: candleTimestamp
+        };
+        await this.state.storage.put(candleKey(asset, timeframe, bucketTime), stored);
+      }
+      if (historyToStore.length) {
+        const newestHistoryTime = Math.max(...historyToStore.map((candle) => candle.timestamp));
+        await this.state.storage.put(historyMarkerKey, Math.max(historyMarker ?? 0, newestHistoryTime));
+      }
+      }
+
+      const rawLastTickTime = Number(snapshot.lastTickTime);
+      const rawLastPrice = Number(snapshot.lastPrice ?? currentCandle?.close ?? latestCandle?.close);
+      if (Number.isFinite(rawLastTickTime) && Number.isFinite(rawLastPrice) && rawLastPrice > 0) {
+        const brokerTickMs = rawLastTickTime > 1_000_000_000_000 ? rawLastTickTime : rawLastTickTime * 1_000;
+        const tickTimestamp = brokerTickMs - brokerClockOffsetMs;
+        const ageMs = Date.now() - tickTimestamp;
+        if (tickTimestamp > 0 && ageMs >= -5_000 && ageMs <= FRESH_MS) {
+          const previous = this.latest.get(asset) ?? await this.state.storage.get<NormalizedTick>(`latest:${asset}`);
+          if (!previous || tickTimestamp > previous.timestamp) {
+            const tick: NormalizedTick = {
+              symbol: asset, timestamp: tickTimestamp, price: rawLastPrice,
+              source: "pocket-option-extension"
+            };
+            this.latest.set(asset, tick);
+            await this.state.storage.put(`latest:${asset}`, tick);
+            await this.persistCandles(tick);
+            const tickMessage = JSON.stringify({ type: "tick", tick });
+            for (const [subscriber, subscription] of this.sockets) {
+              if (!subscription.assets.includes(asset)) continue;
+              try { subscriber.send(tickMessage); } catch { this.sockets.delete(subscriber); }
+            }
+          }
+        }
+      }
+    }
     socket.send(JSON.stringify({ type: "market_ack", ok: true, accepted: true, snapshotId, asset, snapshotKey }));
     const evaluations: Record<string, unknown>[] = [];
     const candidates: Array<{ strategyId: string; strategyName: string; result: ReturnType<typeof evaluateStrategy>; duration: number }> = [];
     if (timeframe && !staleData) {
       for (const strategyId of knownIds) {
-        const strategy = STRATEGIES.find((item) => item.id === strategyId);
-        if (!strategy || !strategy.supportedTimeframes.includes(timeframe)) {
+        const builtin = STRATEGIES.find((item) => item.id === strategyId);
+        const custom = customById.get(strategyId);
+        const strategyAssetMap = snapshot.strategyAssets && typeof snapshot.strategyAssets === "object" ? snapshot.strategyAssets as Record<string, unknown> : {};
+        const strategyAssetList = strategyAssetMap[strategyId];
+        if (Array.isArray(strategyAssetList) && !strategyAssetList.map((v) => String(v).trim().toUpperCase()).includes(asset.toUpperCase())) {
+          evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "STRATEGY_ASSET_SCOPE_FILTER" });
+          continue;
+        }
+        if (!builtin && custom?.config && typeof custom.config === "object") {
+          const cfg = custom.config as Record<string, unknown>;
+          const marketType = String(cfg.marketType || "all");
+          const isOtc = /_otc$/i.test(asset);
+          if ((marketType === "live" && isOtc) || (marketType === "otc" && !isOtc)) {
+            evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "CUSTOM_STRATEGY_MARKET_TYPE_FILTER" });
+            continue;
+          }
+          if (String(cfg.assetMode || "selected") === "custom") {
+            const allowed = Array.isArray(cfg.assets) ? cfg.assets.map((v) => String(v).trim().toUpperCase()) : [];
+            if (!allowed.includes(asset.toUpperCase())) {
+              evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "CUSTOM_STRATEGY_ASSET_FILTER" });
+              continue;
+            }
+          }
+        }
+        if (builtin && !builtin.supportedTimeframes.includes(timeframe)) {
           evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "UNSUPPORTED_TIMEFRAME" });
           continue;
         }
-        const result = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() });
+        let strategyCandles = candles;
+        if (!builtin && custom?.config && typeof custom.config === "object") {
+          const customConfig = custom.config as Record<string, unknown>;
+          const offsetMap = snapshot.strategyCandleOffsets && typeof snapshot.strategyCandleOffsets === "object" ? snapshot.strategyCandleOffsets as Record<string, unknown> : {};
+          const candleOffset = Number(offsetMap[strategyId] ?? customConfig.candleOffset ?? (customConfig.candleMode === "current" ? 0 : -1));
+          const selectedCandles = selectCustomStrategyCandles(candles, candleOffset);
+          if (!selectedCandles) {
+            evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "INVALID_CANDLE_OFFSET" });
+            continue;
+          }
+          strategyCandles = selectedCandles;
+        }
+        const result = builtin
+          ? evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() })
+          : evaluateCustomStrategy(strategyId, custom?.config, { symbol: asset, timeframe, candles: strategyCandles, now: Date.now(), payout: Number.isFinite(Number(snapshot.payout)) ? Number(snapshot.payout) : null, brokerClockOffsetSec: Number(snapshot.brokerClockOffsetSec) || 0 });
+        const strategyName = String(builtin?.name || custom?.name || custom?.title || strategyId);
         evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough, reasons: result.reasons });
         const configuredDuration = Number((snapshot.strategyDurations as Record<string, unknown> | undefined)?.[strategyId]);
         const duration = Number.isFinite(configuredDuration) && configuredDuration > 0 ? Math.min(86_400, configuredDuration) : (result.suggestedExpirySeconds ?? state.duration);
-        if (result.direction !== "WAIT" && duration > 0 && result.dataThrough > 0) candidates.push({ strategyId, strategyName: strategy.name, result, duration });
+        if (result.direction !== "WAIT" && duration > 0 && result.dataThrough > 0) candidates.push({ strategyId, strategyName, result, duration });
       }
     }
     if (staleData) {
@@ -571,8 +758,8 @@ export class MarketRoom {
       socket.send(JSON.stringify({ type: "signal", subscriptionRevision: snapshotRevision, signal }));
       signals += 1;
     }
-    socket.send(JSON.stringify({ type: "engine_status", snapshotId, asset, snapshotKey, subscriptionRevision: snapshotRevision,
-      evaluations, signals, evaluated: evaluations.length, missingStrategyIds, candleCount: candles.length,
+    socket.send(JSON.stringify({ type: "engine_status", snapshotId, asset, snapshotKey, subscriptionRevision: snapshotRevision, period,
+      state: "ok", evaluations, signals, evaluated: evaluations.length, missingStrategyIds, candleCount: candles.length,
       dataThrough: latestCandle?.timestamp ?? null, dataAgeMs, staleData, bootstrapProbe: snapshot.bootstrapProbe === true }));
   }
   private async scheduleCleanupAt(timestamp: number): Promise<void> {

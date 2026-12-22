@@ -17,7 +17,7 @@ interface NormalizedTick {
   source: string;
 }
 
-const SYMBOL_PATTERN = /^[A-Z]{6}(?:_otc)?$/;
+const SYMBOL_PATTERN = /^#?[A-Z0-9][A-Z0-9._-]{0,119}$/i;
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -88,6 +88,17 @@ export default {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ pocketUid, installationId, entitlement, premiumAllowlisted })
       });
+    }
+
+    // Owner-only Premium device lookup. The token is accepted only in the Authorization header.
+    if (url.pathname === "/api/internal/premium/devices" && request.method === "GET") {
+      const configuredToken = env.SENSEI_ADMIN_TOKEN ?? "";
+      const suppliedToken = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      if (configuredToken.length < 24 || !constantTimeEqual(suppliedToken, configuredToken)) return json({ error: "Unauthorized" }, 401);
+      const pocketUid = String(url.searchParams.get("pocketUid") ?? "").trim();
+      if (!/^[A-Za-z0-9._-]{1,128}$/.test(pocketUid)) return json({ error: "INVALID_POCKET_UID" }, 400);
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/premium/devices?pocketUid=" + encodeURIComponent(pocketUid));
     }
 
     // Owner-only Premium activation. Configure SENSEI_ADMIN_TOKEN as a Worker secret.

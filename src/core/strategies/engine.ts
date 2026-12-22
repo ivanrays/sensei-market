@@ -38,12 +38,19 @@ export interface StrategyContext {
 
 const EXPIRY_CANDIDATES: Record<Timeframe, number[]> = {
   "5s": [5, 10, 15, 30],
+  "10s": [10, 15, 30, 60],
   "15s": [15, 30, 45, 60],
   "30s": [30, 60, 90, 120],
   "1m": [30, 60, 120, 180],
+  "2m": [60, 120, 180, 300],
   "3m": [60, 120, 180, 300],
   "5m": [60, 180, 300, 600],
+  "10m": [120, 300, 600, 900],
   "15m": [180, 300, 600, 900],
+  "30m": [300, 600, 900, 1800],
+  "1h": [600, 1800, 3600],
+  "4h": [1800, 3600, 7200],
+  "1d": [3600, 14400, 86400],
 };
 
 function expiryFor(candles: Candle[], timeframe: Timeframe): number | null {
@@ -180,7 +187,7 @@ export function suggestExpirySeconds(candles: Candle[], timeframe: Timeframe, ca
   if (candles.length < 15 || candidates.length === 0) return null;
   const volatility = atr(candles, 14);
   if (volatility === null || volatility <= 0) return null;
-  const barMs: Record<Timeframe, number> = { "5s": 5000, "15s": 15000, "30s": 30000, "1m": 60000, "3m": 180000, "5m": 300000, "15m": 900000 };
+  const barMs: Record<Timeframe, number> = { "5s": 5000, "10s": 10000, "15s": 15000, "30s": 30000, "1m": 60000, "2m": 120000, "3m": 180000, "5m": 300000, "10m": 600000, "15m": 900000, "30m": 1800000, "1h": 3600000, "4h": 14400000, "1d": 86400000 };
   const last = candles[candles.length - 1];
   const body = Math.abs(last.close - last.open);
   const momentum = body / volatility;

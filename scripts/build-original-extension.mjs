@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { deflateSync } from "node:zlib";
 
 const root = path.resolve(process.env.SOURCE_DIR || "source");
 const apiRaw = String(process.env.SENSEI_API_BASE || "").trim();
@@ -14,6 +15,70 @@ const wsBase = "wss://" + apiHost + "/api/stream";
 
 function read(name) { return fs.readFileSync(path.join(root, name), "utf8"); }
 function write(name, value) { fs.writeFileSync(path.join(root, name), value); }
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (const byte of buf) {
+    c ^= byte;
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+function makeSenseiPng(size) {
+
+  const raw = Buffer.alloc((size * 4 + 1) * size);
+  const px = (x, y, color) => {
+    if (x < 0 || y < 0 || x >= size || y >= size) return;
+    const i = y * (size * 4 + 1) + 1 + x * 4;
+    raw[i] = color[0]; raw[i + 1] = color[1]; raw[i + 2] = color[2]; raw[i + 3] = 255;
+  };
+  const mix = (a,b,t) => a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+  const insideRound = (x,y,l,t,r,b,rad) => {
+    const cx=Math.max(l+rad,Math.min(x,r-rad)), cy=Math.max(t+rad,Math.min(y,b-rad));
+    return (x-cx)*(x-cx)+(y-cy)*(y-cy)<=rad*rad;
+  };
+  const segDist = (x,y,x1,y1,x2,y2) => {
+    const dx=x2-x1,dy=y2-y1,den=dx*dx+dy*dy;
+    const q=den?Math.max(0,Math.min(1,((x-x1)*dx+(y-y1)*dy)/den)):0;
+    return Math.hypot(x-(x1+q*dx),y-(y1+q*dy));
+  };
+  const scale=size/128, X=v=>v*scale;
+  const candles=[
+    {x:35,top:51,bottom:93,bodyTop:63,bodyBottom:83,c:[0,224,255]},
+    {x:59,top:34,bottom:79,bodyTop:45,bodyBottom:68,c:[30,242,173]},
+    {x:83,top:45,bottom:99,bodyTop:59,bodyBottom:86,c:[0,224,255]}
+  ];
+  for(let y=0;y<size;y++) {
+    raw[y*(size*4+1)]=0;
+    for(let x=0;x<size;x++) {
+      const nx=x/Math.max(1,size-1), ny=y/Math.max(1,size-1);
+      const bg=mix([4,13,39],[8,37,77],Math.min(1,nx*.52+ny*.48));
+      const d=Math.min(x,y,size-1-x,size-1-y);
+      let c=insideRound(x+.5,y+.5,X(5),X(5),X(123),X(123),X(25))?bg:[0,0,0];
+      if(c!==bg) { px(x,y,c); continue; }
+      if(d<X(2)) c=[0,196,226];
+      const gx=x/scale, gy=y/scale;
+      // A restrained cyan S-curve formed from three crisp strokes.
+      const strokes=[[35,37,91,37],[91,37,91,58],[91,58,43,58],[43,58,37,64],[37,64,37,80],[37,80,85,80],[85,80,91,86],[91,86,91,96]];
+      for(const [x1,y1,x2,y2] of strokes) if(segDist(gx,gy,x1,y1,x2,y2)<4.2) c=[20,188,222];
+      // Candlesticks sit in the lower half of the mark.
+      for(const cd of candles) {
+        if(Math.abs(gx-cd.x)<2.1 && gy>=cd.top && gy<=cd.bottom) c=cd.c;
+        if(gx>=cd.x-5 && gx<=cd.x+5 && gy>=cd.bodyTop && gy<=cd.bodyBottom) c=cd.c;
+      }
+      // Rising signal line.
+      if(segDist(gx,gy,27,103,101,28)<2.8 || segDist(gx,gy,101,28,88,31)<2.8 || segDist(gx,gy,101,28,98,42)<2.8) c=[36,239,166];
+      px(x,y,c);
+    }
+  }
+  const chunk=(type,data)=>{
+    const t=Buffer.from(type), len=Buffer.alloc(4), crc=Buffer.alloc(4);
+    len.writeUInt32BE(data.length); crc.writeUInt32BE(crc32(Buffer.concat([t,data])));
+    return Buffer.concat([len,t,data,crc]);
+  };
+  const ihdr=Buffer.alloc(13); ihdr.writeUInt32BE(size,0); ihdr.writeUInt32BE(size,4); ihdr[8]=8; ihdr[9]=6;
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",ihdr),chunk("IDAT",deflateSync(raw)),chunk("IEND",Buffer.alloc(0))]);
+}
+
 function replaceRequired(source, from, to, label) {
   if (!source.includes(from)) throw new Error("Source contract changed; cannot safely patch: " + label);
   return source.replace(from, to);
@@ -21,6 +86,10 @@ function replaceRequired(source, from, to, label) {
 
 // Retain the proven Pocket Option page bridge and extension mechanics while progressively replacing vendor branding and service dependencies.
 let server = read("server-client.js");
+server = replaceRequired(server,
+  "2.1.3-account-stake-guard-20261212",
+  "2.2.9-sensei-pro-android-20261222",
+  "server client core build marker must match extension");
 server = replaceRequired(server, "const API_BASE = 'https://api.pockettraderobot.online';", "const API_BASE = '" + apiBase + "';", "API origin");
 server = replaceRequired(server, "const ADMIN_URL = 'https://admin.pockettraderobot.online';", "const ADMIN_URL = '" + apiBase + "';", "admin origin");
 server = replaceRequired(server, "const SUPPORT_URL = 'https://t.me/TradeRobotSoftwareSupport';", "const SUPPORT_URL = 'https://t.me/senseiwip';", "support URL");
@@ -73,14 +142,40 @@ dashboard = dashboard
   .replaceAll("TradeRobotSoftwareSupport", "senseiwip")
   .replaceAll("Support@t.me/senseiwip", "@senseiwip")
   .replaceAll("Support@pockettraderobot.ru", "@senseiwip");
+dashboard = replaceRequired(dashboard,
+  '<section class="view" id="view-trade">\n<div class="grid autoGrid" id="autoTradeWorkspace">',
+  '<section class="view" id="view-trade"><div class="tradeSectionNav" role="navigation" aria-label="Разделы торговли"><button class="active" type="button" data-trade-section="trade-section-auto">Автоторговля</button><button type="button" data-trade-section="trade-section-risk">Риск-контроль</button></div>\n<div class="grid autoGrid" id="autoTradeWorkspace">',
+  "mobile trade section navigation");
+dashboard = replaceRequired(dashboard,
+  '</div></nav>\n<nav class="nav referralNav"',
+  '</div><button class="tab mobileOnlyNav" data-tab="premium" type="button"><span aria-hidden="true">♛</span><b>Premium</b></button><button class="tab mobileOnlyNav" data-tab="referral" type="button"><span aria-hidden="true">◎</span><b>Рефералы</b></button></nav>\n<nav class="nav referralNav"',
+  "mobile Premium and referral navigation");
+dashboard = dashboard.replace(
+  '<option value="settings">Настройки</option></select>',
+  '<option value="settings">Настройки</option><option value="premium">Premium</option><option value="referral">Рефералы</option></select>'
+);
 write("dashboard.html", dashboard);
 
 let dashboardJs = read("dashboard.js");
+dashboardJs = replaceRequired(dashboardJs,
+  "document.querySelectorAll('[data-strategy-panel]').forEach((button) => button.addEventListener('click', () => setStrategyPanel(button.dataset.strategyPanel)));",
+  `document.querySelectorAll('[data-strategy-panel]').forEach((button) => button.addEventListener('click', () => setStrategyPanel(button.dataset.strategyPanel)));
+  document.querySelectorAll('[data-trade-section]').forEach((button) => button.addEventListener('click', () => {
+    const target = document.getElementById(button.dataset.tradeSection);
+    if (!target) return;
+    document.querySelectorAll('[data-trade-section]').forEach((item) => item.classList.toggle('active', item === button));
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));`,
+  "mobile trade section navigation behavior");
 dashboardJs = dashboardJs
   .replaceAll("Premium Pocket TRADE ROBOT", "SENSEI Premium")
   .replaceAll("Pocket TRADE ROBOT AI Analysis", "SENSEI AI Analysis (в разработке)")
   .replaceAll("Pocket TRADE ROBOT", "SENSEI")
-  .replace("2.1.3-account-stake-guard-20261212", "2.2.1-sensei-independent-brand-20261222");
+  .replace("2.1.3-account-stake-guard-20261212", "2.2.9-sensei-pro-android-20261222");
+dashboardJs = replaceRequired(dashboardJs,
+  "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (в разработке)', icon: 'AI', color: 'gold', description: 'Отдельная AI-стратегия: LSTM при наличии обученной модели или многосигнальный ensemble по тренду, импульсу, уровням, волатильности и тикам.', badge: 'AI · PREMIUM', ai: true, premium: true, implemented: true, engineReady: true }",
+  "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (недоступно)', icon: 'AI', color: 'gold', description: 'AI-модель не входит в исходный архив и пока не подключена к серверу SENSEI. Эта стратегия отключена.', badge: 'AI · В РАЗРАБОТКЕ', ai: true, premium: true, implemented: false, engineReady: false }",
+  "unavailable AI strategy must not appear executable");
 write("dashboard.js", dashboardJs);
 
 // Replace old vendor legal-page links in visible UI with the SENSEI notice.
@@ -117,6 +212,10 @@ bridge = replaceRequired(bridge,
 write("page-bridge.js", bridge);
 
 let background = read("background.js");
+background = replaceRequired(background,
+  "2.1.3-account-stake-guard-20261212",
+  "2.2.9-sensei-pro-android-20261222",
+  "background core build marker must match content bridge");
 background = background.replace("Dedicated read-only candle bridge. The current Caddy configuration uses\n// cache.pockettraderobot.online; the historical \"cashe\" hostname remains a fallback.", "SENSEI build disables the original third-party candle bridge.");
 background = replaceRequired(background,
   "'https://cache.pockettraderobot.online',\n  'https://cashe.pockettraderobot.online'",
@@ -127,6 +226,24 @@ background = replaceRequired(background,
   "const PT_CACHE_BRIDGE_API_KEY = '';",
   "third-party cache credential");
 background = background.replaceAll("'wss://ws.pockettraderobot.online/ws/v1/signals'", "'" + wsBase + "'");
+background = replaceRequired(background, "const POCKET_OPTION_SMART_URL = 'https://u3.shortink.io/register?utm_campaign=863136&utm_source=affiliate&utm_medium=sr&a=2ZMIhcmXbAnA1h&al=1791102&ac=softwaretraffic&cid=976392';", "const POCKET_OPTION_SMART_URL = 'https://pocketoption.com/';", "third-party affiliate registration URL");
+background = replaceRequired(background, "const ACTIVE_AFFILIATE_CAMPAIGN_ID = '863136';", "const ACTIVE_AFFILIATE_CAMPAIGN_ID = '';", "background affiliate campaign id");
+background = replaceRequired(background, "const ACTIVE_AFFILIATE_CODE = '2ZMIhcmXbAnA1h';", "const ACTIVE_AFFILIATE_CODE = '';", "background affiliate code");
+background = replaceRequired(background, "const PRODUCT_PAGE_URL = 'https://pockettraderobot.ru/';", "const PRODUCT_PAGE_URL = 'https://t.me/senseiwip';", "vendor product page");
+// A terminal engine error proves the WebSocket is alive, not that analysis is ready.
+// Keep the socket in "analyzing" until at least one successful engine_status arrives.
+background = replaceRequired(background,
+  "        const becameReady = signalSocketAnalysisReady !== true;\n        signalSocketAnalysisReady = true;",
+  "        const engineFailed = message.state === 'error' || Boolean(message.error);\n        const becameReady = !engineFailed && signalSocketAnalysisReady !== true;\n        if (!engineFailed) signalSocketAnalysisReady = true;",
+  "engine error must not mark analysis ready");
+background = replaceRequired(background,
+  "          status: 'online',\n          lastEngineAt: new Date().toISOString(),",
+  "          status: engineFailed ? (signalSocketAnalysisReady ? 'online' : 'analyzing') : 'online',\n          lastEngineAt: new Date().toISOString(),",
+  "engine error socket diagnostic state");
+background = replaceRequired(background,
+  "          analysisReady: true,\n          boundUid: signalSocketBoundUid,",
+  "          analysisReady: signalSocketAnalysisReady,\n          boundUid: signalSocketBoundUid,",
+  "engine error readiness diagnostic");
 write("background.js", background);
 
 let content = read("content.js");
@@ -136,12 +253,16 @@ content = replaceRequired(content,
   "third-party candle cache client");
 content = replaceRequired(content,
   "const PT_CONTENT_BUILD_ID = '2.1.3-account-stake-guard-20261212';",
-  "const PT_CONTENT_BUILD_ID = '2.2.1-sensei-independent-brand-20261222';",
+  "const PT_CONTENT_BUILD_ID = '2.2.9-sensei-pro-android-20261222';",
   "content bridge build marker");
+content = replaceRequired(content,
+  "              autoRuntime.lastEngineStatusAt = Date.now();\n              autoRuntime.signalSocketStatus = 'online';\n              autoRuntime.signalSocketStatusAt = Date.now();",
+  "              autoRuntime.lastEngineStatusAt = Date.now();\n              if (status.state !== 'error' && !status.error) {\n                autoRuntime.signalSocketStatus = 'online';\n                autoRuntime.signalSocketStatusAt = Date.now();\n              }",
+  "engine errors must not mark socket online");
 write("content.js", content);
 
 const manifest = JSON.parse(read("manifest.json"));
-manifest.version = "2.2.1";
+manifest.version = "2.2.9";
 delete manifest.update_url;
 delete manifest.key;
 manifest.name = "SENSEI Pocket Terminal";
@@ -156,6 +277,327 @@ manifest.host_permissions = [
   "wss://" + apiHost + "/*"
 ];
 write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+ 
+// Generate a native SENSEI identity instead of shipping the inherited vendor artwork.
+for (const size of [16, 32, 48, 128, 256]) {
+  const png = makeSenseiPng(size);
+  fs.writeFileSync(path.join(root, "icon" + size + ".png"), png);
+}
+const senseiMark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07152f"/><stop offset="1" stop-color="#092b57"/></linearGradient><linearGradient id="line" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#08d9f4"/><stop offset="1" stop-color="#22efaa"/></linearGradient></defs>
+<rect x="4" y="4" width="120" height="120" rx="27" fill="url(#bg)" stroke="#08cce8" stroke-width="2"/>
+<path d="M35 37h56v21H43l-6 6v16l6 6h42l6 6v4H37" fill="none" stroke="url(#line)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<g stroke="#08d9f4" stroke-width="3"><path d="M35 51v42M59 34v45M83 45v54"/></g>
+<g fill="#22efaa"><rect x="54" y="45" width="10" height="23" rx="2"/><rect x="78" y="59" width="10" height="27" rx="2"/></g>
+<path d="M27 103 101 28m0 0-13 3m13-3-3 14" fill="none" stroke="#22efaa" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+fs.writeFileSync(path.join(root, "branding", "sensei-mark.svg"), senseiMark + "\n");
+for (const old of ["pocket-trade-robot-hero-mark.png", "pocket-trade-robot-icon-master.png"]) {
+  const oldPath = path.join(root, "branding", old);
+  if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+}
+for (const oldIcon of ["icon.ico", "favicon.ico"]) {
+  const oldPath = path.join(root, oldIcon);
+  if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+}
+let dashboardBrandHtml = read("dashboard.html").replace('<link rel="icon" href="icon.ico"/>', '<link rel="icon" type="image/png" sizes="32x32" href="icon32.png"/>').replace('<link rel="shortcut icon" href="favicon.ico"/>', '<link rel="shortcut icon" href="icon32.png"/>');
+write("dashboard.html", dashboardBrandHtml);
+
+
+// Final visible-brand sweep across all shipped runtime/UI files; preserve internal PT compatibility identifiers.
+for (const name of ["server-client.js", "page-bridge.js", "background.js", "content.js", "dashboard.html", "dashboard.js"]) {
+  let branded = read(name);
+  branded = branded
+    .replaceAll("Pocket TRADE ROBOT", "SENSEI")
+    .replaceAll("Pocket TRADE", "SENSEI")
+    .replaceAll("Pockettraderobotsoftware", "senseiwip")
+    .replaceAll("@senseiwipsoftware", "@senseiwip")
+    .replaceAll("https://t.me/+uhYcu8xVxJ9jY2Zi", "https://t.me/senseiwip")
+    .replaceAll("https://pockettraderobot.ru/", "https://t.me/senseiwip")
+    .replaceAll("https://pockettraderobot.ru", "https://t.me/senseiwip");
+  write(name, branded);
+}
+
+// Rebrand every translation bundle and browser-action label as well; otherwise language switching
+// can reintroduce the vendor name even when the Russian dashboard header says SENSEI.
+for (const name of ["i18n.js", "i18n-bundled.js", "vpn-required.js", "vpn-required.html", "dashboard.css"]) {
+  const file = path.join(root, name);
+  if (!fs.existsSync(file)) continue;
+  let localized = read(name)
+    .replaceAll("Pocket TRADE ROBOT", "SENSEI")
+    .replaceAll("Pocket TRADE", "SENSEI")
+    .replaceAll("PocketTradeRobot.ru", "SENSEI")
+    .replaceAll("pockettraderobot.ru", "t.me/senseiwip")
+    .replaceAll("remote.pockettraderobot.online", apiHost)
+    .replaceAll("pockettraderobot.online", apiHost)
+    .replaceAll("TradeRobotSoftwareSupport", "senseiwip");
+  write(name, localized);
+}
+for (const locale of ["ru", "en", "es", "hi", "ar"]) {
+  const name = "_locales/" + locale + "/messages.json";
+  const file = path.join(root, name);
+  if (!fs.existsSync(file)) continue;
+  let messages = read(name)
+    .replaceAll("Pocket TRADE ROBOT", "SENSEI")
+    .replaceAll("Pocket TRADE", "SENSEI")
+    .replaceAll("PocketTradeRobot.ru", "SENSEI")
+    .replaceAll("pockettraderobot.ru", "t.me/senseiwip");
+  write(name, messages);
+}
+
+
+// SENSEI responsive terminal layout: the retained desktop shell becomes a true
+// touch-first single-column workspace on phones, with a horizontally scrollable
+// bottom navigation. No dashboard IDs or business logic are changed.
+const mobileCss = `
+.mobileOnlyNav{display:none!important}
+@media (max-width: 760px) {
+  html, body {
+    width: 100% !important; min-width: 0 !important; max-width: 100% !important;
+    height: 100% !important; min-height: 100% !important; overflow: hidden !important;
+    overscroll-behavior: none;
+  }
+  body { font-size: 14px; }
+  .appShell {
+    width: 100% !important; height: 100dvh !important; min-height: 0 !important;
+    display: grid !important; grid-template-columns: minmax(0,1fr) !important;
+    grid-template-rows: minmax(0,1fr) auto !important; overflow: hidden !important;
+  }
+  .workspace {
+    grid-row: 1; grid-column: 1; width: 100%; min-width: 0 !important;
+    min-height: 0 !important; height: auto !important; overflow-x: hidden !important;
+    overflow-y: auto !important; -webkit-overflow-scrolling: touch;
+  }
+  .sidebar {
+    grid-row: 2; grid-column: 1; position: relative !important; z-index: 50;
+    width: 100% !important; min-width: 0 !important; height: auto !important;
+    max-height: 76px; padding: 6px 5px max(6px, env(safe-area-inset-bottom)) !important;
+    display: block !important; overflow: hidden !important;
+    border-right: 0 !important; border-top: 1px solid rgba(39,214,255,.25) !important;
+    background: rgba(4,10,27,.97) !important;
+    box-shadow: 0 -12px 32px rgba(0,0,0,.32); backdrop-filter: blur(18px);
+  }
+  .sidebar > .brand, .sidebar > .planCard, .sidebar > .terminalButton,
+  .sidebar .sidebarTools, .sidebar > .referralNav { display: none !important; }
+  .sidebar > .nav {
+    width: 100% !important; height: 60px; margin: 0 !important; padding: 0 2px 3px;
+    display: flex !important; flex-direction: row !important; align-items: stretch;
+    gap: 5px !important; overflow-x: auto !important; overflow-y: hidden !important;
+    scrollbar-width: none; overscroll-behavior-x: contain;
+  }
+  .sidebar > .nav::-webkit-scrollbar { display: none; }
+  .sidebar .navGroup { display: contents !important; }
+  .sidebar .navGroupLabel { display: none !important; }
+  .sidebar .tab {
+    flex: 0 0 68px !important; width: 68px !important; min-width: 68px !important;
+    min-height: 54px !important; padding: 5px 3px !important; margin: 0 !important;
+    display: grid !important; grid-template-columns: 1fr !important;
+    grid-template-rows: 25px auto !important; justify-items: center; align-content: center;
+    gap: 2px !important; border-radius: 10px !important; text-align: center !important;
+  }
+  .sidebar .tab > span {
+    grid-row: 1 !important; width: 24px !important; height: 24px !important;
+    font-size: 17px !important;
+  }
+  .sidebar .tab b {
+    grid-row: 2; display: block; max-width: 100%; overflow: hidden;
+    color: #b9c7df; font-size: 8px !important; line-height: 1.15;
+    text-overflow: ellipsis; white-space: nowrap;
+  }
+  .sidebar .tab small { display: none !important; }
+  .sidebar .mobileOnlyNav { display: grid !important; }
+  /* Keep the bottom bar focused; every secondary section remains available in the section picker. */
+  .sidebar .tab[data-tab="tester"], .sidebar .tab[data-tab="statistics"],
+  .sidebar .tab[data-tab="remote"], .sidebar .tab[data-tab="notifications"],
+  .sidebar .tab[data-tab="contacts"], .sidebar .tab[data-tab="settings"],
+  .sidebar .tab[data-tab="referral"] { display: none !important; }
+  .sidebar > .nav { justify-content: space-around !important; }
+  .sidebar .tab[data-tab="account"], .sidebar .tab[data-tab="market"],
+  .sidebar .tab[data-tab="trade"], .sidebar .tab[data-tab="strategies"],
+  .sidebar .tab[data-tab="premium"] { flex: 1 1 20% !important; width: auto !important; min-width: 0 !important; max-width: 92px !important; }
+  .sidebar .tab.active { box-shadow: inset 0 2px 0 var(--cyan), 0 0 15px rgba(18,217,239,.08) !important; }
+  .header {
+    min-height: 62px !important; padding: 10px 12px !important; gap: 8px;
+    align-items: center !important; position: sticky !important; top: 0 !important;
+    z-index: 20; background: rgba(4,9,25,.96) !important; backdrop-filter: blur(14px);
+  }
+  .header { display: flex !important; flex-wrap: wrap !important; justify-content: space-between !important; }
+  .header > div:first-child { flex: 1 1 100% !important; min-width: 0 !important; }
+  .header .miniBrand { display: block !important; margin: 0 !important; font-size: 10px !important; letter-spacing: .12em; }
+  .header .miniBrand em { display: inline !important; }
+  .header .eyebrow, .header p, .header h2 { display: none !important; }
+  .compactNav { display: flex !important; flex: 1 1 48% !important; min-width: 0 !important; max-width: 58% !important; align-items: center !important; gap: 6px !important; }
+  .compactNav > span { display: none !important; }
+  .compactNav select { min-width: 0 !important; width: 100% !important; height: 40px !important; }
+  .headerActions { flex: 0 1 auto !important; min-width: 0 !important; margin-left: auto !important; gap: 5px !important; flex-wrap: nowrap !important; }
+  .headerActions > * { max-width: 42vw !important; }
+  .headerActions .topUtilityBar, .headerActions .terminalLanguageDock { display: none !important; }
+  .connectionBadge { padding: 7px 8px !important; font-size: 9px !important; white-space: nowrap !important; }
+  .trialHeaderIndicator { max-width: 40vw !important; }
+  .content { width: 100%; min-width: 0 !important; padding: 11px 10px 22px !important; overflow: visible !important; }
+  .view { min-width: 0 !important; }
+  .card { min-width: 0 !important; padding: 12px !important; border-radius: 13px !important; }
+  .sectionHead { flex-wrap: wrap; }
+  .sectionHead h3, .card h3 { font-size: 16px !important; }
+  .grid, .accountGrid, .autoGrid, .builderGrid, .marketLayout,
+  .settingsGrid, .builderWorkspace, .referralGrid {
+    grid-template-columns: minmax(0,1fr) !important;
+  }
+  .accountMetrics, .statCards { grid-template-columns: repeat(2,minmax(0,1fr)) !important; }
+  .formGrid, .formGrid.two, .formGrid.three { grid-template-columns: minmax(0,1fr) !important; }
+  .strategyGrid { grid-template-columns: minmax(0,1fr) !important; }
+  .strategyCard { min-height: 0 !important; }
+  .strategySubnav, .viewSubnav, .builderStepNav { display: flex !important; max-width: 100% !important; overflow-x: auto !important; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .strategySubnav::-webkit-scrollbar, .viewSubnav::-webkit-scrollbar, .builderStepNav::-webkit-scrollbar { display: none; }
+  .strategySubnav button, .viewSubnav button, .builderStepNav button { flex: 0 0 auto !important; white-space: nowrap !important; min-height: 40px !important; }
+  .builderStepNav { display: flex; max-width: 100%; overflow-x: auto; }
+  .builderWorkspace > *, .strategyPanel > *, .premiumHeroGrid > *, .referralGrid > * { min-width: 0 !important; }
+  .buttonRow { display: grid !important; grid-template-columns: minmax(0,1fr) !important; }
+  .buttonRow > button, .buttonRow > a, .primary, .secondary, .ghost { width: 100%; min-height: 42px !important; }
+  input, select, textarea { max-width: 100%; min-height: 42px !important; font-size: 14px !important; }
+  .tableWrap, .assetCatalog, .streamsList { max-width: 100%; overflow-x: auto !important; }
+  table { min-width: 560px; }
+  .appFooter { margin: 10px 10px 12px !important; }
+}
+  /* SENSEI mobile trade cockpit: clearer hierarchy for touch use. */
+  .tradeSectionNav {
+    position: sticky; top: 61px; z-index: 19; display: flex; gap: 7px;
+    padding: 8px 0 10px; margin: 0 0 3px;
+    background: rgba(4,9,25,.96); backdrop-filter: blur(12px);
+  }
+  .tradeSectionNav button {
+    flex: 1 1 50%; min-height: 39px; border-radius: 10px;
+    border: 1px solid rgba(75,159,195,.24); color: #a9bfd5;
+    background: rgba(9,24,49,.92); font-size: 12px; font-weight: 750;
+  }
+  .tradeSectionNav button.active {
+    color: #e8fcff; border-color: rgba(30,218,238,.55);
+    background: linear-gradient(120deg, rgba(7,119,150,.34), rgba(11,54,91,.58));
+    box-shadow: inset 0 0 0 1px rgba(37,220,239,.08);
+  }
+  #trade-section-auto, #trade-section-risk { scroll-margin-top: 116px; }
+  #view-trade .autoMainCard {
+    border: 1px solid rgba(30,214,238,.28) !important;
+    background: linear-gradient(155deg, rgba(10,29,59,.98), rgba(5,13,31,.98)) !important;
+    box-shadow: 0 14px 36px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.035);
+  }
+  #view-trade .autoMainCard > .sectionHead { align-items: center !important; }
+  #view-trade .autoMainCard .eyebrow,
+  #view-strategies .builderStepTitle > div > small { color: #80a9c8 !important; }
+  #view-trade .autoState {
+    min-height: 58px; padding: 12px 13px !important; margin: 12px 0 15px !important;
+    border: 1px solid rgba(130,160,190,.18); border-radius: 12px;
+    background: rgba(3,10,25,.58);
+  }
+  #view-trade .autoConfigBlock {
+    padding: 13px !important; margin-top: 12px !important;
+    border: 1px solid rgba(102,155,190,.17) !important;
+    border-radius: 13px !important; background: rgba(5,15,34,.72) !important;
+  }
+  #view-trade .autoConfigBlockHead { gap: 9px !important; align-items: flex-start !important; }
+  #view-trade .autoConfigBlockHead em { white-space: nowrap; }
+  #view-trade .autoConfigBlock label,
+  #view-trade .riskLimitsBlock label { min-width: 0 !important; }
+  #view-trade .autoConfigBlock input,
+  #view-trade .autoConfigBlock select,
+  #view-trade .riskLimitsBlock input,
+  #view-trade .martingaleControls select {
+    width: 100% !important; border-radius: 10px !important;
+    background-color: #091a35 !important; border-color: rgba(89,163,201,.28) !important;
+  }
+  #view-trade #saveAutoTrade {
+    position: relative; margin-top: 14px !important; min-height: 48px !important;
+    border-radius: 12px !important; font-weight: 800; letter-spacing: .01em;
+  }
+  #view-trade .riskCard {
+    border: 1px solid rgba(255,180,90,.18) !important;
+    background: linear-gradient(155deg, rgba(31,25,32,.96), rgba(9,15,31,.98)) !important;
+  }
+  #view-trade .riskLimitsBlock, #view-trade .martingalePanel {
+    padding: 12px !important; border-radius: 12px !important;
+    background: rgba(4,11,26,.58) !important; border: 1px solid rgba(255,255,255,.07);
+  }
+  #view-strategies .strategySubnav {
+    position: sticky; top: 61px; z-index: 18; padding: 5px 0 8px;
+    background: rgba(4,9,25,.96); backdrop-filter: blur(12px);
+  }
+  #view-strategies .strategyPanel .card,
+  #view-strategies .builderWorkspace .card {
+    border: 1px solid rgba(49,190,220,.16) !important;
+    background: linear-gradient(155deg, rgba(9,24,49,.97), rgba(5,12,29,.98)) !important;
+  }
+  #view-strategies .builderStep {
+    padding: 13px !important; border-radius: 12px;
+    background: rgba(3,10,25,.48); border: 1px solid rgba(91,154,190,.13);
+  }
+  #view-strategies .builderStepTitle { align-items: flex-start !important; gap: 10px !important; }
+  #view-strategies .builderStepTitle > span {
+    flex: 0 0 29px; width: 29px; height: 29px; display: grid; place-items: center;
+    border-radius: 9px; background: rgba(20,207,230,.12); color: #4de4f0;
+  }
+@media (max-width: 760px) {
+  /* Strategy builder: keep all five stages readable without shrinking controls. */
+  #view-strategies .builderStepNav {
+    width: 100%; gap: 7px !important; padding: 5px 1px 9px;
+    scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+  }
+  #view-strategies .builderStepNav button {
+    flex: 0 0 auto !important; min-width: 104px !important;
+    padding: 8px 12px !important; border-radius: 10px !important;
+    scroll-snap-align: start; font-size: 12px !important;
+  }
+  #view-strategies .builderStep {
+    width: 100%; min-width: 0 !important; margin-bottom: 11px !important;
+    scroll-margin-top: 145px;
+  }
+  #view-strategies .builderStep input:not([type="checkbox"]):not([type="radio"]),
+  #view-strategies .builderStep select,
+  #view-strategies .builderStep textarea {
+    box-sizing: border-box !important; width: 100% !important;
+    max-width: 100% !important; min-width: 0 !important;
+  }
+  #view-strategies .builderStep label {
+    min-width: 0 !important; overflow-wrap: anywhere;
+  }
+  #view-strategies .builderStep input[type="checkbox"],
+  #view-strategies .builderStep input[type="radio"] {
+    flex: 0 0 auto; width: 18px !important; min-height: 18px !important;
+  }
+  #view-strategies .builderStep .buttonRow {
+    grid-template-columns: minmax(0,1fr) !important;
+  }
+}
+@media (max-width: 390px) {
+  .header h2 { font-size: 15px !important; }
+  .headerActions .usageBadge, .headerActions .planPill { display: none !important; }
+  .sidebar .tab { flex-basis: 62px !important; width: 62px !important; min-width: 62px !important; }
+  .content { padding-left: 8px !important; padding-right: 8px !important; }
+  .accountMetrics strong, .statCards strong { font-size: 18px !important; }
+}
+@media (min-width: 761px) and (max-width: 1050px) {
+  html, body { min-width: 0 !important; }
+  .appShell { grid-template-columns: 190px minmax(0,1fr) !important; }
+  .sidebar { min-width: 0; }
+  .tab { grid-template-columns: 28px minmax(0,1fr) !important; }
+  .content { padding-left: 12px !important; padding-right: 12px !important; }
+}
+`;
+const dashboardCssPath = path.join(root, "dashboard.css");
+if (fs.existsSync(dashboardCssPath)) {
+  const existingCss = read("dashboard.css");
+  if (!existingCss.includes("SENSEI responsive terminal layout")) {
+    write("dashboard.css", existingCss + "\n\n/* SENSEI responsive terminal layout */\n" + mobileCss);
+  }
+}
+
+// Append builder refinements separately: the main responsive block is guarded as a one-time migration.
+const builderMobileCss = "/* SENSEI builder mobile stage navigation */\n@media (max-width: 760px) {\n  #view-strategies .builderStepNav {\n    width: 100%; gap: 7px !important; padding: 5px 1px 9px;\n    scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;\n  }\n  #view-strategies .builderStepNav button {\n    flex: 0 0 auto !important; min-width: 104px !important;\n    padding: 8px 12px !important; border-radius: 10px !important;\n    scroll-snap-align: start; font-size: 12px !important;\n  }\n  #view-strategies .builderStep {\n    width: 100%; min-width: 0 !important; margin-bottom: 11px !important;\n    scroll-margin-top: 145px;\n  }\n  #view-strategies .builderStep input:not([type=\"checkbox\"]):not([type=\"radio\"]),\n  #view-strategies .builderStep select,\n  #view-strategies .builderStep textarea {\n    box-sizing: border-box !important; width: 100% !important;\n    max-width: 100% !important; min-width: 0 !important;\n  }\n  #view-strategies .builderStep label {\n    min-width: 0 !important; overflow-wrap: anywhere;\n  }\n  #view-strategies .builderStep input[type=\"checkbox\"],\n  #view-strategies .builderStep input[type=\"radio\"] {\n    flex: 0 0 auto; width: 18px !important; min-height: 18px !important;\n  }\n  #view-strategies .builderStep .buttonRow {\n    grid-template-columns: minmax(0,1fr) !important;\n  }\n}";
+if (fs.existsSync(dashboardCssPath)) {
+  const existingCss = read("dashboard.css");
+  if (!existingCss.includes("SENSEI builder mobile stage navigation")) {
+    write("dashboard.css", existingCss + "\n\n" + builderMobileCss + "\n");
+  }
+}
 
 const remaining = [];
 for (const name of ["server-client.js", "page-bridge.js", "background.js", "content.js", "manifest.json"]) {
@@ -180,7 +622,7 @@ const status = [
   "Third-party cache bridge disabled; market data must use the Pocket Option page bridge until a SENSEI candle service is implemented.",
   "SENSEI strategy WebSocket adapter processes original-client market_snapshot packets and returns correlated engine_status/signal messages.",
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
-  "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
+  "Original vendor AI model is not included and remains unavailable. The SENSEI server-side custom-strategy evaluator is included in this branch; only validated supported configurations are executable, and unsupported rules are reported unavailable.",
   "Automated execution is enabled only for Premium DEMO accounts after server-issued one-time permits and a MAIN-world active-DEMO check. REAL trading remains disabled.",
   "This archive is for integration testing only, not public distribution.",
   "Vendor product links and visible Pocket TRADE ROBOT labels are replaced with SENSEI branding and the SENSEI Telegram support channel. Internal compatibility identifiers remain where required by the retained bridge."

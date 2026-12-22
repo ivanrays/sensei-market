@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { deflateSync } from "node:zlib";
 
 const root = path.resolve(process.env.SOURCE_DIR || "source");
 const apiRaw = String(process.env.SENSEI_API_BASE || "").trim();
@@ -14,6 +15,70 @@ const wsBase = "wss://" + apiHost + "/api/stream";
 
 function read(name) { return fs.readFileSync(path.join(root, name), "utf8"); }
 function write(name, value) { fs.writeFileSync(path.join(root, name), value); }
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (const byte of buf) {
+    c ^= byte;
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+function makeSenseiPng(size) {
+
+  const raw = Buffer.alloc((size * 4 + 1) * size);
+  const px = (x, y, color) => {
+    if (x < 0 || y < 0 || x >= size || y >= size) return;
+    const i = y * (size * 4 + 1) + 1 + x * 4;
+    raw[i] = color[0]; raw[i + 1] = color[1]; raw[i + 2] = color[2]; raw[i + 3] = 255;
+  };
+  const mix = (a,b,t) => a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+  const insideRound = (x,y,l,t,r,b,rad) => {
+    const cx=Math.max(l+rad,Math.min(x,r-rad)), cy=Math.max(t+rad,Math.min(y,b-rad));
+    return (x-cx)*(x-cx)+(y-cy)*(y-cy)<=rad*rad;
+  };
+  const segDist = (x,y,x1,y1,x2,y2) => {
+    const dx=x2-x1,dy=y2-y1,den=dx*dx+dy*dy;
+    const q=den?Math.max(0,Math.min(1,((x-x1)*dx+(y-y1)*dy)/den)):0;
+    return Math.hypot(x-(x1+q*dx),y-(y1+q*dy));
+  };
+  const scale=size/128, X=v=>v*scale;
+  const candles=[
+    {x:35,top:51,bottom:93,bodyTop:63,bodyBottom:83,c:[0,224,255]},
+    {x:59,top:34,bottom:79,bodyTop:45,bodyBottom:68,c:[30,242,173]},
+    {x:83,top:45,bottom:99,bodyTop:59,bodyBottom:86,c:[0,224,255]}
+  ];
+  for(let y=0;y<size;y++) {
+    raw[y*(size*4+1)]=0;
+    for(let x=0;x<size;x++) {
+      const nx=x/Math.max(1,size-1), ny=y/Math.max(1,size-1);
+      const bg=mix([4,13,39],[8,37,77],Math.min(1,nx*.52+ny*.48));
+      const d=Math.min(x,y,size-1-x,size-1-y);
+      let c=insideRound(x+.5,y+.5,X(5),X(5),X(123),X(123),X(25))?bg:[0,0,0];
+      if(c!==bg) { px(x,y,c); continue; }
+      if(d<X(2)) c=[0,196,226];
+      const gx=x/scale, gy=y/scale;
+      // A restrained cyan S-curve formed from three crisp strokes.
+      const strokes=[[35,37,91,37],[91,37,91,58],[91,58,43,58],[43,58,37,64],[37,64,37,80],[37,80,85,80],[85,80,91,86],[91,86,91,96]];
+      for(const [x1,y1,x2,y2] of strokes) if(segDist(gx,gy,x1,y1,x2,y2)<4.2) c=[20,188,222];
+      // Candlesticks sit in the lower half of the mark.
+      for(const cd of candles) {
+        if(Math.abs(gx-cd.x)<2.1 && gy>=cd.top && gy<=cd.bottom) c=cd.c;
+        if(gx>=cd.x-5 && gx<=cd.x+5 && gy>=cd.bodyTop && gy<=cd.bodyBottom) c=cd.c;
+      }
+      // Rising signal line.
+      if(segDist(gx,gy,27,103,101,28)<2.8 || segDist(gx,gy,101,28,88,31)<2.8 || segDist(gx,gy,101,28,98,42)<2.8) c=[36,239,166];
+      px(x,y,c);
+    }
+  }
+  const chunk=(type,data)=>{
+    const t=Buffer.from(type), len=Buffer.alloc(4), crc=Buffer.alloc(4);
+    len.writeUInt32BE(data.length); crc.writeUInt32BE(crc32(Buffer.concat([t,data])));
+    return Buffer.concat([len,t,data,crc]);
+  };
+  const ihdr=Buffer.alloc(13); ihdr.writeUInt32BE(size,0); ihdr.writeUInt32BE(size,4); ihdr[8]=8; ihdr[9]=6;
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",ihdr),chunk("IDAT",deflateSync(raw)),chunk("IEND",Buffer.alloc(0))]);
+}
+
 function replaceRequired(source, from, to, label) {
   if (!source.includes(from)) throw new Error("Source contract changed; cannot safely patch: " + label);
   return source.replace(from, to);
@@ -186,6 +251,30 @@ manifest.host_permissions = [
   "wss://" + apiHost + "/*"
 ];
 write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+ 
+// Generate a native SENSEI identity instead of shipping the inherited vendor artwork.
+for (const size of [16, 32, 48, 128, 256]) {
+  const png = makeSenseiPng(size);
+  fs.writeFileSync(path.join(root, "icon" + size + ".png"), png);
+}
+const senseiMark = \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07152f"/><stop offset="1" stop-color="#092b57"/></linearGradient><linearGradient id="line" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#08d9f4"/><stop offset="1" stop-color="#22efaa"/></linearGradient></defs>
+<rect x="4" y="4" width="120" height="120" rx="27" fill="url(#bg)" stroke="#08cce8" stroke-width="2"/>
+<path d="M35 37h56v21H43l-6 6v16l6 6h42l6 6v4H37" fill="none" stroke="url(#line)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<g stroke="#08d9f4" stroke-width="3"><path d="M35 51v42M59 34v45M83 45v54"/></g>
+<g fill="#22efaa"><rect x="54" y="45" width="10" height="23" rx="2"/><rect x="78" y="59" width="10" height="27" rx="2"/></g>
+<path d="M27 103 101 28m0 0-13 3m13-3-3 14" fill="none" stroke="#22efaa" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>\`;
+fs.writeFileSync(path.join(root, "branding", "sensei-mark.svg"), senseiMark + "\n");
+for (const old of ["pocket-trade-robot-hero-mark.png", "pocket-trade-robot-icon-master.png"]) {
+  const oldPath = path.join(root, "branding", old);
+  if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+}
+const oldIco = path.join(root, "icon.ico");
+if (fs.existsSync(oldIco)) fs.unlinkSync(oldIco);
+let dashboardBrandHtml = read("dashboard.html").replace('<link rel="icon" href="icon.ico"/>', '<link rel="icon" type="image/png" sizes="32x32" href="icon32.png"/>');
+write("dashboard.html", dashboardBrandHtml);
+
 
 // Final visible-brand sweep across all shipped runtime/UI files; preserve internal PT compatibility identifiers.
 for (const name of ["server-client.js", "page-bridge.js", "background.js", "content.js", "dashboard.html", "dashboard.js"]) {

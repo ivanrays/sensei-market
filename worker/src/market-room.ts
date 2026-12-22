@@ -41,6 +41,14 @@ export class MarketRoom {
       return Response.json({ premium: premium === true }, { headers: { "cache-control": "no-store" } });
     }
 
+    if (url.pathname === "/license/premium/devices" && request.method === "GET") {
+      const pocketUid = String(url.searchParams.get("pocketUid") ?? "").trim();
+      if (!/^[A-Za-z0-9._-]{1,128}$/.test(pocketUid)) return Response.json({ error: "INVALID_POCKET_UID" }, { status: 400 });
+      const stored = await this.state.storage.list<{ installationId: string; lastSeenAt: number }>({ prefix: `license:device:${pocketUid}:` });
+      const devices = [...stored.values()].sort((a, b) => Number(b.lastSeenAt || 0) - Number(a.lastSeenAt || 0));
+      return Response.json({ ok: true, pocketUid, devices }, { headers: { "cache-control": "no-store" } });
+    }
+
     if (url.pathname === "/license/premium/device" && request.method === "POST") {
       const body = await request.json() as { pocketUid?: string; installationId?: string; action?: string };
       const pocketUid = String(body.pocketUid ?? "").trim();
@@ -65,6 +73,7 @@ export class MarketRoom {
       await this.state.storage.put(`license:session:${sessionToken}`, {
         pocketUid, installationId, entitlement: body.entitlement, premiumAllowlisted: body.premiumAllowlisted === true, createdAt: now, lastSeenAt: now
       });
+      await this.state.storage.put(`license:device:${pocketUid}:${installationId}`, { installationId, lastSeenAt: now });
       await this.scheduleCleanupAt(now + 30 * 24 * 60 * 60 * 1000);
       const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${pocketUid}:` });
       return Response.json({
@@ -85,6 +94,7 @@ export class MarketRoom {
       session.entitlement = buildSenseiEntitlement(session.premiumAllowlisted === true || storedPremium === true) as unknown as Record<string, unknown>;
       session.lastSeenAt = Date.now();
       await this.state.storage.put(key, session);
+      await this.state.storage.put(`license:device:${session.pocketUid}:${session.installationId}`, { installationId: session.installationId, lastSeenAt: session.lastSeenAt });
       const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${session.pocketUid}:` });
       return Response.json({ ok: true, entitlement: session.entitlement, strategies: [...publicStrategyCatalog(), ...[...storedStrategies.values()].map((item) => ({ ...item, available: false, engineReady: false, compatibilityNote: "CUSTOM_STRATEGY_ENGINE_NOT_PORTED" }))], deletedCustomStrategyIds: [], notifications: [] }, {
         headers: { "cache-control": "no-store" }

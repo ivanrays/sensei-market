@@ -114,6 +114,19 @@ export default {
       });
     }
 
+    // Owner-only lookup of registered installations for a Pocket UID.
+    if (url.pathname === "/api/internal/premium/devices" && request.method === "GET") {
+      const configuredToken = env.SENSEI_ADMIN_TOKEN ?? "";
+      const suppliedToken = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+      if (configuredToken.length < 24 || !constantTimeEqual(suppliedToken, configuredToken)) {
+        return json({ error: "Unauthorized" }, 401);
+      }
+      const pocketUid = String(url.searchParams.get("pocketUid") ?? "").trim();
+      if (!/^[A-Za-z0-9._-]{1,128}$/.test(pocketUid)) return json({ error: "INVALID_POCKET_UID" }, 400);
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/premium/devices?pocketUid=" + encodeURIComponent(pocketUid));
+    }
+
     if (url.pathname === "/api/v1/device/heartbeat" && request.method === "POST") {
       const authorization = request.headers.get("authorization") ?? "";
       if (!authorization.startsWith("Bearer ")) return json({ error: "Unauthorized" }, 401);

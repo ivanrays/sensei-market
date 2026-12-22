@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customStrategyEngineSupport, evaluateCustomStrategy } from "../worker/src/custom-strategy";
+import { customStrategyEngineSupport, evaluateCustomStrategy, selectCustomStrategyCandles } from "../worker/src/custom-strategy";
 import type { Candle } from "../src/core/market/types";
 
 function risingCandles(count = 40): Candle[] {
@@ -12,6 +12,24 @@ function risingCandles(count = 40): Candle[] {
     };
   });
 }
+
+describe("custom strategy candle selection", () => {
+  it("uses the latest, previous, or second previous confirmed candle", () => {
+    const history = risingCandles();
+    const live = { ...history[history.length - 1], timestamp: history[history.length - 1].timestamp + 60_000, isClosed: false };
+    const source = [...history, live];
+    expect(selectCustomStrategyCandles(source, 0)).toHaveLength(40);
+    expect(selectCustomStrategyCandles(source, -1)).toHaveLength(39);
+    expect(selectCustomStrategyCandles(source, -2)).toHaveLength(38);
+    expect(selectCustomStrategyCandles(source, 0)?.at(-1)?.timestamp).toBe(history[39].timestamp);
+    expect(selectCustomStrategyCandles(source, -1)?.at(-1)?.timestamp).toBe(history[38].timestamp);
+    expect(selectCustomStrategyCandles(source, -2)?.at(-1)?.timestamp).toBe(history[37].timestamp);
+  });
+
+  it("rejects unsupported candle offsets", () => {
+    expect(selectCustomStrategyCandles(risingCandles(), 1)).toBeNull();
+  });
+});
 
 describe("custom strategy engine", () => {
   it("evaluates a saved EMA rule and returns a direction", () => {

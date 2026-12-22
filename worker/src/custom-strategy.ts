@@ -250,12 +250,52 @@ function evaluateRule(rule:Rule,candles:Candle[]):RuleResult{
 
 function globalFilters(config:Config,candles:Candle[]):{pass:boolean;reason:string|null}{
   const p=14,adx=adxApprox(candles,p),v=atr(candles,p),vPrev=atr(candles.slice(0,-1),p);
-  const regime=String(config.regime||"any"),vol=String(config.volatility||"any"),trend=String(config.trendFilter||"off");
-  if(regime!=="any"){if(!adx)return {pass:false,reason:"REGIME_HISTORY"};const actual=adx.adx>25?"trend":adx.adx<15?"range":"impulse";if(actual!==regime)return {pass:false,reason:"REGIME_FILTER"};}
-  if(vol!=="any"){if(v==null||vPrev==null)return {pass:false,reason:"VOLATILITY_HISTORY"};const expanding=v>vPrev;const high=v>(mean(candles.slice(-50).map(c=>c.high-c.low))??v);if((vol==="expanding"&&!expanding)||(vol==="high"&&!high)||(vol==="low"&&high)||(vol==="normal"&&expanding))return {pass:false,reason:"VOLATILITY_FILTER"};}
-  if(trend!=="off"){const fast=ema(candles.map(c=>c.close),9),slow=ema(candles.map(c=>c.close),21);if(fast==null||slow==null)return {pass:false,reason:"TREND_HISTORY"};if(trend==="with"&&fast===slow)return {pass:false,reason:"TREND_FILTER"};}
-  if(String(config.tickAcceleration||"off")!=="off"){const recent=candles.slice(-5).reduce((n,c)=>n+c.tickCount,0)/5;const previous=candles.slice(-10,-5).reduce((n,c)=>n+c.tickCount,0)/5;if(previous<=0||recent<=previous*1.2)return {pass:false,reason:"TICK_ACCELERATION_FILTER"};}
+  const regime=String(config.regime||"any"),vol=String(config.volatility||"any");
+  const baseline=mean(candles.slice(-30).map(c=>c.high-c.low))??0;
+  if(regime!=="any"){
+    if(!adx||v==null)return {pass:false,reason:"REGIME_HISTORY"};
+    const actual=adx.adx>25?"trend":adx.adx<15?"range":"impulse";
+    const lowVol=baseline>0&&v<baseline*.8,highVol=baseline>0&&v>baseline*1.35;
+    if((regime==="trend"&&actual!=="trend")||(regime==="range"&&actual!=="range")||(regime==="impulse"&&actual!=="impulse")||(regime==="lowvol"&&!lowVol)||(regime==="highvol"&&!highVol))return {pass:false,reason:"REGIME_FILTER"};
+  }
+  if(vol!=="any"){
+    if(v==null||vPrev==null||baseline<=0)return {pass:false,reason:"VOLATILITY_HISTORY"};
+    const expanding=v>vPrev*1.03,high=v>baseline*1.35,low=v<baseline*.8;
+    if((vol==="expanding"&&!expanding)||(vol==="high"&&!high)||(vol==="low"&&!low)||(vol==="normal"&&(high||low)))return {pass:false,reason:"VOLATILITY_FILTER"};
+  }
+  const acceleration=String(config.tickAcceleration||"off");
+  if(acceleration!=="off"){
+    const recent=candles.slice(-5).reduce((n,c)=>n+c.tickCount,0)/5;
+    const previous=candles.slice(-10,-5).reduce((n,c)=>n+c.tickCount,0)/5;
+    const threshold=acceleration==="required"?1.5:1.2;
+    if(previous<=0||recent<previous*threshold)return {pass:false,reason:"TICK_ACCELERATION_FILTER"};
+  }
   return {pass:true,reason:null};
+}
+function patternMatch(pattern:string,candles:Candle[]):{matched:boolean;direction:Direction}{
+  if(candles.length<3)return {matched:false,direction:"WAIT"};
+  const a=candles[candles.length-2],b=candles[candles.length-1],p=candles[candles.length-3];
+  const body=Math.abs(b.close-b.open),range=Math.max(1e-12,b.high-b.low),upper=b.high-Math.max(b.open,b.close),lower=Math.min(b.open,b.close)-b.low;
+  const bullish=b.close>b.open,bearish=b.close<b.open;
+  if(pattern==="engulfing")return {matched:(a.close<a.open&&bullish&&b.open<=a.close&&b.close>=a.open)||(a.close>a.open&&bearish&&b.open>=a.close&&b.close<=a.open),direction:bullish?"CALL":bearish?"PUT":"WAIT"};
+  if(pattern==="pinbar"||pattern==="hammer")return {matched:(lower>=body*2.2&&upper<=Math.max(body,.00000001))||(upper>=body*2.2&&lower<=Math.max(body,.00000001)),direction:lower>upper?"CALL":"PUT"};
+  if(pattern==="doji")return {matched:body/range<=.1,direction:"WAIT"};
+  if(pattern==="marubozu")return {matched:body/range>=.85,direction:bullish?"CALL":bearish?"PUT":"WAIT"};
+  if(pattern==="morningEvening"){
+    const middle=Math.abs(a.close-a.open)/Math.max(1e-12,a.high-a.low)<.35;
+    const morning=p.close<p.open&&middle&&bullish&&b.close>(p.open+p.close)/2;
+    const evening=p.close>p.open&&middle&&bearish&&b.close<(p.open+p.close)/2;
+    return {matched:morning||evening,direction:morning?"CALL":evening?"PUT":"WAIT"};
+  }
+  if(pattern==="threeSoldiersCrows"){
+    const c=candles.slice(-3),up=c.every(x=>x.close>x.open),down=c.every(x=>x.close<x.open);
+    return {matched:up||down,direction:up?"CALL":down?"PUT":"WAIT"};
+  }
+  if(pattern==="insideOutside"){
+    const inside=b.high<a.high&&b.low>a.low,outside=b.high>a.high&&b.low<a.low;
+    return {matched:inside||outside,direction:inside?"WAIT":bullish?"CALL":bearish?"PUT":"WAIT"};
+  }
+  return {matched:false,direction:"WAIT"};
 }
 
 export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:string;timeframe:Timeframe;candles:Candle[];now?:number}):StrategySignal{
@@ -289,7 +329,22 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
   if(votes.length<confirmations)direction="WAIT";
   if((config.direction==="buy"||config.direction==="call")&&direction==="PUT")direction="WAIT";
   if((config.direction==="sell"||config.direction==="put")&&direction==="CALL")direction="WAIT";
-  const patterns=Array.isArray(config.patterns)?config.patterns:[];if(patterns.length){const pattern=candlePatternDirection(candles);const role=String(config.patternSettings?.role||"confirm");if(pattern==="WAIT"&&role!=="filter")return empty("CUSTOM_STRATEGY_PATTERN_NOT_CONFIRMED");if(role!=="filter"&&pattern!==direction)return empty("CUSTOM_STRATEGY_PATTERN_DIRECTION_CONFLICT");if(role==="filter"&&pattern==="WAIT")return empty("CUSTOM_STRATEGY_PATTERN_FILTER_REJECTED");}
+  const patterns=Array.isArray(config.patterns)?config.patterns:[];if(patterns.length){
+    const matches=patterns.map((name:string)=>({name,...patternMatch(name,candles)}));
+    const role=String(config.patternSettings?.role||"confirm"),matched=matches.filter(x=>x.matched);
+    if(role==="filter"&&!matched.length)return empty("CUSTOM_STRATEGY_PATTERN_FILTER_REJECTED");
+    if(role!=="filter"&&!matched.length)return empty("CUSTOM_STRATEGY_PATTERN_NOT_CONFIRMED");
+    const directional=matched.map(x=>x.direction).filter(x=>x!=="WAIT");
+    if(role==="primary"&&directional.length){const pc=directional.filter(x=>x==="CALL").length,ps=directional.filter(x=>x==="PUT").length;direction=pc>ps?"CALL":ps>pc?"PUT":"WAIT";}
+    else if(role==="confirm"&&directional.length&&!directional.includes(direction))return empty("CUSTOM_STRATEGY_PATTERN_DIRECTION_CONFLICT");
+  }
+  const trend=String(config.trendFilter||"off");
+  if(trend!=="off"&&direction!=="WAIT"){
+    const fast=ema(candles.map(c=>c.close),9),slow=ema(candles.map(c=>c.close),21);
+    if(fast==null||slow==null)return empty("TREND_HISTORY");
+    const trendDirection=fast>slow?"CALL":fast<slow?"PUT":"WAIT";
+    if((trend==="with"&&direction!==trendDirection)||(trend==="counter"&&direction===trendDirection)||(trend==="adaptive"&&adxApprox(candles,14)!.adx>=25&&direction!==trendDirection))return empty("TREND_FILTER");
+  }
   const score=direction==="WAIT"?0:Math.round(Math.max(callScore,putScore)/Math.max(1,callScore+putScore)*100);
   const duration=Math.max(1,Math.min(86400,Number(config.expiration)||60));
   return {strategyId:id,symbol:context.symbol,direction,score,chartTimeframe:context.timeframe,suggestedExpirySeconds:direction==="WAIT"?null:duration,

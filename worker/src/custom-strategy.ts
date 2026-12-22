@@ -591,8 +591,10 @@ function globalFilters(config:Config,candles:Candle[]):{pass:boolean;reason:stri
   }
   const acceleration=String(config.tickAcceleration||"off");
   if(acceleration!=="off"){
-    const recent=candles.slice(-5).reduce((n,c)=>n+c.tickCount,0)/5;
-    const previous=candles.slice(-10,-5).reduce((n,c)=>n+c.tickCount,0)/5;
+    const recentBars=candles.slice(-5),previousBars=candles.slice(-10,-5);
+    if(recentBars.length<5||previousBars.length<5)return {pass:false,reason:"TICK_ACCELERATION_HISTORY"};
+    const recent=recentBars.reduce((n,c)=>n+Math.max(0,Number(c.tickCount)||0),0)/recentBars.length;
+    const previous=previousBars.reduce((n,c)=>n+Math.max(0,Number(c.tickCount)||0),0)/previousBars.length;
     const threshold=acceleration==="required"?1.5:1.2;
     if(previous<=0||recent<previous*threshold)return {pass:false,reason:"TICK_ACCELERATION_FILTER"};
   }
@@ -803,13 +805,6 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
     const directional=matched.map(x=>x.direction).filter(x=>x!=="WAIT");
     if(role==="primary"&&directional.length){const pc=directional.filter(x=>x==="CALL").length,ps=directional.filter(x=>x==="PUT").length;direction=pc>ps?"CALL":ps>pc?"PUT":"WAIT";}
     else if(role==="confirm"&&directional.length&&(direction==="WAIT"||!directional.includes(direction)))return empty("CUSTOM_STRATEGY_PATTERN_DIRECTION_CONFLICT");
-  }
-  const trend=String(config.trendFilter||"off");
-  if(trend!=="off"&&direction!=="WAIT"){
-    const fast=ema(candles.map(c=>c.close),9),slow=ema(candles.map(c=>c.close),21);
-    if(fast==null||slow==null)return empty("TREND_HISTORY");
-    const trendDirection=fast>slow?"CALL":fast<slow?"PUT":"WAIT";
-    if((trend==="with"&&direction!==trendDirection)||(trend==="counter"&&direction===trendDirection)||(trend==="adaptive"&&adxApprox(candles,14)!.adx>=25&&direction!==trendDirection))return empty("TREND_FILTER");
   }
   const score=direction==="WAIT"?0:Math.round(Math.max(callScore,putScore)/Math.max(1,callScore+putScore)*100);
   const duration=Math.max(1,Math.min(86400,Number(config.expiration)||60));

@@ -224,6 +224,120 @@ for (const locale of ["ru", "en", "es", "hi", "ar"]) {
   write(name, messages);
 }
 
+
+// SENSEI responsive terminal layout: the retained desktop shell becomes a true
+// touch-first single-column workspace on phones, with a horizontally scrollable
+// bottom navigation. No dashboard IDs or business logic are changed.
+const mobileCss = `
+@media (max-width: 760px) {
+  html, body {
+    width: 100% !important; min-width: 0 !important; max-width: 100% !important;
+    height: 100% !important; min-height: 100% !important; overflow: hidden !important;
+    overscroll-behavior: none;
+  }
+  body { font-size: 14px; }
+  .appShell {
+    width: 100% !important; height: 100dvh !important; min-height: 0 !important;
+    display: grid !important; grid-template-columns: minmax(0,1fr) !important;
+    grid-template-rows: minmax(0,1fr) auto !important; overflow: hidden !important;
+  }
+  .workspace {
+    grid-row: 1; grid-column: 1; width: 100%; min-width: 0 !important;
+    min-height: 0 !important; height: auto !important; overflow-x: hidden !important;
+    overflow-y: auto !important; -webkit-overflow-scrolling: touch;
+  }
+  .sidebar {
+    grid-row: 2; grid-column: 1; position: relative !important; z-index: 50;
+    width: 100% !important; min-width: 0 !important; height: auto !important;
+    max-height: 76px; padding: 6px 5px max(6px, env(safe-area-inset-bottom)) !important;
+    display: block !important; overflow: hidden !important;
+    border-right: 0 !important; border-top: 1px solid rgba(39,214,255,.25) !important;
+    background: rgba(4,10,27,.97) !important;
+    box-shadow: 0 -12px 32px rgba(0,0,0,.32); backdrop-filter: blur(18px);
+  }
+  .sidebar > .brand, .sidebar > .planCard, .sidebar > .terminalButton,
+  .sidebar .sidebarTools, .sidebar > .referralNav { display: none !important; }
+  .sidebar > .nav {
+    width: 100% !important; height: 60px; margin: 0 !important; padding: 0 2px 3px;
+    display: flex !important; flex-direction: row !important; align-items: stretch;
+    gap: 5px !important; overflow-x: auto !important; overflow-y: hidden !important;
+    scrollbar-width: none; overscroll-behavior-x: contain;
+  }
+  .sidebar > .nav::-webkit-scrollbar { display: none; }
+  .sidebar .navGroup { display: contents !important; }
+  .sidebar .navGroupLabel { display: none !important; }
+  .sidebar .tab {
+    flex: 0 0 68px !important; width: 68px !important; min-width: 68px !important;
+    min-height: 54px !important; padding: 5px 3px !important; margin: 0 !important;
+    display: grid !important; grid-template-columns: 1fr !important;
+    grid-template-rows: 25px auto !important; justify-items: center; align-content: center;
+    gap: 2px !important; border-radius: 10px !important; text-align: center !important;
+  }
+  .sidebar .tab > span {
+    grid-row: 1 !important; width: 24px !important; height: 24px !important;
+    font-size: 17px !important;
+  }
+  .sidebar .tab b {
+    grid-row: 2; display: block; max-width: 100%; overflow: hidden;
+    color: #b9c7df; font-size: 8px !important; line-height: 1.15;
+    text-overflow: ellipsis; white-space: nowrap;
+  }
+  .sidebar .tab small { display: none !important; }
+  .sidebar .tab.active { box-shadow: inset 0 2px 0 var(--cyan), 0 0 15px rgba(18,217,239,.08) !important; }
+  .header {
+    min-height: 62px !important; padding: 10px 12px !important; gap: 8px;
+    align-items: center !important; position: sticky !important; top: 0 !important;
+    z-index: 20; background: rgba(4,9,25,.96) !important; backdrop-filter: blur(14px);
+  }
+  .header .miniBrand, .header .eyebrow, .header p { display: none !important; }
+  .header h2 { margin: 0 !important; font-size: 17px !important; line-height: 1.2; }
+  .headerActions { gap: 5px !important; flex-wrap: nowrap !important; }
+  .headerActions > * { max-width: 44vw; }
+  .headerActions .languageSwitch { min-width: 0 !important; }
+  .content { width: 100%; min-width: 0 !important; padding: 11px 10px 22px !important; overflow: visible !important; }
+  .view { min-width: 0 !important; }
+  .card { min-width: 0 !important; padding: 12px !important; border-radius: 13px !important; }
+  .sectionHead { flex-wrap: wrap; }
+  .sectionHead h3, .card h3 { font-size: 16px !important; }
+  .grid, .accountGrid, .autoGrid, .builderGrid, .marketLayout,
+  .settingsGrid, .builderWorkspace, .referralGrid {
+    grid-template-columns: minmax(0,1fr) !important;
+  }
+  .accountMetrics, .statCards { grid-template-columns: repeat(2,minmax(0,1fr)) !important; }
+  .formGrid, .formGrid.two, .formGrid.three { grid-template-columns: minmax(0,1fr) !important; }
+  .strategyGrid { grid-template-columns: minmax(0,1fr) !important; }
+  .strategyCard { min-height: 0 !important; }
+  .builderStepNav { display: flex; max-width: 100%; overflow-x: auto; }
+  .buttonRow { display: grid !important; grid-template-columns: minmax(0,1fr) !important; }
+  .buttonRow > button, .buttonRow > a, .primary, .secondary, .ghost { width: 100%; min-height: 42px !important; }
+  input, select, textarea { max-width: 100%; min-height: 42px !important; font-size: 14px !important; }
+  .tableWrap, .assetCatalog, .streamsList { max-width: 100%; overflow-x: auto !important; }
+  table { min-width: 560px; }
+  .appFooter { margin: 10px 10px 12px !important; }
+}
+@media (max-width: 390px) {
+  .header h2 { font-size: 15px !important; }
+  .headerActions .usageBadge, .headerActions .planPill { display: none !important; }
+  .sidebar .tab { flex-basis: 62px !important; width: 62px !important; min-width: 62px !important; }
+  .content { padding-left: 8px !important; padding-right: 8px !important; }
+  .accountMetrics strong, .statCards strong { font-size: 18px !important; }
+}
+@media (min-width: 761px) and (max-width: 1050px) {
+  html, body { min-width: 0 !important; }
+  .appShell { grid-template-columns: 190px minmax(0,1fr) !important; }
+  .sidebar { min-width: 0; }
+  .tab { grid-template-columns: 28px minmax(0,1fr) !important; }
+  .content { padding-left: 12px !important; padding-right: 12px !important; }
+}
+`;
+const dashboardCssPath = path.join(root, "dashboard.css");
+if (fs.existsSync(dashboardCssPath)) {
+  const existingCss = read("dashboard.css");
+  if (!existingCss.includes("SENSEI responsive terminal layout")) {
+    write("dashboard.css", existingCss + "\n\n/* SENSEI responsive terminal layout */\n" + mobileCss);
+  }
+}
+
 const remaining = [];
 for (const name of ["server-client.js", "page-bridge.js", "background.js", "content.js", "manifest.json"]) {
   const text = read(name);

@@ -527,6 +527,38 @@ const mobileCss = `
     flex: 0 0 29px; width: 29px; height: 29px; display: grid; place-items: center;
     border-radius: 9px; background: rgba(20,207,230,.12); color: #4de4f0;
   }
+@media (max-width: 760px) {
+  /* Strategy builder: keep all five stages readable without shrinking controls. */
+  #view-strategies .builderStepNav {
+    width: 100%; gap: 7px !important; padding: 5px 1px 9px;
+    scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+  }
+  #view-strategies .builderStepNav button {
+    flex: 0 0 auto !important; min-width: 104px !important;
+    padding: 8px 12px !important; border-radius: 10px !important;
+    scroll-snap-align: start; font-size: 12px !important;
+  }
+  #view-strategies .builderStep {
+    width: 100%; min-width: 0 !important; margin-bottom: 11px !important;
+    scroll-margin-top: 145px;
+  }
+  #view-strategies .builderStep input:not([type="checkbox"]):not([type="radio"]),
+  #view-strategies .builderStep select,
+  #view-strategies .builderStep textarea {
+    box-sizing: border-box !important; width: 100% !important;
+    max-width: 100% !important; min-width: 0 !important;
+  }
+  #view-strategies .builderStep label {
+    min-width: 0 !important; overflow-wrap: anywhere;
+  }
+  #view-strategies .builderStep input[type="checkbox"],
+  #view-strategies .builderStep input[type="radio"] {
+    flex: 0 0 auto; width: 18px !important; min-height: 18px !important;
+  }
+  #view-strategies .builderStep .buttonRow {
+    grid-template-columns: minmax(0,1fr) !important;
+  }
+}
 @media (max-width: 390px) {
   .header h2 { font-size: 15px !important; }
   .headerActions .usageBadge, .headerActions .planPill { display: none !important; }

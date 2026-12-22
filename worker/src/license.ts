@@ -52,3 +52,20 @@ export function buildSenseiEntitlement(premium: boolean): SenseiEntitlement {
     registrationRequired: false,
   };
 }
+
+
+/** Reject malformed identifiers before using them in durable storage keys. */
+export function isValidPremiumIdentity(pocketUid: string, installationId: string): boolean {
+  return /^[A-Za-z0-9._-]{1,128}$/.test(String(pocketUid ?? "").trim())
+    && /^[A-Za-z0-9._-]{1,128}$/.test(String(installationId ?? "").trim());
+}
+
+/** Constant-time comparison for the owner-only admin bearer token. */
+export function constantTimeEqual(left: string, right: string): boolean {
+  const a = new TextEncoder().encode(String(left ?? ""));
+  const b = new TextEncoder().encode(String(right ?? ""));
+  let diff = a.length ^ b.length;
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i += 1) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
+  return diff === 0;
+}

@@ -45,6 +45,7 @@ const OPERATORS: Record<string, Set<string>> = {
   support: new Set(["signal","above","below"]),
   breakout: new Set(["signal","above","below"]),
   mtfTrend: new Set(["signal","rising","falling"]),
+  payout: new Set(["above"]),
 };
 const SUPPORTED_PATTERNS = new Set([
   "pinbar","engulfing","doji","hammer","marubozu","morningEvening",
@@ -64,7 +65,8 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
     const mtfSeconds=mtf==="2x"?seconds*2:mtf==="5x"?seconds*5:Number(TIMEFRAME_SECONDS[mtf]||0);
     if(!mtfSeconds||mtfSeconds<=seconds||mtfSeconds%seconds!==0)return {supported:false,reason:"CUSTOM_STRATEGY_MTF_TIMEFRAME_UNSUPPORTED"};
   }
-  if (config.usesAi === true || config.newsFilter === true || String(config.session || "any") !== "any") return { supported: false, reason: "CUSTOM_STRATEGY_EXTERNAL_FILTER_NOT_SUPPORTED" };
+  if (config.usesAi === true || config.newsFilter === true) return { supported: false, reason: "CUSTOM_STRATEGY_EXTERNAL_FILTER_NOT_SUPPORTED" };
+  if (!["any","asia","london","newyork","overlap"].includes(String(config.session || "any"))) return { supported: false, reason: "CUSTOM_STRATEGY_SESSION_NOT_SUPPORTED" };
   if (!["off","confirm","required"].includes(String(config.tickAcceleration || "off"))) return { supported: false, reason: "CUSTOM_STRATEGY_TICK_FILTER_NOT_SUPPORTED" };
   if (!["any","trend","range","impulse","lowvol","highvol"].includes(String(config.regime || "any"))) return { supported: false, reason: "CUSTOM_STRATEGY_REGIME_NOT_SUPPORTED" };
   if (!["any","normal","expanding","high","low"].includes(String(config.volatility || "any"))) return { supported: false, reason: "CUSTOM_STRATEGY_VOLATILITY_NOT_SUPPORTED" };
@@ -72,7 +74,8 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
   if (!["all","any","score","groups"].includes(String(config.logic || "score"))) return { supported: false, reason: "CUSTOM_STRATEGY_LOGIC_NOT_SUPPORTED" };
   if (!["both","buy","sell","call","put"].includes(String(config.direction || "both"))) return { supported: false, reason: "CUSTOM_STRATEGY_DIRECTION_NOT_SUPPORTED" };
   if (!["all","live","otc"].includes(String(config.marketType || "all"))) return { supported: false, reason: "CUSTOM_STRATEGY_MARKET_TYPE_NOT_SUPPORTED" };
-  if(String(config.assetMode||"selected")!=="selected"||(Array.isArray(config.assets)&&config.assets.length>0))return {supported:false,reason:"CUSTOM_STRATEGY_ASSET_SELECTION_NOT_SUPPORTED"};
+  if(!["selected","all","custom"].includes(String(config.assetMode||"selected")))return {supported:false,reason:"CUSTOM_STRATEGY_ASSET_SELECTION_NOT_SUPPORTED"};
+  if(String(config.assetMode)==="custom"&&(!Array.isArray(config.assets)||!config.assets.length||config.assets.length>120||config.assets.some((asset:any)=>!/^#?[A-Z0-9][A-Z0-9._-]{0,119}$/i.test(String(asset)))))return {supported:false,reason:"CUSTOM_STRATEGY_CUSTOM_ASSETS_INVALID"};
   const candleOffset=Number(config.candleOffset ?? (config.candleMode==="current"?0:-1));
   if(![0,-1,-2].includes(candleOffset))return {supported:false,reason:"CUSTOM_STRATEGY_CANDLE_OFFSET_NOT_SUPPORTED"};
   for (const rule of config.rules) {
@@ -164,6 +167,7 @@ function paramsCompatible(rule:Rule,params:Record<string,string>):boolean{
   if(indicator==="breakout"){expected.lookback="100";expected.retest="false";}
   if(indicator==="heikenAshi")expected.period=period;
   if(indicator==="mtfTrend"){expected.higherTf="5x";expected.strength="60";}
+  if(indicator==="payout")expected.min=String(numericValue(rule.value,75));
   return Object.entries(params).every(([key,value])=>expected[key]!==undefined&&expected[key]===value);
 }
 function sourceValues(candles: Candle[], source = "close"): number[] {
@@ -286,11 +290,12 @@ function candleSequence(rule:Rule,candles:Candle[]):Direction{
   }
   return params.entry==="call"?"CALL":params.entry==="put"?"PUT":sample[sample.length-1].close>sample[sample.length-1].open?"CALL":"PUT";
 }
-function evaluateRule(rule:Rule,candles:Candle[]):RuleResult{
+function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null}={}):RuleResult{
   const values=sourceValues(candles,rule.source),last=values[values.length-1],prev=values[values.length-2],p=periodOf(rule),op=String(rule.operator||"signal"),ind=String(rule.indicator||"");
   const result=(direction:Direction,pass=direction!=="WAIT",reason=ind.toUpperCase()):RuleResult=>({direction,pass,reason});
   const filter=(pass:boolean,reason=ind.toUpperCase()):RuleResult=>({direction:"WAIT",pass,reason});
   const avg=(kind:string)=>movingAverage(values,kind,p);
+  if(ind==="payout"){const params=rule.params?parseRuleParams(rule.params):null;const minimum=Number(params?.min)||numericValue(rule.value,75);const payout=Number(context.payout);return filter(Number.isFinite(payout)&&payout>=minimum,"PAYOUT_FILTER");}
   if(ind==="price"){const d=compareDirection(last,prev);return result(op==="below"||op==="falling"||op==="crossDown"?(d==="CALL"?"PUT":d==="PUT"?"CALL":"WAIT"):d);}
   if(["sma","ema","wma","hma","dema","tema"].includes(ind)){
     const now=avg(ind),before=movingAverage(values.slice(0,-1),ind,p);
@@ -425,8 +430,17 @@ function patternMatch(pattern:string,candles:Candle[]):{matched:boolean;directio
   return {matched:false,direction:"WAIT"};
 }
 
-export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:string;timeframe:Timeframe;candles:Candle[];now?:number}):StrategySignal{
+export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:string;timeframe:Timeframe;candles:Candle[];now?:number;payout?:number|null;brokerClockOffsetSec?:number}):StrategySignal{
   const config=raw as Config,support=customStrategyEngineSupport(config),candles=context.candles,closedCandles=context.candles.filter(c=>c.isClosed),last=candles[candles.length-1];
+  const now=new Date((context.now??Date.now())+(Number(context.brokerClockOffsetSec)||0)*1000);
+  const minutes=now.getUTCHours()*60+now.getUTCMinutes();
+  const clock=(value:string,fallback:number)=>{const m=/^(\d{1,2}):(\d{2})$/.exec(value||"");return m?Math.min(1439,Number(m[1])*60+Number(m[2])):fallback;};
+  const start=clock(String(config.startTime||"00:00"),0),end=clock(String(config.endTime||"23:59"),1439);
+  if(start<=end?(minutes<start||minutes>end):(minutes<start&&minutes>end))return empty("CUSTOM_STRATEGY_OUTSIDE_TIME_WINDOW");
+  const session=String(config.session||"any");
+  const windows:Record<string,[number,number]>={asia:[0,9*60],london:[7*60,16*60],newyork:[13*60,22*60],overlap:[13*60,16*60]};
+  if(session!=="any"){const [from,to]=windows[session]||[0,1440];if(minutes<from||minutes>=to)return empty("CUSTOM_STRATEGY_SESSION_FILTER");}
+
   const empty=(reason:string):StrategySignal=>({strategyId:id,symbol:context.symbol,direction:"WAIT",score:0,chartTimeframe:context.timeframe,suggestedExpirySeconds:null,reasons:[reason],evaluatedAt:context.now??Date.now(),dataThrough:last?.timestamp??0});
   if(!support.supported)return empty(support.reason||"CUSTOM_STRATEGY_UNSUPPORTED");
   if(TIMEFRAME_SECONDS[context.timeframe]!==Number(config.timeframe))return empty("CUSTOM_STRATEGY_TIMEFRAME_MISMATCH");
@@ -446,7 +460,7 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
     if(baseFast==null||baseSlow==null||highFast==null||highSlow==null)return empty("CUSTOM_STRATEGY_MTF_HISTORY_REQUIRED");
     if((baseFast>baseSlow)!==(highFast>highSlow))return empty("CUSTOM_STRATEGY_MTF_TREND_CONFLICT");
   }
-  const results=config.rules!.map(rule=>{const ruleParams=rule.params?parseRuleParams(rule.params):null;const target=strategyTargetSeconds(rule.indicator==="mtfTrend"?(ruleParams?.higherTf||rule.timeframe):rule.timeframe,baseSeconds),ruleCandles=target===baseSeconds?candles:resampleCandles(closedCandles,baseSeconds,target);return {rule,result:evaluateRule(rule,ruleCandles)};});
+  const results=config.rules!.map(rule=>{const ruleParams=rule.params?parseRuleParams(rule.params):null;const target=strategyTargetSeconds(rule.indicator==="mtfTrend"?(ruleParams?.higherTf||rule.timeframe):rule.timeframe,baseSeconds),ruleCandles=target===baseSeconds?candles:resampleCandles(closedCandles,baseSeconds,target);return {rule,result:evaluateRule(rule,ruleCandles,context)};});
   const rejected=results.find(({rule,result})=>rule.signalMode==="filterOnly"&&!result.pass);if(rejected)return empty("CUSTOM_STRATEGY_FILTER_REJECTED:"+rejected.rule.indicator);
   let votes=results.filter(({rule,result})=>rule.signalMode!=="filterOnly"&&result.direction!=="WAIT").map(({rule,result})=>{
     let direction=result.direction;if(rule.signalMode==="confirmBuy"&&direction!=="CALL")return null;if(rule.signalMode==="confirmSell"&&direction!=="PUT")return null;

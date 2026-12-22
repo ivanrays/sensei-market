@@ -64,6 +64,41 @@ describe("custom strategy engine", () => {
 
 
 
+
+  it("supports payout filters and custom asset lists", () => {
+    const payoutConfig = {
+      timeframe: 60, expiration: 60, logic: "all", confirmations: 1,
+      rules: [{ indicator: "payout", operator: "above", value: ">= minimum", period: 1, weight: 1, timeframe: "current", params: "min=75" }]
+    };
+    const customAssetsConfig = {
+      timeframe: 60, expiration: 60, logic: "score", confirmations: 1,
+      assetMode: "custom", assets: ["EURUSD", "BTCUSD"],
+      rules: [{ indicator: "ema", operator: "above", period: 9, weight: 1, timeframe: "current" }]
+    };
+    expect(customStrategyEngineSupport(payoutConfig).supported).toBe(true);
+    expect(customStrategyEngineSupport(customAssetsConfig).supported).toBe(true);
+    const allowed = evaluateCustomStrategy("custom-payout-test", payoutConfig, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(), payout: 80, now: 1_700_000_000_000
+    });
+    const rejected = evaluateCustomStrategy("custom-payout-test", payoutConfig, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(), payout: 70, now: 1_700_000_000_000
+    });
+    expect(allowed.direction).toBe("CALL");
+    expect(rejected.direction).toBe("WAIT");
+  });
+
+  it("enforces configured trading sessions and clock windows", () => {
+    const config = {
+      timeframe: 60, expiration: 60, logic: "score", confirmations: 1, session: "london",
+      rules: [{ indicator: "ema", operator: "above", period: 9, weight: 1, timeframe: "current" }]
+    };
+    const result = evaluateCustomStrategy("custom-session-test", config, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(), now: Date.UTC(2023, 10, 14, 22, 13, 20)
+    });
+    expect(result.direction).toBe("WAIT");
+    expect(result.reasons).toContain("CUSTOM_STRATEGY_SESSION_FILTER");
+  });
+
   it("evaluates MFI and Vortex rules exposed by the builder", () => {
     const mfiConfig = {
       timeframe: 60, expiration: 60, logic: "score", confirmations: 1,

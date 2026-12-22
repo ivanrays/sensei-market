@@ -39,6 +39,7 @@ const OPERATORS: Record<string, Set<string>> = {
   heikenAshi: new Set(["signal"]),
   support: new Set(["signal","above","below"]),
   breakout: new Set(["signal","above","below"]),
+  mtfTrend: new Set(["signal","rising","falling"]),
 };
 const SUPPORTED_PATTERNS = new Set([
   "pinbar","engulfing","doji","hammer","marubozu","morningEvening",
@@ -75,9 +76,10 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
     if (!OPERATORS[indicator].has(String(rule?.operator || "signal"))) return { supported: false, reason: "CUSTOM_STRATEGY_OPERATOR_NOT_SUPPORTED:" + indicator + ":" + String(rule?.operator || "signal") };
     if (!ALLOWED_SIGNAL_MODES.has(String(rule?.signalMode || "auto"))) return { supported: false, reason: "CUSTOM_STRATEGY_SIGNAL_MODE_NOT_SUPPORTED" };
     if (rule?.source && !SUPPORTED_SOURCES.has(String(rule.source))) return { supported: false, reason: "CUSTOM_STRATEGY_PRICE_SOURCE_NOT_SUPPORTED:" + rule.source };
-    const tf = String(rule?.timeframe || "current").toLowerCase();
+    const parsedRuleParams=rule?.params?parseRuleParams(rule.params):null;
+    const tf = String(indicator==="mtfTrend"?(parsedRuleParams?.higherTf||rule?.timeframe||"current"):(rule?.timeframe||"current")).toLowerCase();
     const ruleSeconds=tf==="current"||tf==="same"||tf==="same_tf"||tf==="analysis"?seconds:tf==="2x"?seconds*2:tf==="5x"?seconds*5:Number(TIMEFRAME_SECONDS[tf]||Number(tf));
-    if(!ruleSeconds||!Object.values(TIMEFRAME_SECONDS).includes(ruleSeconds)||ruleSeconds<seconds||ruleSeconds%seconds!==0)return {supported:false,reason:"CUSTOM_STRATEGY_MULTI_TIMEFRAME_RULE_NOT_SUPPORTED"};
+    if(!ruleSeconds||ruleSeconds<seconds||ruleSeconds%seconds!==0||(indicator!=="mtfTrend"&&!Object.values(TIMEFRAME_SECONDS).includes(ruleSeconds)))return {supported:false,reason:"CUSTOM_STRATEGY_MULTI_TIMEFRAME_RULE_NOT_SUPPORTED"};
     if (rule?.params) {
       if (indicator === "candleSequence") {
         try { const parsed=JSON.parse(rule.params); if (!Array.isArray(parsed?.candles)) return { supported:false,reason:"CUSTOM_STRATEGY_SEQUENCE_PARAMS_INVALID" }; }
@@ -151,6 +153,7 @@ function paramsCompatible(rule:Rule,params:Record<string,string>):boolean{
   if(indicator==="candlePattern"){expected.engulfing="true";expected.doji="true";expected.stars="true";}
   if(indicator==="breakout"){expected.lookback="100";expected.retest="false";}
   if(indicator==="heikenAshi")expected.period=period;
+  if(indicator==="mtfTrend"){expected.higherTf="5x";expected.strength="60";}
   return Object.entries(params).every(([key,value])=>expected[key]!==undefined&&expected[key]===value);
 }
 function sourceValues(candles: Candle[], source = "close"): number[] {

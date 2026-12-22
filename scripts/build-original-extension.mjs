@@ -236,7 +236,7 @@ content = replaceRequired(content,
 write("content.js", content);
 
 const manifest = JSON.parse(read("manifest.json"));
-manifest.version = "2.2.6";
+manifest.version = "2.2.7";
 delete manifest.update_url;
 delete manifest.key;
 manifest.name = "SENSEI Pocket Terminal";

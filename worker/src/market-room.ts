@@ -2,11 +2,11 @@ import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
 import { buildSenseiEntitlement } from "./license";
 import { customStrategyEngineSupport, evaluateCustomStrategy } from "./custom-strategy";
 import { isClosedBucket } from "./candle-history";
-type Timeframe = "5s" | "15s" | "30s" | "1m" | "3m" | "5m" | "15m";
+type Timeframe = "5s" | "10s" | "15s" | "30s" | "1m" | "2m" | "3m" | "5m" | "10m" | "15m" | "30m" | "1h" | "4h" | "1d";
 interface NormalizedTick { symbol: string; timestamp: number; price: number; volume?: number; source: string; }
 interface StoredCandle { symbol: string; timeframe: Timeframe; time: number; open: number; high: number; low: number; close: number; volume: number; tickCount: number; firstTickAt?: number; lastTickAt?: number; }
 interface Snapshot { symbol: string; connected: boolean; lastTickAt: number | null; lastPrice: number | null; source: string | null; }
-const FRAME_MS: Record<Timeframe, number> = { "5s": 5_000, "15s": 15_000, "30s": 30_000, "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000 };
+const FRAME_MS: Record<Timeframe, number> = { "5s": 5_000, "10s": 10_000, "15s": 15_000, "30s": 30_000, "1m": 60_000, "2m": 120_000, "3m": 180_000, "5m": 300_000, "10m": 600_000, "15m": 900_000, "30m": 1_800_000, "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000 };
 const FRAMES = Object.keys(FRAME_MS) as Timeframe[];
 const FRESH_MS = 15_000;
 function publicStrategyCatalog(): Array<Record<string, unknown>> {
@@ -470,7 +470,7 @@ export class MarketRoom {
     const period = Number(message.period) || 60;
     const duration = Number(message.duration) || 60;
     const revision = Number(message.subscriptionRevision) || 1;
-    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 30: "30s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
+    const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 10: "10s", 15: "15s", 30: "30s", 60: "1m", 120: "2m", 180: "3m", 300: "5m", 600: "10m", 900: "15m", 1800: "30m", 3600: "1h", 14400: "4h", 86400: "1d" };
     if (!assets.length || !strategyIds.length || !timeframeBySeconds[period]) {
       socket.send(JSON.stringify({ type: "subscription_error", error: "INVALID_SIGNAL_SUBSCRIPTION" }));
       return;
@@ -479,7 +479,7 @@ export class MarketRoom {
     state.duration = duration; state.strategyMode = message.strategyMode === "independent" ? "independent" : "best";
     const rawPeriods = message.strategyPeriods && typeof message.strategyPeriods === "object" ? message.strategyPeriods as Record<string, unknown> : {};
     const rawDurations = message.strategyDurations && typeof message.strategyDurations === "object" ? message.strategyDurations as Record<string, unknown> : {};
-    state.strategyPeriods = Object.fromEntries(strategyIds.map((id) => [id, [5, 15, 60, 180, 300, 900].includes(Number(rawPeriods[id])) ? Number(rawPeriods[id]) : period]));
+    state.strategyPeriods = Object.fromEntries(strategyIds.map((id) => [id, [5, 10, 15, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 14400, 86400].includes(Number(rawPeriods[id])) ? Number(rawPeriods[id]) : period]));
     state.strategyDurations = Object.fromEntries(strategyIds.map((id) => [id, Number.isFinite(Number(rawDurations[id])) && Number(rawDurations[id]) > 0 ? Math.min(86_400, Number(rawDurations[id])) : duration]));
     state.revision = revision; state.lastDataThrough.clear();
     socket.send(JSON.stringify({ type: "subscribed", pocketUid: state.pocketUid, assets, strategyIds, strategyMode: state.strategyMode, subscriptionRevision: revision }));

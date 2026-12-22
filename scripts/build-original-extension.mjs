@@ -139,6 +139,10 @@ dashboard = dashboard
   .replaceAll("Support@t.me/senseiwip", "@senseiwip")
   .replaceAll("Support@pockettraderobot.ru", "@senseiwip");
 dashboard = replaceRequired(dashboard,
+  '<section class="view" id="view-trade">\n<div class="grid autoGrid" id="autoTradeWorkspace">',
+  '<section class="view" id="view-trade"><div class="tradeSectionNav" role="navigation" aria-label="Разделы торговли"><button class="active" type="button" data-trade-section="trade-section-auto">Автоторговля</button><button type="button" data-trade-section="trade-section-risk">Риск-контроль</button></div>\n<div class="grid autoGrid" id="autoTradeWorkspace">',
+  "mobile trade section navigation");
+dashboard = replaceRequired(dashboard,
   '</div></nav>\n<nav class="nav referralNav"',
   '</div><button class="tab mobileOnlyNav" data-tab="premium" type="button"><span aria-hidden="true">♛</span><b>Premium</b></button><button class="tab mobileOnlyNav" data-tab="referral" type="button"><span aria-hidden="true">◎</span><b>Рефералы</b></button></nav>\n<nav class="nav referralNav"',
   "mobile Premium and referral navigation");
@@ -149,6 +153,10 @@ dashboard = dashboard.replace(
 write("dashboard.html", dashboard);
 
 let dashboardJs = read("dashboard.js");
+dashboardJs = replaceRequired(dashboardJs,
+  "document.querySelectorAll('[data-strategy-panel]').forEach((button) => button.addEventListener('click', () => setStrategyPanel(button.dataset.strategyPanel)));",
+  "document.querySelectorAll('[data-strategy-panel]').forEach((button) => button.addEventListener('click', () => setStrategyPanel(button.dataset.strategyPanel)));\\n  document.querySelectorAll('[data-trade-section]').forEach((button) => button.addEventListener('click', () => {\\n    const target = document.getElementById(button.dataset.tradeSection);\\n    if (!target) return;\\n    document.querySelectorAll('[data-trade-section]').forEach((item) => item.classList.toggle('active', item === button));\\n    target.scrollIntoView({ behavior: 'smooth', block: 'start' });\\n  }));",
+  "mobile trade section navigation behavior");
 dashboardJs = dashboardJs
   .replaceAll("Premium Pocket TRADE ROBOT", "SENSEI Premium")
   .replaceAll("Pocket TRADE ROBOT AI Analysis", "SENSEI AI Analysis (в разработке)")
@@ -438,6 +446,22 @@ const mobileCss = `
   .appFooter { margin: 10px 10px 12px !important; }
 }
   /* SENSEI mobile trade cockpit: clearer hierarchy for touch use. */
+  .tradeSectionNav {
+    position: sticky; top: 61px; z-index: 19; display: flex; gap: 7px;
+    padding: 8px 0 10px; margin: 0 0 3px;
+    background: rgba(4,9,25,.96); backdrop-filter: blur(12px);
+  }
+  .tradeSectionNav button {
+    flex: 1 1 50%; min-height: 39px; border-radius: 10px;
+    border: 1px solid rgba(75,159,195,.24); color: #a9bfd5;
+    background: rgba(9,24,49,.92); font-size: 12px; font-weight: 750;
+  }
+  .tradeSectionNav button.active {
+    color: #e8fcff; border-color: rgba(30,218,238,.55);
+    background: linear-gradient(120deg, rgba(7,119,150,.34), rgba(11,54,91,.58));
+    box-shadow: inset 0 0 0 1px rgba(37,220,239,.08);
+  }
+  #trade-section-auto, #trade-section-risk { scroll-margin-top: 116px; }
   #view-trade .autoMainCard {
     border: 1px solid rgba(30,214,238,.28) !important;
     background: linear-gradient(155deg, rgba(10,29,59,.98), rgba(5,13,31,.98)) !important;

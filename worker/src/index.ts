@@ -1,4 +1,4 @@
-import { buildSenseiEntitlement, hasPremiumDevicePair } from "./license";
+import { buildSenseiEntitlement, hasPremiumDevicePair, isValidPremiumIdentity, constantTimeEqual } from "./license";
 
 // SENSEI Worker entrypoint: post-deploy health is verified by GitHub Actions.
 export interface Env {
@@ -7,6 +7,7 @@ export interface Env {
   FEED_INGEST_TOKEN?: string;
   COLLECTOR_INGEST_TOKEN?: string;
   SENSEI_PREMIUM_DEVICE_PAIRS?: string;
+  SENSEI_ADMIN_TOKEN?: string;
 }
 
 interface NormalizedTick {
@@ -77,12 +78,39 @@ export default {
       const pocketUid = String(body.pocketUid ?? "").trim().slice(0, 128);
       const installationId = String(body.installationId ?? "").trim().slice(0, 128);
       if (!pocketUid || !installationId) return json({ error: "POCKET_UID_AND_INSTALLATION_ID_REQUIRED" }, 400);
-      const premium = hasPremiumDevicePair(pocketUid, installationId, env.SENSEI_PREMIUM_DEVICE_PAIRS ?? "");
-      const entitlement = buildSenseiEntitlement(premium);
+      if (!isValidPremiumIdentity(pocketUid, installationId)) return json({ error: "INVALID_DEVICE_IDENTITY" }, 400);
       const id = env.MARKET_ROOM.idFromName("global-market-room");
-      return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/bootstrap", {
+      const room = env.MARKET_ROOM.get(id);
+      const storedPremiumResponse = await room.fetch("https://market-room.internal/license/premium/check?pocketUid=" + encodeURIComponent(pocketUid) + "&installationId=" + encodeURIComponent(installationId));
+      const storedPremium = storedPremiumResponse.ok ? (await storedPremiumResponse.json() as { premium?: boolean }).premium === true : false;
+      const premiumAllowlisted = hasPremiumDevicePair(pocketUid, installationId, env.SENSEI_PREMIUM_DEVICE_PAIRS ?? "");
+      const entitlement = buildSenseiEntitlement(storedPremium || premiumAllowlisted);
+      return room.fetch("https://market-room.internal/license/bootstrap", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pocketUid, installationId, entitlement })
+        body: JSON.stringify({ pocketUid, installationId, entitlement, premiumAllowlisted })
+      });
+    }
+
+    // Owner-only Premium grant/revoke. Configure SENSEI_ADMIN_TOKEN as a Worker secret.
+    if (url.pathname === "/api/internal/premium/device" && request.method === "POST") {
+      const configuredToken = env.SENSEI_ADMIN_TOKEN ?? "";
+      const suppliedToken = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      if (configuredToken.length < 24 || !constantTimeEqual(suppliedToken, configuredToken)) {
+        return json({ error: "Unauthorized" }, 401);
+      }
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "Invalid JSON" }, 400); }
+      const targetUid = String(body.pocketUid ?? "").trim();
+      const targetInstallation = String(body.installationId ?? "").trim();
+      const action = String(body.action ?? "grant").trim().toLowerCase();
+      if (!isValidPremiumIdentity(targetUid, targetInstallation) || !["grant", "revoke"].includes(action)) {
+        return json({ error: "INVALID_PREMIUM_DEVICE_REQUEST" }, 400);
+      }
+      const id = env.MARKET_ROOM.idFromName("global-market-room");
+      return env.MARKET_ROOM.get(id).fetch("https://market-room.internal/license/premium/device", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pocketUid: targetUid, installationId: targetInstallation, action })
       });
     }
 

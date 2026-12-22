@@ -12,6 +12,11 @@ const TIMEFRAME_SECONDS: Record<string, number> = {
 };
 const OPERATORS: Record<string, Set<string>> = {
   price: new Set(["above","below","crossUp","crossDown","rising","falling"]),
+  vwap: new Set(["above","below","crossUp","crossDown"]),
+  alligator: new Set(["signal","crossUp","crossDown","rising","falling"]),
+  supertrend: new Set(["signal","crossUp","crossDown","above","below"]),
+  parabolicSar: new Set(["signal","crossUp","crossDown","above","below"]),
+  ichimoku: new Set(["signal","crossUp","crossDown","above","below"]),
   sma: new Set(["above","below","crossUp","crossDown","rising","falling"]),
   ema: new Set(["above","below","crossUp","crossDown","rising","falling"]),
   wma: new Set(["above","below","crossUp","crossDown","rising","falling"]),
@@ -43,6 +48,15 @@ const OPERATORS: Record<string, Set<string>> = {
   candleSequence: new Set(["signal"]),
   heikenAshi: new Set(["signal"]),
   support: new Set(["signal","above","below"]),
+  pivot: new Set(["signal","above","below"]),
+  fractals: new Set(["signal"]),
+  zigzag: new Set(["signal"]),
+  trendline: new Set(["signal","above","below"]),
+  retest: new Set(["signal"]),
+  falseBreakout: new Set(["signal"]),
+  liquidity: new Set(["signal"]),
+  orderBlock: new Set(["signal"]),
+  marketRegime: new Set(["signal"]),
   breakout: new Set(["signal","above","below"]),
   mtfTrend: new Set(["signal","rising","falling"]),
   payout: new Set(["above"]),
@@ -148,6 +162,21 @@ function paramsCompatible(rule:Rule,params:Record<string,string>):boolean{
   };
   if(["sma","ema","wma","hma","dema","tema","momentum","roc","cci","williams","obv","stddev"].includes(indicator))expected.period=period;
   if(indicator==="rsi"){const nums=String(rule.value||"30 / 70").match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[30,70];expected.period=period;expected.buyBelow=String(nums[0]??30);expected.sellAbove=String(nums[1]??70);}
+  if(indicator==="vwap")expected.session="current";
+  if(indicator==="alligator"){expected.jaw="13";expected.teeth="8";expected.lips="5";expected.jawShift="8";expected.teethShift="5";expected.lipsShift="3";}
+  if(indicator==="supertrend"){expected.atr="10";expected.multiplier="3";}
+  if(indicator==="parabolicSar"){expected.step="0.02";expected.max="0.2";}
+  if(indicator==="ichimoku"){expected.tenkan="9";expected.kijun="26";expected.senkou="52";}
+  if(indicator==="pivot")expected.lookback=period;
+  if(indicator==="fractals"){expected.left="2";expected.right="2";}
+  if(indicator==="zigzag"){expected.depth="12";expected.deviation="5";}
+  if(indicator==="trendline"){expected.lookback="50";expected.touches="2";}
+  if(indicator==="retest"){expected.lookback="100";expected.tolerance="0.1%";}
+  if(indicator==="falseBreakout"){expected.lookback="100";expected.returnInside="true";}
+  if(indicator==="liquidity"){expected.lookback="50";expected.sweep="true";}
+  if(indicator==="orderBlock"){expected.lookback="80";expected.mitigation="true";}
+  if(indicator==="marketRegime"){expected.trendMin="60";expected.rangeMax="40";}
+
   if(indicator==="stochastic"){const nums=String(rule.value||"20 / 80").match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[20,80];expected.k=period;expected.d="3";expected.smooth="3";expected.buyBelow=String(nums[0]??20);expected.sellAbove=String(nums[1]??80);}
   if(indicator==="stochRsi"){expected.rsi=period;expected.k="3";expected.d="3";}
   if(indicator==="mfi")expected.period=period;

@@ -82,11 +82,11 @@ export default {
       const room = env.MARKET_ROOM.get(id);
       const storedPremiumResponse = await room.fetch("https://market-room.internal/license/premium/check?pocketUid=" + encodeURIComponent(pocketUid) + "&installationId=" + encodeURIComponent(installationId));
       const storedPremium = storedPremiumResponse.ok ? (await storedPremiumResponse.json() as { premium?: boolean }).premium === true : false;
-      const premium = storedPremium || hasPremiumDevicePair(pocketUid, installationId, env.SENSEI_PREMIUM_DEVICE_PAIRS ?? "");
-      const entitlement = buildSenseiEntitlement(premium);
+      const premiumAllowlisted = hasPremiumDevicePair(pocketUid, installationId, env.SENSEI_PREMIUM_DEVICE_PAIRS ?? "");
+      const entitlement = buildSenseiEntitlement(storedPremium || premiumAllowlisted);
       return room.fetch("https://market-room.internal/license/bootstrap", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pocketUid, installationId, entitlement })
+        body: JSON.stringify({ pocketUid, installationId, entitlement, premiumAllowlisted })
       });
     }
 

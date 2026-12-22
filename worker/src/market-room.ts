@@ -1,4 +1,5 @@
 import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
+import { buildSenseiEntitlement } from "./license";
 import { isClosedBucket } from "./candle-history";
 type Timeframe = "5s" | "15s" | "30s" | "1m" | "3m" | "5m" | "15m";
 interface NormalizedTick { symbol: string; timestamp: number; price: number; volume?: number; source: string; }
@@ -55,14 +56,14 @@ export class MarketRoom {
     }
 
     if (url.pathname === "/license/bootstrap" && request.method === "POST") {
-      const body = await request.json() as { pocketUid?: string; installationId?: string; entitlement?: Record<string, unknown> };
+      const body = await request.json() as { pocketUid?: string; installationId?: string; entitlement?: Record<string, unknown>; premiumAllowlisted?: boolean };
       const pocketUid = String(body.pocketUid ?? "");
       const installationId = String(body.installationId ?? "");
       if (!pocketUid || !installationId || !body.entitlement) return Response.json({ error: "Invalid bootstrap payload" }, { status: 400 });
       const sessionToken = `sensei_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
       const now = Date.now();
       await this.state.storage.put(`license:session:${sessionToken}`, {
-        pocketUid, installationId, entitlement: body.entitlement, createdAt: now, lastSeenAt: now
+        pocketUid, installationId, entitlement: body.entitlement, premiumAllowlisted: body.premiumAllowlisted === true, createdAt: now, lastSeenAt: now
       });
       await this.scheduleCleanupAt(now + 30 * 24 * 60 * 60 * 1000);
       const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${pocketUid}:` });
@@ -76,10 +77,12 @@ export class MarketRoom {
       const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       if (!token) return Response.json({ error: "Unauthorized" }, { status: 401 });
       const key = `license:session:${token}`;
-      const session = await this.state.storage.get<{ pocketUid: string; installationId: string; entitlement: Record<string, unknown>; createdAt: number; lastSeenAt: number }>(key);
+      const session = await this.state.storage.get<{ pocketUid: string; installationId: string; entitlement: Record<string, unknown>; premiumAllowlisted?: boolean; createdAt: number; lastSeenAt: number }>(key);
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) {
         return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
       }
+      const storedPremium = await this.state.storage.get<boolean>(`license:premium:${session.pocketUid}:${session.installationId}`);
+      session.entitlement = buildSenseiEntitlement(session.premiumAllowlisted === true || storedPremium === true);
       session.lastSeenAt = Date.now();
       await this.state.storage.put(key, session);
       const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${session.pocketUid}:` });

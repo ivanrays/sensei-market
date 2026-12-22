@@ -86,6 +86,10 @@ function replaceRequired(source, from, to, label) {
 
 // Retain the proven Pocket Option page bridge and extension mechanics while progressively replacing vendor branding and service dependencies.
 let server = read("server-client.js");
+server = replaceRequired(server,
+  "2.1.3-account-stake-guard-20261212",
+  "2.2.9-sensei-pro-android-20261222",
+  "server client core build marker must match extension");
 server = replaceRequired(server, "const API_BASE = 'https://api.pockettraderobot.online';", "const API_BASE = '" + apiBase + "';", "API origin");
 server = replaceRequired(server, "const ADMIN_URL = 'https://admin.pockettraderobot.online';", "const ADMIN_URL = '" + apiBase + "';", "admin origin");
 server = replaceRequired(server, "const SUPPORT_URL = 'https://t.me/TradeRobotSoftwareSupport';", "const SUPPORT_URL = 'https://t.me/senseiwip';", "support URL");
@@ -167,7 +171,7 @@ dashboardJs = dashboardJs
   .replaceAll("Premium Pocket TRADE ROBOT", "SENSEI Premium")
   .replaceAll("Pocket TRADE ROBOT AI Analysis", "SENSEI AI Analysis (в разработке)")
   .replaceAll("Pocket TRADE ROBOT", "SENSEI")
-  .replace("2.1.3-account-stake-guard-20261212", "2.2.8-sensei-pro-android-20261222");
+  .replace("2.1.3-account-stake-guard-20261212", "2.2.9-sensei-pro-android-20261222");
 dashboardJs = replaceRequired(dashboardJs,
   "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (в разработке)', icon: 'AI', color: 'gold', description: 'Отдельная AI-стратегия: LSTM при наличии обученной модели или многосигнальный ensemble по тренду, импульсу, уровням, волатильности и тикам.', badge: 'AI · PREMIUM', ai: true, premium: true, implemented: true, engineReady: true }",
   "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (недоступно)', icon: 'AI', color: 'gold', description: 'AI-модель не входит в исходный архив и пока не подключена к серверу SENSEI. Эта стратегия отключена.', badge: 'AI · В РАЗРАБОТКЕ', ai: true, premium: true, implemented: false, engineReady: false }",
@@ -210,7 +214,7 @@ write("page-bridge.js", bridge);
 let background = read("background.js");
 background = replaceRequired(background,
   "2.1.3-account-stake-guard-20261212",
-  "2.2.8-sensei-pro-android-20261222",
+  "2.2.9-sensei-pro-android-20261222",
   "background core build marker must match content bridge");
 background = background.replace("Dedicated read-only candle bridge. The current Caddy configuration uses\n// cache.pockettraderobot.online; the historical \"cashe\" hostname remains a fallback.", "SENSEI build disables the original third-party candle bridge.");
 background = replaceRequired(background,
@@ -249,7 +253,7 @@ content = replaceRequired(content,
   "third-party candle cache client");
 content = replaceRequired(content,
   "const PT_CONTENT_BUILD_ID = '2.1.3-account-stake-guard-20261212';",
-  "const PT_CONTENT_BUILD_ID = '2.2.8-sensei-pro-android-20261222';",
+  "const PT_CONTENT_BUILD_ID = '2.2.9-sensei-pro-android-20261222';",
   "content bridge build marker");
 content = replaceRequired(content,
   "              autoRuntime.lastEngineStatusAt = Date.now();\n              autoRuntime.signalSocketStatus = 'online';\n              autoRuntime.signalSocketStatusAt = Date.now();",
@@ -258,7 +262,7 @@ content = replaceRequired(content,
 write("content.js", content);
 
 const manifest = JSON.parse(read("manifest.json"));
-manifest.version = "2.2.8";
+manifest.version = "2.2.9";
 delete manifest.update_url;
 delete manifest.key;
 manifest.name = "SENSEI Pocket Terminal";

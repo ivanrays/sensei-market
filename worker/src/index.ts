@@ -17,7 +17,7 @@ interface NormalizedTick {
   source: string;
 }
 
-const SYMBOL_PATTERN = /^[A-Z]{6}(?:_otc)?$/;
+const SYMBOL_PATTERN = /^#?[A-Z0-9][A-Z0-9._-]{0,119}$/i;
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {

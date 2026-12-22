@@ -582,6 +582,15 @@ if (fs.existsSync(dashboardCssPath)) {
   }
 }
 
+// Append builder refinements separately: the main responsive block is guarded as a one-time migration.
+const builderMobileCss = "/* SENSEI builder mobile stage navigation */\n@media (max-width: 760px) {\n  #view-strategies .builderStepNav {\n    width: 100%; gap: 7px !important; padding: 5px 1px 9px;\n    scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;\n  }\n  #view-strategies .builderStepNav button {\n    flex: 0 0 auto !important; min-width: 104px !important;\n    padding: 8px 12px !important; border-radius: 10px !important;\n    scroll-snap-align: start; font-size: 12px !important;\n  }\n  #view-strategies .builderStep {\n    width: 100%; min-width: 0 !important; margin-bottom: 11px !important;\n    scroll-margin-top: 145px;\n  }\n  #view-strategies .builderStep input:not([type=\"checkbox\"]):not([type=\"radio\"]),\n  #view-strategies .builderStep select,\n  #view-strategies .builderStep textarea {\n    box-sizing: border-box !important; width: 100% !important;\n    max-width: 100% !important; min-width: 0 !important;\n  }\n  #view-strategies .builderStep label {\n    min-width: 0 !important; overflow-wrap: anywhere;\n  }\n  #view-strategies .builderStep input[type=\"checkbox\"],\n  #view-strategies .builderStep input[type=\"radio\"] {\n    flex: 0 0 auto; width: 18px !important; min-height: 18px !important;\n  }\n  #view-strategies .builderStep .buttonRow {\n    grid-template-columns: minmax(0,1fr) !important;\n  }\n}";
+if (fs.existsSync(dashboardCssPath)) {
+  const existingCss = read("dashboard.css");
+  if (!existingCss.includes("SENSEI builder mobile stage navigation")) {
+    write("dashboard.css", existingCss + "\\n\\n" + builderMobileCss + "\\n");
+  }
+}
+
 const remaining = [];
 for (const name of ["server-client.js", "page-bridge.js", "background.js", "content.js", "manifest.json"]) {
   const text = read(name);

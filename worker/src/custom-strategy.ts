@@ -432,6 +432,7 @@ function patternMatch(pattern:string,candles:Candle[]):{matched:boolean;directio
 
 export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:string;timeframe:Timeframe;candles:Candle[];now?:number;payout?:number|null;brokerClockOffsetSec?:number}):StrategySignal{
   const config=raw as Config,support=customStrategyEngineSupport(config),candles=context.candles,closedCandles=context.candles.filter(c=>c.isClosed),last=candles[candles.length-1];
+  const empty=(reason:string):StrategySignal=>({strategyId:id,symbol:context.symbol,direction:"WAIT",score:0,chartTimeframe:context.timeframe,suggestedExpirySeconds:null,reasons:[reason],evaluatedAt:context.now??Date.now(),dataThrough:last?.timestamp??0});
   const now=new Date((context.now??Date.now())+(Number(context.brokerClockOffsetSec)||0)*1000);
   const minutes=now.getUTCHours()*60+now.getUTCMinutes();
   const clock=(value:string,fallback:number)=>{const m=/^(\d{1,2}):(\d{2})$/.exec(value||"");return m?Math.min(1439,Number(m[1])*60+Number(m[2])):fallback;};
@@ -441,13 +442,12 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
   const windows:Record<string,[number,number]>={asia:[0,9*60],london:[7*60,16*60],newyork:[13*60,22*60],overlap:[13*60,16*60]};
   if(session!=="any"){const [from,to]=windows[session]||[0,1440];if(minutes<from||minutes>=to)return empty("CUSTOM_STRATEGY_SESSION_FILTER");}
 
-  const empty=(reason:string):StrategySignal=>({strategyId:id,symbol:context.symbol,direction:"WAIT",score:0,chartTimeframe:context.timeframe,suggestedExpirySeconds:null,reasons:[reason],evaluatedAt:context.now??Date.now(),dataThrough:last?.timestamp??0});
   if(!support.supported)return empty(support.reason||"CUSTOM_STRATEGY_UNSUPPORTED");
   if(TIMEFRAME_SECONDS[context.timeframe]!==Number(config.timeframe))return empty("CUSTOM_STRATEGY_TIMEFRAME_MISMATCH");
   const marketType=String(config.marketType||"all"),isOtc=context.symbol.toLowerCase().endsWith("_otc");
   if((marketType==="otc"&&!isOtc)||(marketType==="live"&&isOtc))return empty("CUSTOM_STRATEGY_MARKET_TYPE_MISMATCH");
   const baseSeconds=TIMEFRAME_SECONDS[context.timeframe];
-  const requiredTargets=[...config.rules!.map(rule=>strategyTargetSeconds(rule.timeframe,baseSeconds)),...(String(config.mtf||"off")==="off"?[]:[strategyTargetSeconds(config.mtf,baseSeconds)])];
+  const requiredTargets=[...config.rules!.map(rule=>{const params=rule.params?parseRuleParams(rule.params):null;return strategyTargetSeconds(rule.indicator==="mtfTrend"?(params?.higherTf||rule.timeframe):rule.timeframe,baseSeconds);}),...(String(config.mtf||"off")==="off"?[]:[strategyTargetSeconds(config.mtf,baseSeconds)])];
   const largestRatio=Math.max(1,...requiredTargets.map(target=>target/baseSeconds));
   const minimum=Math.max(20,...config.rules!.map(r=>periodOf(r)+2),Math.ceil(20*largestRatio));
   if(closedCandles.length<minimum)return empty("CUSTOM_STRATEGY_HISTORY_REQUIRED:"+minimum);
@@ -461,14 +461,15 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
     if((baseFast>baseSlow)!==(highFast>highSlow))return empty("CUSTOM_STRATEGY_MTF_TREND_CONFLICT");
   }
   const results=config.rules!.map(rule=>{const ruleParams=rule.params?parseRuleParams(rule.params):null;const target=strategyTargetSeconds(rule.indicator==="mtfTrend"?(ruleParams?.higherTf||rule.timeframe):rule.timeframe,baseSeconds),ruleCandles=target===baseSeconds?candles:resampleCandles(closedCandles,baseSeconds,target);return {rule,result:evaluateRule(rule,ruleCandles,context)};});
-  const rejected=results.find(({rule,result})=>rule.signalMode==="filterOnly"&&!result.pass);if(rejected)return empty("CUSTOM_STRATEGY_FILTER_REJECTED:"+rejected.rule.indicator);
-  let votes=results.filter(({rule,result})=>rule.signalMode!=="filterOnly"&&result.direction!=="WAIT").map(({rule,result})=>{
+  const isFilterRule=(rule:Rule)=>rule.signalMode==="filterOnly"||rule.indicator==="payout";
+  const rejected=results.find(({rule,result})=>isFilterRule(rule)&&!result.pass);if(rejected)return empty("CUSTOM_STRATEGY_FILTER_REJECTED:"+rejected.rule.indicator);
+  let votes=results.filter(({rule,result})=>!isFilterRule(rule)&&result.direction!=="WAIT").map(({rule,result})=>{
     let direction=result.direction;if(rule.signalMode==="confirmBuy"&&direction!=="CALL")return null;if(rule.signalMode==="confirmSell"&&direction!=="PUT")return null;
     if(rule.signalMode==="reversal")direction=direction==="CALL"?"PUT":"CALL";return {direction,weight:Math.max(1,Math.min(20,Number(rule.weight)||1)),group:String(rule.group||"A")};
   }).filter((v):v is {direction:"CALL"|"PUT";weight:number;group:string}=>Boolean(v));
   const logic=String(config.logic||"score"),confirmations=Math.max(1,Number(config.confirmations)||1);
   if(logic==="groups"){
-    const groupNames=[...new Set(config.rules!.map(r=>String(r.group||"A")))];
+    const groupNames=[...new Set(config.rules!.filter(r=>!isFilterRule(r)).map(r=>String(r.group||"A")))];
     const groupVotes=groupNames.map(group=>votes.filter(v=>v.group===group));
     if(groupVotes.some(g=>!g.length))return empty("CUSTOM_STRATEGY_GROUP_UNCONFIRMED");
     const directions=groupVotes.map(g=>{const c=g.filter(v=>v.direction==="CALL").reduce((n,v)=>n+v.weight,0),p=g.filter(v=>v.direction==="PUT").reduce((n,v)=>n+v.weight,0);return c>p?"CALL":p>c?"PUT":"WAIT";});
@@ -477,7 +478,7 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
   if(!votes.length)return empty("CUSTOM_STRATEGY_NO_DIRECTION");
   const callScore=votes.filter(v=>v.direction==="CALL").reduce((n,v)=>n+v.weight,0),putScore=votes.filter(v=>v.direction==="PUT").reduce((n,v)=>n+v.weight,0);
   let direction:Direction=callScore>putScore?"CALL":putScore>callScore?"PUT":"WAIT";
-  if(logic==="all"&&(votes.length!==results.length-results.filter(x=>x.rule.signalMode==="filterOnly").length||votes.some(v=>v.direction!==direction)))direction="WAIT";
+  if(logic==="all"&&(votes.length!==results.filter(x=>!isFilterRule(x.rule)).length||votes.some(v=>v.direction!==direction)))direction="WAIT";
   if(logic==="any"&&!votes.length)direction="WAIT";
   if(votes.length<confirmations)direction="WAIT";
   if((config.direction==="buy"||config.direction==="call")&&direction==="PUT")direction="WAIT";

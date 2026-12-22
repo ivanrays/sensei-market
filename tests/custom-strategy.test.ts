@@ -118,7 +118,10 @@ describe("custom strategy engine", () => {
   it("supports payout filters and custom asset lists", () => {
     const payoutConfig = {
       timeframe: 60, expiration: 60, logic: "all", confirmations: 1,
-      rules: [{ indicator: "payout", operator: "above", value: ">= minimum", period: 1, weight: 1, timeframe: "current", params: "min=75" }]
+      rules: [
+        { indicator: "ema", operator: "above", period: 9, weight: 1, timeframe: "current" },
+        { indicator: "payout", operator: "above", value: ">= minimum", period: 1, weight: 1, timeframe: "current", params: "min=75" }
+      ]
     };
     const customAssetsConfig = {
       timeframe: 60, expiration: 60, logic: "score", confirmations: 1,
@@ -213,11 +216,9 @@ describe("custom strategy engine", () => {
     expect(result.direction).toBe("CALL");
   });
 
-  it("keeps unavailable chart-pattern and payout rules visibly unsupported", () => {
-    const chartPattern = { timeframe: 60, rules: [{ indicator: "chartPattern", operator: "signal" }] };
-    const payout = { timeframe: 60, rules: [{ indicator: "payout", operator: "above", value: "75" }] };
+  it("keeps unimplemented head-and-shoulders rules visibly unsupported", () => {
+    const chartPattern = { timeframe: 60, rules: [{ indicator: "headShoulders", operator: "signal" }] };
     expect(customStrategyEngineSupport(chartPattern).supported).toBe(false);
-    expect(customStrategyEngineSupport(payout).supported).toBe(false);
   });
 
   it("does not claim readiness for indicators the evaluator cannot execute", () => {

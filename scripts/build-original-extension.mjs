@@ -134,9 +134,14 @@ content = replaceRequired(content,
   "enabled: true,\n    baseUrl: 'https://cache.pockettraderobot.online'",
   "enabled: false,\n    baseUrl: ''",
   "third-party candle cache client");
+content = replaceRequired(content,
+  "const PT_CONTENT_BUILD_ID = '2.1.3-account-stake-guard-20261212';",
+  "const PT_CONTENT_BUILD_ID = '2.2.1-sensei-independent-brand-20261222';",
+  "content bridge build marker");
 write("content.js", content);
 
 const manifest = JSON.parse(read("manifest.json"));
+manifest.version = "2.2.1";
 delete manifest.update_url;
 delete manifest.key;
 manifest.name = "SENSEI Pocket Terminal";

@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - sensei-custom-strategy-engine
     paths:
       - "worker/**"
       - "src/core/strategies/**"

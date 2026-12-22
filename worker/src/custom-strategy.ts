@@ -117,7 +117,7 @@ function resampleCandles(candles:Candle[],sourceSeconds:number,targetSeconds:num
     else groups.set(bucket,{...candle,timeframe:timeframeForSeconds(targetSeconds)??candle.timeframe,timestamp:bucket,isClosed:false});
   }
   const lastSourceEnd=candles[candles.length-1]?.timestamp+sourceMs;
-  return [...groups.values()].filter(c=>c.timestamp+targetMs<=lastSourceEnd).map(c=>({...c,isClosed:true}));
+  return [...groups.values()].filter(c=>c.timestamp>=candles[0].timestamp&&c.timestamp+targetMs<=lastSourceEnd).map(c=>({...c,isClosed:true}));
 }
 function strategyTargetSeconds(value:string|number|undefined,baseSeconds:number):number{
   const raw=String(value??"current").toLowerCase();
@@ -369,7 +369,7 @@ function patternMatch(pattern:string,candles:Candle[]):{matched:boolean;directio
 }
 
 export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:string;timeframe:Timeframe;candles:Candle[];now?:number}):StrategySignal{
-  const config=raw as Config,support=customStrategyEngineSupport(config),candles=context.candles.filter(c=>c.isClosed),last=candles[candles.length-1];
+  const config=raw as Config,support=customStrategyEngineSupport(config),candles=context.candles,closedCandles=context.candles.filter(c=>c.isClosed),last=candles[candles.length-1];
   const empty=(reason:string):StrategySignal=>({strategyId:id,symbol:context.symbol,direction:"WAIT",score:0,chartTimeframe:context.timeframe,suggestedExpirySeconds:null,reasons:[reason],evaluatedAt:context.now??Date.now(),dataThrough:last?.timestamp??0});
   if(!support.supported)return empty(support.reason||"CUSTOM_STRATEGY_UNSUPPORTED");
   if(TIMEFRAME_SECONDS[context.timeframe]!==Number(config.timeframe))return empty("CUSTOM_STRATEGY_TIMEFRAME_MISMATCH");
@@ -379,17 +379,17 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
   const requiredTargets=[...config.rules!.map(rule=>strategyTargetSeconds(rule.timeframe,baseSeconds)),...(String(config.mtf||"off")==="off"?[]:[strategyTargetSeconds(config.mtf,baseSeconds)])];
   const largestRatio=Math.max(1,...requiredTargets.map(target=>target/baseSeconds));
   const minimum=Math.max(20,...config.rules!.map(r=>periodOf(r)+2),Math.ceil(20*largestRatio));
-  if(candles.length<minimum)return empty("CUSTOM_STRATEGY_HISTORY_REQUIRED:"+minimum);
+  if(closedCandles.length<minimum)return empty("CUSTOM_STRATEGY_HISTORY_REQUIRED:"+minimum);
   const filters=globalFilters(config,candles);if(!filters.pass)return empty(filters.reason||"GLOBAL_FILTER_REJECTED");
   if(String(config.mtf||"off")!=="off"){
-    const mtfSeconds=strategyTargetSeconds(config.mtf,baseSeconds),higher=resampleCandles(candles,baseSeconds,mtfSeconds);
+    const mtfSeconds=strategyTargetSeconds(config.mtf,baseSeconds),higher=resampleCandles(closedCandles,baseSeconds,mtfSeconds);
     if(higher.length<22)return empty("CUSTOM_STRATEGY_MTF_HISTORY_REQUIRED");
     const baseFast=ema(candles.map(c=>c.close),9),baseSlow=ema(candles.map(c=>c.close),21);
     const highFast=ema(higher.map(c=>c.close),9),highSlow=ema(higher.map(c=>c.close),21);
     if(baseFast==null||baseSlow==null||highFast==null||highSlow==null)return empty("CUSTOM_STRATEGY_MTF_HISTORY_REQUIRED");
     if((baseFast>baseSlow)!==(highFast>highSlow))return empty("CUSTOM_STRATEGY_MTF_TREND_CONFLICT");
   }
-  const results=config.rules!.map(rule=>{const target=strategyTargetSeconds(rule.timeframe,baseSeconds),ruleCandles=resampleCandles(candles,baseSeconds,target);return {rule,result:evaluateRule(rule,ruleCandles)};});
+  const results=config.rules!.map(rule=>{const target=strategyTargetSeconds(rule.timeframe,baseSeconds),ruleCandles=target===baseSeconds?candles:resampleCandles(closedCandles,baseSeconds,target);return {rule,result:evaluateRule(rule,ruleCandles)};});
   const rejected=results.find(({rule,result})=>rule.signalMode==="filterOnly"&&!result.pass);if(rejected)return empty("CUSTOM_STRATEGY_FILTER_REJECTED:"+rejected.rule.indicator);
   let votes=results.filter(({rule,result})=>rule.signalMode!=="filterOnly"&&result.direction!=="WAIT").map(({rule,result})=>{
     let direction=result.direction;if(rule.signalMode==="confirmBuy"&&direction!=="CALL")return null;if(rule.signalMode==="confirmSell"&&direction!=="PUT")return null;

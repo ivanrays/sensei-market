@@ -1,11 +1,17 @@
 name: Build original SENSEI extension
 
 on:
+  push:
+    branches: [pocket-trade-robot-port]
+    paths:
+      - 'scripts/build-original-extension.mjs'
+      - '.github/workflows/build-original-extension.yml'
   workflow_dispatch:
     inputs:
       api_base:
-        description: "Deployed SENSEI Worker HTTPS origin (e.g. https://your-worker.workers.dev)"
-        required: true
+        description: "Deployed SENSEI Worker HTTPS origin"
+        required: false
+        default: "https://sensei-market.ivanrayspocket.workers.dev"
         type: string
 
 permissions:
@@ -29,7 +35,7 @@ jobs:
       - name: Patch original MV3 extension for SENSEI
         env:
           SOURCE_DIR: source
-          SENSEI_API_BASE: ${{ inputs.api_base }}
+          SENSEI_API_BASE: ${{ inputs.api_base || 'https://sensei-market.ivanrayspocket.workers.dev' }}
         run: node scripts/build-original-extension.mjs
       - name: Validate extension package
         run: |

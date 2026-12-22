@@ -695,6 +695,13 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
   if(votes.length<confirmations)direction="WAIT";
   if((config.direction==="buy"||config.direction==="call")&&direction==="PUT")direction="WAIT";
   if((config.direction==="sell"||config.direction==="put")&&direction==="CALL")direction="WAIT";
+  const trendFilter=String(config.trendFilter||"off");
+  if(trendFilter!=="off"&&direction!=="WAIT"){
+    const closes=candles.map(c=>c.close),fast=ema(closes,9),slow=ema(closes,21),trend=fast==null||slow==null?"WAIT":fast>slow?"CALL":fast<slow?"PUT":"WAIT";
+    if(trend==="WAIT")return empty("TREND_FILTER_HISTORY");
+    const strength=adxApprox(candles,14)?.adx??0;
+    if((trendFilter==="with"&&direction!==trend)||(trendFilter==="counter"&&direction===trend)||(trendFilter==="adaptive"&&strength>=25&&direction!==trend))return empty("TREND_FILTER_REJECTED");
+  }
   const patterns=Array.isArray(config.patterns)?config.patterns:[];if(patterns.length){
     const patternWindow=candles.slice(-Math.min(100,Math.max(10,Number(config.patternSettings?.lookback)||100)));
     const matches=patterns.map((name:string)=>({name,...patternMatch(name,patternWindow,config.patternSettings||{})}));

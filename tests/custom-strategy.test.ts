@@ -137,6 +137,23 @@ describe("custom strategy engine", () => {
     }
   });
 
+
+  it("applies with-trend and countertrend builder filters", () => {
+    const base = {
+      timeframe: 60, expiration: 60, logic: "score", confirmations: 1,
+      rules: [{ indicator: "price", operator: "below", weight: 1, timeframe: "current" }]
+    };
+    const withTrend = evaluateCustomStrategy("trend-filter-with", { ...base, trendFilter: "with" }, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(), now: 1_700_000_000_000
+    });
+    const counter = evaluateCustomStrategy("trend-filter-counter", { ...base, trendFilter: "counter" }, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(), now: 1_700_000_000_000
+    });
+    expect(withTrend.direction).toBe("WAIT");
+    expect(withTrend.reasons).toContain("TREND_FILTER_REJECTED");
+    expect(counter.direction).toBe("PUT");
+  });
+
   it("supports payout filters and custom asset lists", () => {
     const payoutConfig = {
       timeframe: 60, expiration: 60, logic: "all", confirmations: 1,

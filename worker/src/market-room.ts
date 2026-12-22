@@ -457,7 +457,7 @@ export class MarketRoom {
   }
   private async handleSignalSocketMessage(socket: WebSocket, raw: string): Promise<void> {
     const state = this.sockets.get(socket);
-    if (!state || raw.length > 512_000) return;
+    if (!state || raw.length > 1_500_000) return;
     let message: Record<string, unknown>;
     try { message = JSON.parse(raw) as Record<string, unknown>; } catch { return; }
     if (message.type === "ping") { socket.send(JSON.stringify({ type: "pong", ts: Date.now() })); return; }
@@ -536,6 +536,17 @@ export class MarketRoom {
       && candle.high >= candle.low && candle.high >= Math.max(candle.open,candle.close)
       && candle.low <= Math.min(candle.open,candle.close));
     candles.sort((a, b) => a.timestamp - b.timestamp);
+    const rawCurrent = snapshot.currentCandle && typeof snapshot.currentCandle === "object" ? snapshot.currentCandle as Record<string, unknown> : null;
+    let currentCandle: (typeof candles)[number] | null = null;
+    if (rawCurrent && timeframe) {
+      const rawTime = rawCurrent.timestamp ?? rawCurrent.time ?? rawCurrent.t;
+      let timestamp = typeof rawTime === "string" && !/^\d+(?:\.\d+)?$/.test(rawTime) ? Date.parse(rawTime) : Number(rawTime);
+      if (timestamp > 0 && timestamp < 1_000_000_000_000) timestamp *= 1000;
+      const open=Number(rawCurrent.open??rawCurrent.o),high=Number(rawCurrent.high??rawCurrent.h),low=Number(rawCurrent.low??rawCurrent.l),close=Number(rawCurrent.close??rawCurrent.c);
+      if(Number.isFinite(timestamp)&&timestamp>0&&[open,high,low,close].every(Number.isFinite)&&high>=Math.max(open,close)&&low<=Math.min(open,close)&&high>=low){
+        currentCandle={symbol:asset,timeframe,timestamp,open,high,low,close,volume:Number(rawCurrent.volume??rawCurrent.v)||0,tickCount:Number(rawCurrent.tickCount)||0,isClosed:true};
+      }
+    }
     const latestCandle = candles[candles.length - 1];
     const candleDurationMs = timeframe ? FRAME_MS[timeframe] : 60_000;
     const dataAgeMs = latestCandle ? Date.now() - (latestCandle.timestamp + candleDurationMs) : null;
@@ -552,9 +563,16 @@ export class MarketRoom {
           evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "UNSUPPORTED_TIMEFRAME" });
           continue;
         }
+        let strategyCandles = candles;
+        if (!builtin && custom?.config && typeof custom.config === "object") {
+          const customConfig = custom.config as Record<string, unknown>;
+          const candleOffset = Number(customConfig.candleOffset ?? (customConfig.candleMode === "current" ? 0 : -1));
+          if (candleOffset === 0 && currentCandle) strategyCandles = [...candles.filter((c) => c.timestamp !== currentCandle!.timestamp), currentCandle];
+          else if (candleOffset === -2) strategyCandles = candles.slice(0, -1);
+        }
         const result = builtin
           ? evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() })
-          : evaluateCustomStrategy(strategyId, custom?.config, { symbol: asset, timeframe, candles, now: Date.now() });
+          : evaluateCustomStrategy(strategyId, custom?.config, { symbol: asset, timeframe, candles: strategyCandles, now: Date.now() });
         const strategyName = String(builtin?.name || custom?.name || custom?.title || strategyId);
         evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough, reasons: result.reasons });
         const configuredDuration = Number((snapshot.strategyDurations as Record<string, unknown> | undefined)?.[strategyId]);

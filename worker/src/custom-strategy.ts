@@ -202,7 +202,7 @@ function paramsCompatible(rule:Rule,params:Record<string,string>):boolean{
   if(indicator==="heikenAshi")expected.period=period;
   if(indicator==="mtfTrend"){expected.higherTf="5x";expected.strength="60";}
   if(indicator==="payout")expected.min=String(numericValue(rule.value,75));
-  return Object.entries(params).every(([key,value])=>expected[key]!==undefined&&expected[key]===value);
+  return Object.entries(params).every(([key,value])=>indicator==="tickAcceleration"&&key==="multiplier"?Number(value)>=1&&Number(value)<=5:expected[key]!==undefined&&expected[key]===value);
 }
 function sourceValues(candles: Candle[], source = "close"): number[] {
   return candles.map((c) => source === "open" ? c.open : source === "high" ? c.high : source === "low" ? c.low

@@ -70,7 +70,7 @@ export default {
 
 
     // Pocket TRADE ROBOT-compatible device session API. Premium is granted only
-    // from server-side allowlists; client-supplied plan flags are never trusted.
+    // by server-side device grants or exact allowlists; client-supplied plan flags are never trusted.
     if (url.pathname === "/api/v1/device/bootstrap" && request.method === "POST") {
       let body: Record<string, unknown>;
       try { body = await request.json() as Record<string, unknown>; }

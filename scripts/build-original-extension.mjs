@@ -270,9 +270,11 @@ for (const old of ["pocket-trade-robot-hero-mark.png", "pocket-trade-robot-icon-
   const oldPath = path.join(root, "branding", old);
   if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
 }
-const oldIco = path.join(root, "icon.ico");
-if (fs.existsSync(oldIco)) fs.unlinkSync(oldIco);
-let dashboardBrandHtml = read("dashboard.html").replace('<link rel="icon" href="icon.ico"/>', '<link rel="icon" type="image/png" sizes="32x32" href="icon32.png"/>');
+for (const oldIcon of ["icon.ico", "favicon.ico"]) {
+  const oldPath = path.join(root, oldIcon);
+  if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+}
+let dashboardBrandHtml = read("dashboard.html").replace('<link rel="icon" href="icon.ico"/>', '<link rel="icon" type="image/png" sizes="32x32" href="icon32.png"/>').replace('<link rel="shortcut icon" href="favicon.ico"/>', '<link rel="shortcut icon" href="icon32.png"/>');
 write("dashboard.html", dashboardBrandHtml);
 
 

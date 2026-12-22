@@ -617,12 +617,16 @@ export class MarketRoom {
         ? candles.slice(-500)
         : candles.filter((candle) => candle.timestamp > historyMarker).slice(-500);
       for (const candle of historyToStore) {
-        const bucketTime = Math.floor(candle.timestamp / FRAME_MS[timeframe]) * FRAME_MS[timeframe];
+        // Snapshot candle times are in Pocket Option broker time (seconds were
+        // normalized to milliseconds above). Store them on the Worker clock so
+        // chart history, live ticks, and candle buckets share one timeline.
+        const candleTimestamp = candle.timestamp - brokerClockOffsetMs;
+        const bucketTime = Math.floor(candleTimestamp / FRAME_MS[timeframe]) * FRAME_MS[timeframe];
         const stored: StoredCandle = {
           symbol: asset, timeframe, time: bucketTime,
           open: candle.open, high: candle.high, low: candle.low, close: candle.close,
           volume: Math.max(0, candle.volume || 0), tickCount: Math.max(0, candle.tickCount || 0),
-          firstTickAt: candle.timestamp, lastTickAt: candle.timestamp
+          firstTickAt: candleTimestamp, lastTickAt: candleTimestamp
         };
         await this.state.storage.put(candleKey(asset, timeframe, bucketTime), stored);
       }

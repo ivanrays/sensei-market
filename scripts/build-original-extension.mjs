@@ -142,6 +142,10 @@ dashboard = replaceRequired(dashboard,
   '</div></nav>\n<nav class="nav referralNav"',
   '</div><button class="tab mobileOnlyNav" data-tab="premium" type="button"><span aria-hidden="true">♛</span><b>Premium</b></button><button class="tab mobileOnlyNav" data-tab="referral" type="button"><span aria-hidden="true">◎</span><b>Рефералы</b></button></nav>\n<nav class="nav referralNav"',
   "mobile Premium and referral navigation");
+dashboard = dashboard.replace(
+  '<option value="settings">Настройки</option></select>',
+  '<option value="settings">Настройки</option><option value="premium">Premium</option><option value="referral">Рефералы</option></select>'
+);
 write("dashboard.html", dashboard);
 
 let dashboardJs = read("dashboard.js");
@@ -380,6 +384,15 @@ const mobileCss = `
   }
   .sidebar .tab small { display: none !important; }
   .sidebar .mobileOnlyNav { display: grid !important; }
+  /* Keep the bottom bar focused; every secondary section remains available in the section picker. */
+  .sidebar .tab[data-tab="tester"], .sidebar .tab[data-tab="statistics"],
+  .sidebar .tab[data-tab="remote"], .sidebar .tab[data-tab="notifications"],
+  .sidebar .tab[data-tab="contacts"], .sidebar .tab[data-tab="settings"],
+  .sidebar .tab[data-tab="referral"] { display: none !important; }
+  .sidebar > .nav { justify-content: space-around !important; }
+  .sidebar .tab[data-tab="account"], .sidebar .tab[data-tab="market"],
+  .sidebar .tab[data-tab="trade"], .sidebar .tab[data-tab="strategies"],
+  .sidebar .tab[data-tab="premium"] { flex: 1 1 20% !important; width: auto !important; min-width: 0 !important; max-width: 92px !important; }
   .sidebar .tab.active { box-shadow: inset 0 2px 0 var(--cyan), 0 0 15px rgba(18,217,239,.08) !important; }
   .header {
     min-height: 62px !important; padding: 10px 12px !important; gap: 8px;

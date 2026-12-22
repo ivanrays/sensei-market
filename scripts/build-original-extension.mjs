@@ -208,6 +208,7 @@ for (const name of ["i18n.js", "i18n-bundled.js", "vpn-required.js", "vpn-requir
     .replaceAll("PocketTradeRobot.ru", "SENSEI")
     .replaceAll("pockettraderobot.ru", "t.me/senseiwip")
     .replaceAll("remote.pockettraderobot.online", apiHost)
+    .replaceAll("pockettraderobot.online", apiHost)
     .replaceAll("TradeRobotSoftwareSupport", "senseiwip");
   write(name, localized);
 }

@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - "worker/**"
+      - "public/**"
       - "src/core/strategies/**"
       - "wrangler.jsonc"
       - "package.json"

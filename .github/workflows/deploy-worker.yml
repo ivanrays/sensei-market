@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - pocket-trade-robot-port
     paths:
       - "worker/**"
       - "public/**"

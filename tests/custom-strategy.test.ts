@@ -282,19 +282,19 @@ describe("custom strategy engine", () => {
     expect(result.direction).toBe("CALL");
   });
 
-  it("keeps unimplemented head-and-shoulders rules visibly unsupported", () => {
-    const chartPattern = { timeframe: 60, rules: [{ indicator: "headShoulders", operator: "signal" }] };
+  it("keeps unavailable AI score rules visibly unsupported", () => {
+    const chartPattern = { timeframe: 60, rules: [{ indicator: "aiScore", operator: "signal" }] };
     expect(customStrategyEngineSupport(chartPattern).supported).toBe(false);
   });
 
-  it("does not claim readiness for indicators the evaluator cannot execute", () => {
+  it("does not claim readiness for AI scoring without an AI model", () => {
     const config = {
       timeframe: 60, expiration: 60, mtf: "off",
-      rules: [{ indicator: "headShoulders", operator: "signal", period: 100 }]
+      rules: [{ indicator: "aiScore", operator: "signal", period: 100 }]
     };
     expect(customStrategyEngineSupport(config)).toMatchObject({
       supported: false,
-      reason: "CUSTOM_STRATEGY_INDICATOR_NOT_SUPPORTED:headShoulders"
+      reason: "CUSTOM_STRATEGY_INDICATOR_NOT_SUPPORTED:aiScore"
     });
   });
 });

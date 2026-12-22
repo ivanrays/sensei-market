@@ -29,6 +29,45 @@ describe("custom strategy engine", () => {
     expect(result.suggestedExpirySeconds).toBe(60);
   });
 
+
+  it("runs additional builder indicators such as SMA and RSI filters", () => {
+    const config = {
+      timeframe: 60, expiration: 30, logic: "score", confirmations: 1,
+      rules: [
+        { indicator: "sma", operator: "above", period: 9, weight: 2, timeframe: "current", signalMode: "auto" },
+        { indicator: "rsi", operator: "above", value: "30", period: 14, weight: 1, timeframe: "current", signalMode: "filterOnly" }
+      ]
+    };
+    expect(customStrategyEngineSupport(config).supported).toBe(true);
+    const result = evaluateCustomStrategy("custom-sma-test", config, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(), now: 1_700_000_000_000
+    });
+    expect(result.direction).toBe("CALL");
+    expect(result.suggestedExpirySeconds).toBe(30);
+  });
+
+  it("supports grouped A/B rules when all groups agree", () => {
+    const config = {
+      timeframe: 60, expiration: 60, logic: "groups", confirmations: 2,
+      rules: [
+        { indicator: "ema", operator: "above", period: 9, weight: 2, group: "A", timeframe: "current" },
+        { indicator: "sma", operator: "above", period: 12, weight: 1, group: "B", timeframe: "current" }
+      ]
+    };
+    expect(customStrategyEngineSupport(config).supported).toBe(true);
+    const result = evaluateCustomStrategy("custom-groups-test", config, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(), now: 1_700_000_000_000
+    });
+    expect(result.direction).toBe("CALL");
+  });
+
+  it("keeps unavailable chart-pattern and payout rules visibly unsupported", () => {
+    const chartPattern = { timeframe: 60, rules: [{ indicator: "chartPattern", operator: "signal" }] };
+    const payout = { timeframe: 60, rules: [{ indicator: "payout", operator: "above", value: "75" }] };
+    expect(customStrategyEngineSupport(chartPattern).supported).toBe(false);
+    expect(customStrategyEngineSupport(payout).supported).toBe(false);
+  });
+
   it("does not claim readiness for indicators the evaluator cannot execute", () => {
     const config = {
       timeframe: 60, expiration: 60, mtf: "off",

@@ -557,11 +557,15 @@ function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null;re
   }
   if(ind==="chartPattern"){
     const params=rule.params?parseRuleParams(rule.params):null,lookback=Math.min(100,Number(params?.lookback)||100),window=candles.slice(-lookback);
-    const patterns=["doubleTopBottom","triangleWedge","flagPennant","breakoutRetest","falseBreakout","liquiditySweep"];
+    const patterns=["doubleTopBottom","tripleTop","tripleBottom","headShoulders","inverseHeadShoulders","triangleWedge","ascendingTriangle","descendingTriangle","risingWedge","fallingWedge","flagPennant","pennant","channelPattern","bullChannel","bearChannel","rectangle","cupHandle","invertedCupHandle","roundingBottom","roundingTop","diamondPattern","trendChange","breakoutRetest","falseBreakout","liquiditySweep","orderBlock"];
     const found=patterns.map(name=>({name,...patternMatch(name,window,{...context.patternSettings,tolerance:Number(params?.tolerance)||context.patternSettings?.tolerance})})).filter(x=>x.matched&&x.direction!=="WAIT");
     if(!found.length)return result("WAIT");
     const calls=found.filter(x=>x.direction==="CALL").length,puts=found.filter(x=>x.direction==="PUT").length;
     return result(calls>puts?"CALL":puts>calls?"PUT":"WAIT");
+  }
+  if(["doubleTopBottom","headShoulders","triangleWedge","flagPennant","channelPattern","cupHandle","diamondPattern"].includes(ind)){
+    const params=rule.params?parseRuleParams(rule.params):null,lookback=Math.min(100,Number(params?.lookback)||p||100),match=patternMatch(ind,candles.slice(-lookback),context.patternSettings||{});
+    return result(match.matched?match.direction:"WAIT",match.matched,"CHART_PATTERN_"+ind.toUpperCase());
   }
   if(ind==="candleSequence"){const d=candleSequence(rule,candles);return result(d);}
   if(ind==="heikenAshi"){const t=candles.slice(-periodOf(rule));if(t.length<3)return result("WAIT",false,"HA_HISTORY");let ho=(t[0].open+t[0].close)/2,hc=(t[0].open+t[0].high+t[0].low+t[0].close)/4;for(const c of t.slice(1)){const nc=(c.open+c.high+c.low+c.close)/4;ho=(ho+hc)/2;hc=nc;}return result(hc>ho?"CALL":hc<ho?"PUT":"WAIT");}

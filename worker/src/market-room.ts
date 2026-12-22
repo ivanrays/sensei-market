@@ -104,7 +104,7 @@ export class MarketRoom {
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ ok: false, allowed: false, reason: "SESSION_EXPIRED" }, { status: 401 });
       const payload = await request.json() as Record<string, unknown>;
       const demo = payload.isDemo === true && String(payload.accountMode ?? "").toUpperCase() === "DEMO";
-      const asset = String(payload.asset ?? "").trim().slice(0, 64);
+      const asset = String(payload.asset ?? "").trim().slice(0, 120);
       const action = String(payload.action ?? "").trim().toUpperCase();
       const amount = Number(payload.amount);
       const duration = Number(payload.duration);
@@ -112,7 +112,7 @@ export class MarketRoom {
       if (session.entitlement?.premium !== true || session.entitlement?.features?.autoTrading !== true) {
         return Response.json({ ok: true, allowed: false, reason: "AUTOTRADING_UNAVAILABLE", entitlement: session.entitlement });
       }
-      if (!/^[A-Z]{6}(?:_otc)?$/.test(asset) || !["CALL", "PUT", "UP", "DOWN", "BUY", "SELL"].includes(action) || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000 || !Number.isFinite(duration) || duration <= 0 || duration > 86_400) {
+      if (!/^#?[A-Z0-9][A-Z0-9._-]{0,119}$/i.test(asset) || !["CALL", "PUT", "UP", "DOWN", "BUY", "SELL"].includes(action) || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000 || !Number.isFinite(duration) || duration <= 0 || duration > 86_400) {
         return Response.json({ ok: true, allowed: false, reason: "INVALID_TRADE_REQUEST" });
       }
       const requestId = String(payload.requestId ?? "").trim().slice(0, 128);
@@ -463,7 +463,7 @@ export class MarketRoom {
     if (message.type === "ping") { socket.send(JSON.stringify({ type: "pong", ts: Date.now() })); return; }
     if (message.type === "market_snapshot") { await this.handleMarketSnapshot(socket, message.snapshot as Record<string, unknown> | undefined); return; }
     if (message.type !== "subscribe") return;
-    const assets = Array.isArray(message.assets) ? message.assets.map(String).filter((v) => /^[A-Z]{6}(?:_otc)?$/.test(v)).slice(0, 120) : [];
+    const assets = Array.isArray(message.assets) ? message.assets.map(String).filter((v) => /^#?[A-Z0-9][A-Z0-9._-]{0,119}$/i.test(v)).slice(0, 120) : [];
     const strategyIds = Array.isArray(message.strategyIds) ? [...new Set(message.strategyIds.map(String))].filter((id) => /^[a-zA-Z0-9._:-]{1,96}$/.test(id)).slice(0, 64) : [];
     const fallbackId = String(message.strategyId ?? "");
     if (!strategyIds.length && /^[a-zA-Z0-9._:-]{1,96}$/.test(fallbackId)) strategyIds.push(fallbackId);
@@ -492,7 +492,7 @@ export class MarketRoom {
     if (!state || !rawSnapshot || socket.readyState !== WebSocket.OPEN) return;
     const snapshot = rawSnapshot;
     const snapshotId = String(snapshot.snapshotId ?? "").slice(0, 160);
-    const asset = String(snapshot.asset ?? snapshot.symbol ?? "").trim().slice(0, 64);
+    const asset = String(snapshot.asset ?? snapshot.symbol ?? "").trim().slice(0, 120);
     const snapshotRevision = Number(snapshot.subscriptionRevision ?? state.revision);
     const snapshotKey = String(snapshot.snapshotKey ?? "").slice(0, 256);
     if (!snapshotId || !/^[A-Z]{6}(?:_otc)?$/.test(asset) || !state.assets.includes(asset)) {

@@ -159,6 +159,10 @@ export function evaluateCustomStrategy(id: string, raw: unknown, context: { symb
     suggestedExpirySeconds: null, reasons: [reason], evaluatedAt: context.now ?? Date.now(), dataThrough: last?.timestamp ?? 0
   });
   if (!support.supported) return empty(support.reason || "CUSTOM_STRATEGY_UNSUPPORTED");
+  if (TIMEFRAME_SECONDS[context.timeframe] !== Number(config.timeframe)) return empty("CUSTOM_STRATEGY_TIMEFRAME_MISMATCH");
+  const marketType = String(config.marketType || "all");
+  const isOtc = context.symbol.toLowerCase().endsWith("_otc");
+  if ((marketType === "otc" && !isOtc) || (marketType === "live" && isOtc)) return empty("CUSTOM_STRATEGY_MARKET_TYPE_MISMATCH");
   const minimum = Math.max(20, ...config.rules!.map((rule) => periodOf(rule) + 2));
   if (candles.length < minimum) return empty("CUSTOM_STRATEGY_HISTORY_REQUIRED:" + minimum);
   const results = config.rules!.map((rule) => ({ rule, result: evaluateRule(rule, candles) }));
@@ -183,7 +187,7 @@ export function evaluateCustomStrategy(id: string, raw: unknown, context: { symb
   if (config.direction === "buy" && direction === "PUT") direction = "WAIT";
   if (config.direction === "sell" && direction === "CALL") direction = "WAIT";
   const score = direction === "WAIT" ? 0 : Math.round(Math.max(callScore, putScore) / Math.max(1, callScore + putScore) * 100);
-  const duration = Math.max(1, Math.min(86400, Number(config.expiration) || context.candles.length));
+  const duration = Math.max(1, Math.min(86400, Number(config.expiration) || 60));
   return {
     strategyId: id, symbol: context.symbol, direction, score, chartTimeframe: context.timeframe,
     suggestedExpirySeconds: direction === "WAIT" ? null : duration,

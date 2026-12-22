@@ -329,7 +329,8 @@ function evaluateRule(rule:Rule,candles:Candle[]):RuleResult{
   if(ind==="vortex"){
     const v=vortex(candles,p),pv=vortex(candles.slice(0,-1),p);if(!v||!pv)return result("WAIT",false,"VORTEX_HISTORY");
     if(op==="rising")return filter(v.plus>pv.plus);if(op==="falling")return filter(v.plus<pv.plus);
-    const d=crossover(v.plus,v.minus,pv.plus,pv.minus);return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);
+    const d=op==="crossUp"||op==="crossDown"?crossover(v.plus,v.minus,pv.plus,pv.minus):compareDirection(v.plus,v.minus);
+    return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);
   }
   if(ind==="awesome"||ind==="momentum"||ind==="roc"){
     let v=0,pv=0;if(ind==="awesome"){const med=candles.map(c=>(c.high+c.low)/2);v=(sma(med,5)??0)-(sma(med,34)??0);pv=(sma(med.slice(0,-1),5)??0)-(sma(med.slice(0,-1),34)??0);}

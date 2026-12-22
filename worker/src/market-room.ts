@@ -544,7 +544,7 @@ export class MarketRoom {
       if (timestamp > 0 && timestamp < 1_000_000_000_000) timestamp *= 1000;
       const open=Number(rawCurrent.open??rawCurrent.o),high=Number(rawCurrent.high??rawCurrent.h),low=Number(rawCurrent.low??rawCurrent.l),close=Number(rawCurrent.close??rawCurrent.c);
       if(Number.isFinite(timestamp)&&timestamp>0&&[open,high,low,close].every(Number.isFinite)&&high>=Math.max(open,close)&&low<=Math.min(open,close)&&high>=low){
-        currentCandle={symbol:asset,timeframe,timestamp,open,high,low,close,volume:Number(rawCurrent.volume??rawCurrent.v)||0,tickCount:Number(rawCurrent.tickCount)||0,isClosed:true};
+        currentCandle={symbol:asset,timeframe,timestamp,open,high,low,close,volume:Number(rawCurrent.volume??rawCurrent.v)||0,tickCount:Number(rawCurrent.tickCount)||0,isClosed:false};
       }
     }
     const latestCandle = candles[candles.length - 1];

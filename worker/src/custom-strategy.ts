@@ -365,7 +365,7 @@ function regression(values:number[]):{slope:number;last:number}|null{
   let numerator=0,denominator=0;for(let i=0;i<n;i++){numerator+=(i-xMean)*(values[i]-yMean);denominator+=(i-xMean)**2;}
   const slope=denominator?numerator/denominator:0;return {slope,last:yMean+slope*(n-1)};
 }
-function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null;regime?:string}={}):RuleResult{
+function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null;regime?:string;patternSettings?:Record<string,unknown>}={}):RuleResult{
   const values=sourceValues(candles,rule.source),last=values[values.length-1],prev=values[values.length-2],p=periodOf(rule),op=String(rule.operator||"signal"),ind=String(rule.indicator||"");
   const result=(direction:Direction,pass=direction!=="WAIT",reason=ind.toUpperCase()):RuleResult=>({direction,pass,reason});
   const filter=(pass:boolean,reason=ind.toUpperCase()):RuleResult=>({direction:"WAIT",pass,reason});
@@ -541,7 +541,7 @@ function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null;re
   if(ind==="chartPattern"){
     const params=rule.params?parseRuleParams(rule.params):null,lookback=Math.min(100,Number(params?.lookback)||100),window=candles.slice(-lookback);
     const patterns=["doubleTopBottom","triangleWedge","flagPennant","breakoutRetest","falseBreakout","liquiditySweep"];
-    const found=patterns.map(name=>({name,...patternMatch(name,window)})).filter(x=>x.matched&&x.direction!=="WAIT");
+    const found=patterns.map(name=>({name,...patternMatch(name,window,{...context.patternSettings,tolerance:Number(params?.tolerance)||context.patternSettings?.tolerance})})).filter(x=>x.matched&&x.direction!=="WAIT");
     if(!found.length)return result("WAIT");
     const calls=found.filter(x=>x.direction==="CALL").length,puts=found.filter(x=>x.direction==="PUT").length;
     return result(calls>puts?"CALL":puts>calls?"PUT":"WAIT");
@@ -577,7 +577,7 @@ function globalFilters(config:Config,candles:Candle[]):{pass:boolean;reason:stri
   }
   return {pass:true,reason:null};
 }
-function patternMatch(pattern:string,candles:Candle[]):{matched:boolean;direction:Direction}{
+function patternMatch(pattern:string,candles:Candle[],settings:Record<string,unknown>={}):{matched:boolean;direction:Direction}{
   if(candles.length<3)return {matched:false,direction:"WAIT"};
   const a=candles[candles.length-2],b=candles[candles.length-1],p=candles[candles.length-3];
   const body=Math.abs(b.close-b.open),range=Math.max(1e-12,b.high-b.low),upper=b.high-Math.max(b.open,b.close),lower=Math.min(b.open,b.close)-b.low;
@@ -599,7 +599,7 @@ function patternMatch(pattern:string,candles:Candle[]):{matched:boolean;directio
   if(pattern==="doubleTopBottom"||pattern==="doubleTop"||pattern==="doubleBottom"){
     const window=candles.slice(-40),peaks:number[]=[],troughs:number[]=[];
     for(let i=2;i<window.length-2;i++){if(window[i].high>window[i-1].high&&window[i].high>window[i+1].high)peaks.push(window[i].high);if(window[i].low<window[i-1].low&&window[i].low<window[i+1].low)troughs.push(window[i].low);}
-    const top=peaks.slice(-2),bottom=troughs.slice(-2),tol=(Math.max(...window.map(c=>c.high))-Math.min(...window.map(c=>c.low)))*0.08;
+    const top=peaks.slice(-2),bottom=troughs.slice(-2),tol=(Math.max(...window.map(c=>c.high))-Math.min(...window.map(c=>c.low)))*(Math.min(80,Math.max(5,Number(settings.tolerance)||25))/1000);
     if(pattern!=="doubleBottom"&&top.length===2&&Math.abs(top[0]-top[1])<=tol)return {matched:b.close<Math.min(top[0],top[1])&&bearish,direction:"PUT"};
     if(pattern!=="doubleTop"&&bottom.length===2&&Math.abs(bottom[0]-bottom[1])<=tol)return {matched:b.close>Math.max(bottom[0],bottom[1])&&bullish,direction:"CALL"};
     return {matched:false,direction:"WAIT"};
@@ -672,7 +672,7 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
     if(baseFast==null||baseSlow==null||highFast==null||highSlow==null)return empty("CUSTOM_STRATEGY_MTF_HISTORY_REQUIRED");
     if((baseFast>baseSlow)!==(highFast>highSlow))return empty("CUSTOM_STRATEGY_MTF_TREND_CONFLICT");
   }
-  const results=config.rules!.map(rule=>{const ruleParams=rule.params?parseRuleParams(rule.params):null;const target=strategyTargetSeconds(rule.indicator==="mtfTrend"?(ruleParams?.higherTf||rule.timeframe):rule.timeframe,baseSeconds),ruleCandles=target===baseSeconds?candles:resampleCandles(closedCandles,baseSeconds,target);return {rule,result:evaluateRule(rule,ruleCandles,{...context,regime:String(config.regime||"any")})};});
+  const results=config.rules!.map(rule=>{const ruleParams=rule.params?parseRuleParams(rule.params):null;const target=strategyTargetSeconds(rule.indicator==="mtfTrend"?(ruleParams?.higherTf||rule.timeframe):rule.timeframe,baseSeconds),ruleCandles=target===baseSeconds?candles:resampleCandles(closedCandles,baseSeconds,target);return {rule,result:evaluateRule(rule,ruleCandles,{...context,regime:String(config.regime||"any"),patternSettings:config.patternSettings||{}})};});
   const isFilterRule=(rule:Rule)=>rule.signalMode==="filterOnly"||rule.indicator==="payout"||rule.indicator==="marketRegime";
   const rejected=results.find(({rule,result})=>isFilterRule(rule)&&!result.pass);if(rejected)return empty("CUSTOM_STRATEGY_FILTER_REJECTED:"+rejected.rule.indicator);
   let votes=results.filter(({rule,result})=>!isFilterRule(rule)&&result.direction!=="WAIT").map(({rule,result})=>{
@@ -696,7 +696,8 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
   if((config.direction==="buy"||config.direction==="call")&&direction==="PUT")direction="WAIT";
   if((config.direction==="sell"||config.direction==="put")&&direction==="CALL")direction="WAIT";
   const patterns=Array.isArray(config.patterns)?config.patterns:[];if(patterns.length){
-    const matches=patterns.map((name:string)=>({name,...patternMatch(name,candles)}));
+    const patternWindow=candles.slice(-Math.min(100,Math.max(10,Number(config.patternSettings?.lookback)||100)));
+    const matches=patterns.map((name:string)=>({name,...patternMatch(name,patternWindow,config.patternSettings||{})}));
     const role=String(config.patternSettings?.role||"confirm"),matched=matches.filter(x=>x.matched);
     if(role==="filter"&&!matched.length)return empty("CUSTOM_STRATEGY_PATTERN_FILTER_REJECTED");
     if(role!=="filter"&&!matched.length)return empty("CUSTOM_STRATEGY_PATTERN_NOT_CONFIRMED");

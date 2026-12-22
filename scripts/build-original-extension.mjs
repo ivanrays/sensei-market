@@ -130,16 +130,16 @@ background = background.replaceAll("'wss://ws.pockettraderobot.online/ws/v1/sign
 // A terminal engine error proves the WebSocket is alive, not that analysis is ready.
 // Keep the socket in "analyzing" until at least one successful engine_status arrives.
 background = replaceRequired(background,
-  "        const becameReady = signalSocketAnalysisReady !== true;\\n        signalSocketAnalysisReady = true;",
-  "        const engineFailed = message.state === 'error' || Boolean(message.error);\\n        const becameReady = !engineFailed && signalSocketAnalysisReady !== true;\\n        if (!engineFailed) signalSocketAnalysisReady = true;",
+  "        const becameReady = signalSocketAnalysisReady !== true;\n        signalSocketAnalysisReady = true;",
+  "        const engineFailed = message.state === 'error' || Boolean(message.error);\n        const becameReady = !engineFailed && signalSocketAnalysisReady !== true;\n        if (!engineFailed) signalSocketAnalysisReady = true;",
   "engine error must not mark analysis ready");
 background = replaceRequired(background,
-  "          status: 'online',\\n          lastEngineAt: new Date().toISOString(),",
-  "          status: engineFailed ? (signalSocketAnalysisReady ? 'online' : 'analyzing') : 'online',\\n          lastEngineAt: new Date().toISOString(),",
+  "          status: 'online',\n          lastEngineAt: new Date().toISOString(),",
+  "          status: engineFailed ? (signalSocketAnalysisReady ? 'online' : 'analyzing') : 'online',\n          lastEngineAt: new Date().toISOString(),",
   "engine error socket diagnostic state");
 background = replaceRequired(background,
-  "          analysisReady: true,\\n          boundUid: signalSocketBoundUid,",
-  "          analysisReady: signalSocketAnalysisReady,\\n          boundUid: signalSocketBoundUid,",
+  "          analysisReady: true,\n          boundUid: signalSocketBoundUid,",
+  "          analysisReady: signalSocketAnalysisReady,\n          boundUid: signalSocketBoundUid,",
   "engine error readiness diagnostic");
 write("background.js", background);
 
@@ -153,8 +153,8 @@ content = replaceRequired(content,
   "const PT_CONTENT_BUILD_ID = '2.2.1-sensei-independent-brand-20261222';",
   "content bridge build marker");
 content = replaceRequired(content,
-  "              autoRuntime.lastEngineStatusAt = Date.now();\\n              autoRuntime.signalSocketStatus = 'online';\\n              autoRuntime.signalSocketStatusAt = Date.now();",
-  "              autoRuntime.lastEngineStatusAt = Date.now();\\n              if (status.state !== 'error' && !status.error) {\\n                autoRuntime.signalSocketStatus = 'online';\\n                autoRuntime.signalSocketStatusAt = Date.now();\\n              }",
+  "              autoRuntime.lastEngineStatusAt = Date.now();\n              autoRuntime.signalSocketStatus = 'online';\n              autoRuntime.signalSocketStatusAt = Date.now();",
+  "              autoRuntime.lastEngineStatusAt = Date.now();\n              if (status.state !== 'error' && !status.error) {\n                autoRuntime.signalSocketStatus = 'online';\n                autoRuntime.signalSocketStatusAt = Date.now();\n              }",
   "engine errors must not mark socket online");
 write("content.js", content);
 

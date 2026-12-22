@@ -294,6 +294,15 @@ function evaluateRule(rule:Rule,candles:Candle[]):RuleResult{
   }
   if(ind==="cci"){const v=cci(candles,p),pv=cci(candles.slice(0,-1),p);if(v==null)return result("WAIT",false,"CCI_HISTORY");const [lo,hi]=thresholds(rule.value,-100,100);if(op==="above")return filter(v>numericValue(rule.value,0));if(op==="below")return filter(v<numericValue(rule.value,0));if(op==="turnsUp")return result(pv!=null&&v>pv?"CALL":"WAIT");if(op==="turnsDown")return result(pv!=null&&v<pv?"PUT":"WAIT");return result(v<=lo?"CALL":v>=hi?"PUT":"WAIT");}
   if(ind==="williams"){const v=williams(candles,p),pv=williams(candles.slice(0,-1),p);if(v==null)return result("WAIT",false,"WILLIAMS_HISTORY");const [lo,hi]=thresholds(rule.value,-80,-20);if(op==="above")return filter(v>numericValue(rule.value,-50));if(op==="below")return filter(v<numericValue(rule.value,-50));if(op==="turnsUp")return result(pv!=null&&v>pv?"CALL":"WAIT");if(op==="turnsDown")return result(pv!=null&&v<pv?"PUT":"WAIT");return result(v<=lo?"CALL":v>=hi?"PUT":"WAIT");}
+  if(ind==="mtfTrend"){
+    const fast=ema(values,9),slow=ema(values,21),priorFast=ema(values.slice(0,-1),9),priorSlow=ema(values.slice(0,-1),21);
+    if(fast==null||slow==null||priorFast==null||priorSlow==null)return result("WAIT",false,"MTF_TREND_HISTORY");
+    const strength=Math.abs(fast-slow)/(atr(candles,14)||Math.max(1e-12,Math.abs(last-prev)))*100;
+    const minimumStrength=numericValue(parseRuleParams(rule.params||"")?.strength,60);
+    if(op==="rising")return filter(Math.abs(fast-slow)>Math.abs(priorFast-priorSlow));
+    if(op==="falling")return filter(Math.abs(fast-slow)<Math.abs(priorFast-priorSlow));
+    return result(strength>=minimumStrength?(fast>slow?"CALL":fast<slow?"PUT":"WAIT"):"WAIT");
+  }
   if(ind==="adx"){const v=adxApprox(candles,p);if(!v)return result("WAIT",false,"ADX_HISTORY");if(op==="rising")return filter(v.adx>(adxApprox(candles.slice(0,-1),p)?.adx??0));if(op==="falling")return filter(v.adx<(adxApprox(candles.slice(0,-1),p)?.adx??0));if(op==="above")return filter(v.adx>numericValue(rule.value,22));return result(v.adx>=numericValue(rule.value,22)?compareDirection(v.plus,v.minus):"WAIT");}
   if(ind==="bollinger"||ind==="keltner"||ind==="donchian"){
     let upper:number,lower:number,middle:number;
@@ -392,7 +401,7 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
     if(baseFast==null||baseSlow==null||highFast==null||highSlow==null)return empty("CUSTOM_STRATEGY_MTF_HISTORY_REQUIRED");
     if((baseFast>baseSlow)!==(highFast>highSlow))return empty("CUSTOM_STRATEGY_MTF_TREND_CONFLICT");
   }
-  const results=config.rules!.map(rule=>{const target=strategyTargetSeconds(rule.timeframe,baseSeconds),ruleCandles=target===baseSeconds?candles:resampleCandles(closedCandles,baseSeconds,target);return {rule,result:evaluateRule(rule,ruleCandles)};});
+  const results=config.rules!.map(rule=>{const ruleParams=rule.params?parseRuleParams(rule.params):null;const target=strategyTargetSeconds(rule.indicator==="mtfTrend"?(ruleParams?.higherTf||rule.timeframe):rule.timeframe,baseSeconds),ruleCandles=target===baseSeconds?candles:resampleCandles(closedCandles,baseSeconds,target);return {rule,result:evaluateRule(rule,ruleCandles)};});
   const rejected=results.find(({rule,result})=>rule.signalMode==="filterOnly"&&!result.pass);if(rejected)return empty("CUSTOM_STRATEGY_FILTER_REJECTED:"+rejected.rule.indicator);
   let votes=results.filter(({rule,result})=>rule.signalMode!=="filterOnly"&&result.direction!=="WAIT").map(({rule,result})=>{
     let direction=result.direction;if(rule.signalMode==="confirmBuy"&&direction!=="CALL")return null;if(rule.signalMode==="confirmSell"&&direction!=="PUT")return null;

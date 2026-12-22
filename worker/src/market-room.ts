@@ -519,7 +519,7 @@ export class MarketRoom {
       return Boolean(custom && customStrategyEngineSupport(custom.config).supported);
     });
     const missingStrategyIds = strategyIds.filter((id) => !knownIds.includes(id));
-    const rawCandles = Array.isArray(snapshot.closedCandles) ? snapshot.closedCandles.slice(-500) : [];
+    const rawCandles = Array.isArray(snapshot.closedCandles) ? snapshot.closedCandles.slice(-5_000) : [];
     const candles = rawCandles.map((raw) => {
       const candle = raw as Record<string, unknown>;
       const rawTime = candle.timestamp ?? candle.time ?? candle.t;

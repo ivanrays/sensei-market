@@ -2,26 +2,56 @@ import { atr, bollinger, ema, rsi } from "../../src/core/market/indicators";
 import type { Candle, StrategySignal, Timeframe } from "../../src/core/market/types";
 
 type Direction = "CALL" | "PUT" | "WAIT";
-type Rule = { indicator?: string; operator?: string; value?: string; period?: number; weight?: number; timeframe?: string | number; signalMode?: string; source?: string; group?: string };
+type Rule = { indicator?: string; operator?: string; value?: string; period?: number; weight?: number; timeframe?: string | number; signalMode?: string; source?: string; group?: string; params?: string };
 type Config = Record<string, any> & { rules?: Rule[] };
+type RuleResult = { direction: Direction; pass: boolean; reason: string };
 const TIMEFRAME_SECONDS: Record<string, number> = {
   "5s": 5, "10s": 10, "15s": 15, "30s": 30, "1m": 60, "2m": 120,
   "3m": 180, "5m": 300, "10m": 600, "15m": 900, "30m": 1800,
   "1h": 3600, "4h": 14400, "1d": 86400
 };
-const SUPPORTED_INDICATORS = new Set(["ema", "rsi", "macd", "bollinger", "atr", "candlePattern", "heikenAshi", "priceAction", "support", "breakout"]);
-const SUPPORTED_OPERATORS: Record<string, Set<string>> = {
-  ema: new Set(["above", "below", "crossUp", "crossDown", "rising", "falling", "signal"]),
-  rsi: new Set(["signal", "above", "below"]),
-  macd: new Set(["signal", "above", "below", "crossUp", "crossDown", "rising", "falling"]),
-  bollinger: new Set(["signal", "above", "below"]),
-  atr: new Set(["above", "below", "rising", "falling"]),
+const OPERATORS: Record<string, Set<string>> = {
+  price: new Set(["above","below","crossUp","crossDown","rising","falling"]),
+  sma: new Set(["above","below","crossUp","crossDown","rising","falling"]),
+  ema: new Set(["above","below","crossUp","crossDown","rising","falling"]),
+  wma: new Set(["above","below","crossUp","crossDown","rising","falling"]),
+  hma: new Set(["above","below","crossUp","crossDown","rising","falling"]),
+  dema: new Set(["above","below","crossUp","crossDown","rising","falling"]),
+  tema: new Set(["above","below","crossUp","crossDown","rising","falling"]),
+  vwap: new Set(["above","below","crossUp","crossDown"]),
+  rsi: new Set(["signal","above","below","turnsUp","turnsDown"]),
+  stochastic: new Set(["signal","crossUp","crossDown","turnsUp","turnsDown"]),
+  stochRsi: new Set(["signal","crossUp","crossDown","turnsUp","turnsDown"]),
+  macd: new Set(["signal","above","below","crossUp","crossDown","rising","falling"]),
+  awesome: new Set(["signal","above","below","rising","falling"]),
+  momentum: new Set(["signal","above","below","rising","falling"]),
+  roc: new Set(["signal","above","below","rising","falling"]),
+  cci: new Set(["signal","above","below","turnsUp","turnsDown"]),
+  williams: new Set(["signal","above","below","turnsUp","turnsDown"]),
+  adx: new Set(["above","rising","falling","signal"]),
+  bollinger: new Set(["signal","above","below"]),
+  keltner: new Set(["signal","above","below"]),
+  donchian: new Set(["signal","above","below"]),
+  atr: new Set(["above","below","rising","falling"]),
+  stddev: new Set(["above","below","rising","falling"]),
+  obv: new Set(["signal","crossUp","crossDown","rising","falling"]),
+  volume: new Set(["above","rising","signal"]),
+  tickRate: new Set(["above","rising","signal"]),
+  tickAcceleration: new Set(["above","rising","signal"]),
   candlePattern: new Set(["signal"]),
+  candleSequence: new Set(["signal"]),
   heikenAshi: new Set(["signal"]),
   priceAction: new Set(["signal"]),
-  support: new Set(["signal"]),
-  breakout: new Set(["signal"])
+  support: new Set(["signal","above","below"]),
+  breakout: new Set(["signal","above","below"]),
+  marketRegime: new Set(["signal"])
 };
+const SUPPORTED_PATTERNS = new Set([
+  "pinbar","engulfing","doji","hammer","marubozu","morningEvening",
+  "threeSoldiersCrows","insideOutside"
+]);
+const ALLOWED_SIGNAL_MODES = new Set(["auto","confirmBuy","confirmSell","filterOnly","reversal"]);
+const SUPPORTED_SOURCES = new Set(["close","open","high","low","hl2","ohlc4","ticks"]);
 
 export function customStrategyEngineSupport(raw: unknown): { supported: boolean; reason: string | null } {
   if (!raw || typeof raw !== "object") return { supported: false, reason: "CUSTOM_STRATEGY_CONFIG_MISSING" };
@@ -30,186 +60,238 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
   const seconds = Number(config.timeframe);
   if (!Number.isFinite(seconds) || !Object.values(TIMEFRAME_SECONDS).includes(seconds)) return { supported: false, reason: "CUSTOM_STRATEGY_TIMEFRAME_UNSUPPORTED" };
   if (String(config.mtf || "off") !== "off") return { supported: false, reason: "CUSTOM_STRATEGY_MTF_NOT_SUPPORTED_YET" };
-  if (config.usesAi === true || config.newsFilter === true || String(config.session || "any") !== "any"
-      || String(config.tickAcceleration || "off") !== "off") return { supported: false, reason: "CUSTOM_STRATEGY_EXTERNAL_FILTER_NOT_SUPPORTED" };
-  if (String(config.regime || "any") !== "any" || String(config.volatility || "any") !== "any"
-      || String(config.trendFilter || "off") !== "off") return { supported: false, reason: "CUSTOM_STRATEGY_ADVANCED_FILTER_NOT_SUPPORTED" };
-  if (!["all", "any", "score"].includes(String(config.logic || "score"))) return { supported: false, reason: "CUSTOM_STRATEGY_LOGIC_NOT_SUPPORTED" };
-  if (!["both", "buy", "sell"].includes(String(config.direction || "both"))) return { supported: false, reason: "CUSTOM_STRATEGY_DIRECTION_NOT_SUPPORTED" };
-  if (!["all", "live", "otc"].includes(String(config.marketType || "all"))) return { supported: false, reason: "CUSTOM_STRATEGY_MARKET_TYPE_NOT_SUPPORTED" };
+  if (config.usesAi === true || config.newsFilter === true || String(config.session || "any") !== "any") return { supported: false, reason: "CUSTOM_STRATEGY_EXTERNAL_FILTER_NOT_SUPPORTED" };
+  if (!["off","confirm","required"].includes(String(config.tickAcceleration || "off"))) return { supported: false, reason: "CUSTOM_STRATEGY_TICK_FILTER_NOT_SUPPORTED" };
+  if (!["any","trend","range","impulse","lowvol","highvol"].includes(String(config.regime || "any"))) return { supported: false, reason: "CUSTOM_STRATEGY_REGIME_NOT_SUPPORTED" };
+  if (!["any","normal","expanding","high","low"].includes(String(config.volatility || "any"))) return { supported: false, reason: "CUSTOM_STRATEGY_VOLATILITY_NOT_SUPPORTED" };
+  if (!["off","with","counter","adaptive"].includes(String(config.trendFilter || "off"))) return { supported: false, reason: "CUSTOM_STRATEGY_TREND_FILTER_NOT_SUPPORTED" };
+  if (!["all","any","score","groups"].includes(String(config.logic || "score"))) return { supported: false, reason: "CUSTOM_STRATEGY_LOGIC_NOT_SUPPORTED" };
+  if (!["both","buy","sell","call","put"].includes(String(config.direction || "both"))) return { supported: false, reason: "CUSTOM_STRATEGY_DIRECTION_NOT_SUPPORTED" };
+  if (!["all","live","otc"].includes(String(config.marketType || "all"))) return { supported: false, reason: "CUSTOM_STRATEGY_MARKET_TYPE_NOT_SUPPORTED" };
   for (const rule of config.rules) {
     const indicator = String(rule?.indicator || "");
-    if (!SUPPORTED_INDICATORS.has(indicator)) return { supported: false, reason: "CUSTOM_STRATEGY_INDICATOR_NOT_SUPPORTED:" + (indicator || "unknown") };
-    if (!SUPPORTED_OPERATORS[indicator]?.has(String(rule?.operator || "signal"))) return { supported: false, reason: "CUSTOM_STRATEGY_OPERATOR_NOT_SUPPORTED:" + indicator + ":" + String(rule?.operator || "signal") };
-    if (!["auto", "confirmBuy", "confirmSell", "filterOnly", "reversal"].includes(String(rule?.signalMode || "auto"))) return { supported: false, reason: "CUSTOM_STRATEGY_SIGNAL_MODE_NOT_SUPPORTED" };
-    if (rule?.group) return { supported: false, reason: "CUSTOM_STRATEGY_RULE_GROUPS_NOT_SUPPORTED" };
-    if (rule?.source && !["close", "open", "high", "low", "hl2", "ohlc4"].includes(String(rule.source))) return { supported: false, reason: "CUSTOM_STRATEGY_PRICE_SOURCE_NOT_SUPPORTED" };
+    if (!OPERATORS[indicator]) return { supported: false, reason: "CUSTOM_STRATEGY_INDICATOR_NOT_SUPPORTED:" + (indicator || "unknown") };
+    if (!OPERATORS[indicator].has(String(rule?.operator || "signal"))) return { supported: false, reason: "CUSTOM_STRATEGY_OPERATOR_NOT_SUPPORTED:" + indicator + ":" + String(rule?.operator || "signal") };
+    if (!ALLOWED_SIGNAL_MODES.has(String(rule?.signalMode || "auto"))) return { supported: false, reason: "CUSTOM_STRATEGY_SIGNAL_MODE_NOT_SUPPORTED" };
+    if (rule?.source && !SUPPORTED_SOURCES.has(String(rule.source))) return { supported: false, reason: "CUSTOM_STRATEGY_PRICE_SOURCE_NOT_SUPPORTED:" + rule.source };
     const tf = String(rule?.timeframe || "current").toLowerCase();
-    if (!["current", "same", "same_tf", "analysis", String(seconds)].includes(tf)) return { supported: false, reason: "CUSTOM_STRATEGY_MULTI_TIMEFRAME_RULE_NOT_SUPPORTED" };
+    if (!["current","same","same_tf","analysis",String(seconds)].includes(tf)) return { supported: false, reason: "CUSTOM_STRATEGY_MULTI_TIMEFRAME_RULE_NOT_SUPPORTED" };
+    if (rule?.params) {
+      try { JSON.parse(rule.params); } catch { return { supported: false, reason: "CUSTOM_STRATEGY_RULE_PARAMS_INVALID" }; }
+    }
   }
   const patterns = Array.isArray(config.patterns) ? config.patterns : [];
-  if (patterns.length) return { supported: false, reason: "CUSTOM_STRATEGY_PATTERN_PRESETS_NOT_SUPPORTED_YET" };
+  const unsupportedPattern = patterns.find((item) => !SUPPORTED_PATTERNS.has(String(item)));
+  if (unsupportedPattern) return { supported: false, reason: "CUSTOM_STRATEGY_PATTERN_NOT_SUPPORTED:" + String(unsupportedPattern) };
+  if (config.logic === "groups" && config.rules.some((rule) => !String(rule.group || "").trim())) return { supported: false, reason: "CUSTOM_STRATEGY_GROUP_LABEL_REQUIRED" };
+  if (config.patternSettings && (config.patternSettings.role && !["confirm","primary","filter"].includes(config.patternSettings.role))) return { supported: false, reason: "CUSTOM_STRATEGY_PATTERN_ROLE_NOT_SUPPORTED" };
   return { supported: true, reason: null };
 }
 
-function priceValues(candles: Candle[], source = "close"): number[] {
+function periodOf(rule: Rule, fallback = 14): number { return Math.max(2, Math.min(300, Math.round(Number(rule.period) || fallback))); }
+function sourceValues(candles: Candle[], source = "close"): number[] {
   return candles.map((c) => source === "open" ? c.open : source === "high" ? c.high : source === "low" ? c.low
-    : source === "hl2" ? (c.high + c.low) / 2 : source === "ohlc4" ? (c.open + c.high + c.low + c.close) / 4 : c.close);
+    : source === "hl2" ? (c.high + c.low) / 2 : source === "ohlc4" ? (c.open + c.high + c.low + c.close) / 4
+    : source === "ticks" ? c.tickCount : c.close);
 }
-function periodOf(rule: Rule, fallback = 14): number {
-  return Math.max(2, Math.min(300, Math.round(Number(rule.period) || fallback)));
+function mean(values: number[]): number | null { return values.length ? values.reduce((a,b)=>a+b,0)/values.length : null; }
+function sma(values: number[], p: number): number | null { return values.length < p ? null : mean(values.slice(-p)); }
+function wma(values: number[], p: number): number | null {
+  if (values.length < p) return null;
+  const sample=values.slice(-p); const denominator=p*(p+1)/2;
+  return sample.reduce((sum,value,index)=>sum+value*(index+1),0)/denominator;
+}
+function stddev(values:number[],p:number):number|null {
+  if(values.length<p)return null; const sample=values.slice(-p); const m=mean(sample)!;
+  return Math.sqrt(mean(sample.map(v=>(v-m)**2))!);
+}
+function movingAverage(values:number[], kind:string,p:number):number|null {
+  if(kind==="sma")return sma(values,p);
+  if(kind==="wma")return wma(values,p);
+  if(kind==="ema")return ema(values,p);
+  if(kind==="dema"||kind==="tema"){
+    const e1=ema(values,p); if(e1==null)return null;
+    const series:number[]=[]; for(let i=p;i<=values.length;i++){const e=ema(values.slice(0,i),p);if(e!=null)series.push(e);}
+    const e2=ema(series,p); if(e2==null)return null;
+    if(kind==="dema")return 2*e1-e2;
+    const e3Series:number[]=[]; for(let i=p;i<=series.length;i++){const e=ema(series.slice(0,i),p);if(e!=null)e3Series.push(e);}
+    const e3=ema(e3Series,p); return e3==null?null:3*e1-3*e2+e3;
+  }
+  if(kind==="hma"){
+    const half=Math.max(2,Math.floor(p/2)), root=Math.max(2,Math.floor(Math.sqrt(p)));
+    const transformed:number[]=[];
+    for(let i=p;i<=values.length;i++){const slice=values.slice(0,i);const a=wma(slice,half),b=wma(slice,p);if(a!=null&&b!=null)transformed.push(2*a-b);}
+    return wma(transformed,root);
+  }
+  return null;
 }
 function numericValue(value: unknown, fallback: number): number {
-  const match = String(value ?? "").match(/-?\d+(?:\.\d+)?/);
-  const parsed = match ? Number(match[0]) : NaN;
-  return Number.isFinite(parsed) ? parsed : fallback;
+  const match=String(value??"").match(/-?\d+(?:\.\d+)?/); const parsed=match?Number(match[0]):NaN;
+  return Number.isFinite(parsed)?parsed:fallback;
 }
-function emaAt(values: number[], period: number, end = values.length): number | null {
-  return ema(values.slice(0, end), period);
+function thresholds(value:string|undefined, low:number, high:number):[number,number]{
+  const nums=String(value||"").match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[];return [nums[0]??low,nums[1]??high];
 }
-function candlePatternDirection(candles: Candle[]): Direction {
-  if (candles.length < 2) return "WAIT";
-  const a = candles[candles.length - 2], b = candles[candles.length - 1];
-  const body = Math.abs(b.close - b.open), range = Math.max(1e-12, b.high - b.low);
-  const upper = b.high - Math.max(b.open, b.close), lower = Math.min(b.open, b.close) - b.low;
-  const bullishEngulf = a.close < a.open && b.close > b.open && b.open <= a.close && b.close >= a.open;
-  const bearishEngulf = a.close > a.open && b.close < b.open && b.open >= a.close && b.close <= a.open;
-  if (bullishEngulf) return "CALL";
-  if (bearishEngulf) return "PUT";
-  if (body / range <= 0.12) return "WAIT";
-  if (lower > body * 2 && upper < body) return "CALL";
-  if (upper > body * 2 && lower < body) return "PUT";
-  return b.close > b.open ? "CALL" : b.close < b.open ? "PUT" : "WAIT";
+function compareDirection(value:number, reference:number):Direction{return value>reference?"CALL":value<reference?"PUT":"WAIT";}
+function crossover(nowA:number,nowB:number,prevA:number,prevB:number):Direction{
+  return prevA<=prevB&&nowA>nowB?"CALL":prevA>=prevB&&nowA<nowB?"PUT":"WAIT";
 }
-function evaluateRule(rule: Rule, candles: Candle[]): { direction: Direction; pass: boolean; reason: string } {
-  const closes = priceValues(candles, rule.source);
-  const last = closes[closes.length - 1], prev = closes[closes.length - 2];
-  const period = periodOf(rule);
-  const op = String(rule.operator || "signal");
-  const indicator = String(rule.indicator || "");
-  const compare = (value: number, threshold: number): Direction => value > threshold ? "CALL" : value < threshold ? "PUT" : "WAIT";
-  if (indicator === "ema") {
-    const current = emaAt(closes, period), previous = emaAt(closes, period, closes.length - 1);
-    if (current == null || previous == null) return { direction: "WAIT", pass: false, reason: "EMA_HISTORY" };
-    const direction = op === "crossUp" ? (prev <= previous && last > current ? "CALL" : "WAIT")
-      : op === "crossDown" ? (prev >= previous && last < current ? "PUT" : "WAIT")
-      : compare(last, current);
-    const pass = op === "above" ? last > current : op === "below" ? last < current
-      : op === "rising" ? current > previous : op === "falling" ? current < previous : direction !== "WAIT";
-    return { direction, pass, reason: "EMA" };
+function stochastic(candles:Candle[],p:number):number|null{
+  if(candles.length<p)return null;const t=candles.slice(-p);const hi=Math.max(...t.map(c=>c.high)),lo=Math.min(...t.map(c=>c.low));
+  return hi===lo?50:100*(t[t.length-1].close-lo)/(hi-lo);
+}
+function rsiSeries(values:number[],p:number):number[]{
+  const out:number[]=[];for(let i=p+1;i<=values.length;i++){const v=rsi(values.slice(0,i),p);if(v!=null)out.push(v);}return out;
+}
+function cci(candles:Candle[],p:number):number|null{
+  if(candles.length<p)return null;const t=candles.slice(-p).map(c=>(c.high+c.low+c.close)/3),m=mean(t)!;
+  const md=mean(t.map(v=>Math.abs(v-m)))!;return md===0?0:(t[t.length-1]-m)/(0.015*md);
+}
+function williams(candles:Candle[],p:number):number|null{
+  if(candles.length<p)return null;const t=candles.slice(-p),hi=Math.max(...t.map(c=>c.high)),lo=Math.min(...t.map(c=>c.low));
+  return hi===lo?-50:-100*(hi-t[t.length-1].close)/(hi-lo);
+}
+function obvSeries(candles:Candle[]):number[]{
+  let total=0;const out:number[]=[];for(let i=0;i<candles.length;i++){if(i&&candles[i].close>candles[i-1].close)total+=candles[i].volume||candles[i].tickCount;else if(i&&candles[i].close<candles[i-1].close)total-=candles[i].volume||candles[i].tickCount;out.push(total);}return out;
+}
+function adxApprox(candles:Candle[],p:number):{adx:number;plus:number;minus:number}|null{
+  if(candles.length<=p+1)return null;let tr=0,plus=0,minus=0;
+  for(let i=candles.length-p;i<candles.length;i++){const c=candles[i],prev=candles[i-1];const up=c.high-prev.high,down=prev.low-c.low;
+    plus+=up>down&&up>0?up:0;minus+=down>up&&down>0?down:0;tr+=Math.max(c.high-c.low,Math.abs(c.high-prev.close),Math.abs(c.low-prev.close));}
+  if(!tr)return {adx:0,plus:0,minus:0};const pdi=100*plus/tr,mdi=100*minus/tr;return {adx:100*Math.abs(pdi-mdi)/Math.max(1e-9,pdi+mdi),plus:pdi,minus:mdi};
+}
+function candlePatternDirection(candles:Candle[]):Direction{
+  if(candles.length<3)return "WAIT";const a=candles[candles.length-2],b=candles[candles.length-1],prev=candles[candles.length-3];
+  const body=Math.abs(b.close-b.open),range=Math.max(1e-12,b.high-b.low),upper=b.high-Math.max(b.open,b.close),lower=Math.min(b.open,b.close)-b.low;
+  if(a.close<a.open&&b.close>b.open&&b.open<=a.close&&b.close>=a.open)return "CALL";
+  if(a.close>a.open&&b.close<b.open&&b.open>=a.close&&b.close<=a.open)return "PUT";
+  if(body/range<=0.1)return "WAIT";
+  if(lower>body*2&&upper<body)return "CALL";if(upper>body*2&&lower<body)return "PUT";
+  if(body/range>=0.85)return b.close>b.open?"CALL":b.close<b.open?"PUT":"WAIT";
+  if(prev.close<prev.open&&a.close< a.open&&b.close>b.open&&b.close>(prev.open+prev.close)/2)return "CALL";
+  if(prev.close>prev.open&&a.close>a.open&&b.close<b.open&&b.close<(prev.open+prev.close)/2)return "PUT";
+  return "WAIT";
+}
+function candleSequence(rule:Rule,candles:Candle[]):Direction{
+  let params:any={};try{params=JSON.parse(rule.params||"{}");}catch{return "WAIT";}
+  const specs=Array.isArray(params.candles)?params.candles:[];if(!specs.length||candles.length<specs.length)return "WAIT";
+  const sample=candles.slice(-specs.length);
+  for(let i=0;i<specs.length;i++){const c=sample[i],spec=specs[i],body=Math.abs(c.close-c.open),range=Math.max(1e-12,c.high-c.low),dir=c.close>c.open?"green":c.close<c.open?"red":"doji";
+    if(spec.direction&&spec.direction!=="any"&&spec.direction!==dir)return "WAIT";
+    if(spec.body==="large"&&body/range<0.6)return "WAIT";
+    if(spec.body==="small"&&body/range>0.3)return "WAIT";
+    if(spec.body==="medium"&&(body/range<0.25||body/range>0.65))return "WAIT";
+    if(i>0&&spec.relation==="engulf_prev_3"){const prev=sample[i-1];if(Math.min(c.open,c.close)>Math.min(prev.open,prev.close)||Math.max(c.open,c.close)<Math.max(prev.open,prev.close))return "WAIT";}
+    if(i>0&&String(spec.relation||"").startsWith("ratio_")){const prevBody=Math.abs(sample[i-1].close-sample[i-1].open);if(prevBody>0&&body/prevBody<1.5)return "WAIT";}
   }
-  if (indicator === "rsi") {
-    const value = rsi(closes, period);
-    if (value == null) return { direction: "WAIT", pass: false, reason: "RSI_HISTORY" };
-    const parts = String(rule.value || "").match(/\d+(?:\.\d+)?/g)?.map(Number) || [];
-    const lower = parts[0] ?? 30, upper = parts[1] ?? 70;
-    const direction = op === "signal" ? (value <= lower ? "CALL" : value >= upper ? "PUT" : "WAIT") : compare(value, numericValue(rule.value, 50));
-    const pass = op === "above" ? value > numericValue(rule.value, 50) : op === "below" ? value < numericValue(rule.value, 50) : direction !== "WAIT";
-    return { direction, pass, reason: "RSI" };
+  return params.entry==="call"?"CALL":params.entry==="put"?"PUT":sample[sample.length-1].close>sample[sample.length-1].open?"CALL":"PUT";
+}
+function evaluateRule(rule:Rule,candles:Candle[]):RuleResult{
+  const values=sourceValues(candles,rule.source),last=values[values.length-1],prev=values[values.length-2],p=periodOf(rule),op=String(rule.operator||"signal"),ind=String(rule.indicator||"");
+  const result=(direction:Direction,pass=direction!=="WAIT",reason=ind.toUpperCase()):RuleResult=>({direction,pass,reason});
+  const filter=(pass:boolean,reason=ind.toUpperCase()):RuleResult=>({direction:"WAIT",pass,reason});
+  const avg=(kind:string)=>movingAverage(values,kind,p);
+  if(["price","sma","ema","wma","hma","dema","tema"].includes(ind)){
+    const now=ind==="price"?last:avg(ind),before=ind==="price"?prev: movingAverage(values.slice(0,-1),ind,p);
+    if(now==null||before==null)return result("WAIT",false,"MA_HISTORY");
+    const dir=op==="crossUp"||op==="crossDown"?crossover(last,now,prev,before):op==="rising"?compareDirection(now,before):op==="falling"?compareDirection(before,now):compareDirection(last,now);
+    const d=op==="crossDown"&&dir==="CALL"?"WAIT":op==="crossUp"&&dir==="PUT"?"WAIT":dir;
+    return result(d,d!=="WAIT","MOVING_AVERAGE");
   }
-  if (indicator === "macd") {
-    const fast = ema(closes, 12), slow = ema(closes, 26), priorFast = ema(closes.slice(0, -1), 12), priorSlow = ema(closes.slice(0, -1), 26);
-    if (fast == null || slow == null || priorFast == null || priorSlow == null) return { direction: "WAIT", pass: false, reason: "MACD_HISTORY" };
-    const value = fast - slow, prior = priorFast - priorSlow;
-    const direction = op === "crossUp" ? (prior <= 0 && value > 0 ? "CALL" : "WAIT")
-      : op === "crossDown" ? (prior >= 0 && value < 0 ? "PUT" : "WAIT") : compare(value, 0);
-    const pass = op === "rising" ? value > prior : op === "falling" ? value < prior : op === "above" ? value > numericValue(rule.value, 0)
-      : op === "below" ? value < numericValue(rule.value, 0) : direction !== "WAIT";
-    return { direction, pass, reason: "MACD" };
+  if(ind==="rsi"){
+    const v=rsi(values,p);if(v==null)return result("WAIT",false,"RSI_HISTORY");const [lo,hi]=thresholds(rule.value,30,70);
+    if(op==="above")return filter(v>numericValue(rule.value,50));if(op==="below")return filter(v<numericValue(rule.value,50));
+    if(op==="turnsUp"||op==="turnsDown"){const s=rsiSeries(values,p);const d=s.length>1?compareDirection(s[s.length-1],s[s.length-2]):"WAIT";return result(op==="turnsDown"?(d==="PUT"?"PUT":"WAIT"):(d==="CALL"?"CALL":"WAIT"));}
+    return result(v<=lo?"CALL":v>=hi?"PUT":"WAIT",v<=lo||v>=hi,"RSI");
   }
-  if (indicator === "bollinger") {
-    const bands = bollinger(closes, period, 2);
-    if (!bands) return { direction: "WAIT", pass: false, reason: "BOLLINGER_HISTORY" };
-    const direction = last > bands.upper ? "CALL" : last < bands.lower ? "PUT" : "WAIT";
-    const pass = op === "above" ? last > bands.middle : op === "below" ? last < bands.middle : direction !== "WAIT";
-    return { direction, pass, reason: "BOLLINGER" };
+  if(ind==="macd"){
+    const fast=ema(values,12),slow=ema(values,26),pf=ema(values.slice(0,-1),12),ps=ema(values.slice(0,-1),26);
+    if(fast==null||slow==null||pf==null||ps==null)return result("WAIT",false,"MACD_HISTORY");
+    const m=fast-slow,pm=pf-ps,d=op==="crossUp"||op==="crossDown"?crossover(m,0,pm,0):compareDirection(m,0);
+    if(op==="rising")return filter(m>pm);if(op==="falling")return filter(m<pm);if(op==="above")return filter(m>numericValue(rule.value,0));if(op==="below")return filter(m<numericValue(rule.value,0));
+    return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);
   }
-  if (indicator === "atr") {
-    const current = atr(candles, period), previous = atr(candles.slice(0, -1), period);
-    if (current == null || previous == null) return { direction: "WAIT", pass: false, reason: "ATR_HISTORY" };
-    const pass = op === "rising" ? current > previous : op === "falling" ? current < previous
-      : op === "above" ? current > numericValue(rule.value, 0) : op === "below" ? current < numericValue(rule.value, 0) : current > previous;
-    return { direction: "WAIT", pass, reason: "ATR_FILTER" };
+  if(ind==="stochastic"||ind==="stochRsi"){
+    const series=ind==="stochastic"?[stochastic(candles,p)??50]:rsiSeries(values,p);
+    const osc=ind==="stochastic"?series[0]:stochastic(series.map((v,i)=>({ ...candles[Math.min(i,candles.length-1)],open:v,high:v,low:v,close:v })),Math.min(p,series.length));
+    if(osc==null)return result("WAIT",false,"OSCILLATOR_HISTORY");const [lo,hi]=thresholds(rule.value,20,80);
+    const prevOsc=ind==="stochastic"?stochastic(candles.slice(0,-1),p):null;
+    const cross=prevOsc==null?"WAIT":crossover(osc,50,prevOsc,50);
+    return result(op==="crossUp"||op==="turnsUp"?(cross==="CALL"?"CALL":"WAIT"):op==="crossDown"||op==="turnsDown"?(cross==="PUT"?"PUT":"WAIT"):osc<=lo?"CALL":osc>=hi?"PUT":"WAIT");
   }
-  if (indicator === "candlePattern") {
-    const direction = candlePatternDirection(candles);
-    return { direction, pass: direction !== "WAIT", reason: "CANDLE_PATTERN" };
+  if(ind==="awesome"||ind==="momentum"||ind==="roc"){
+    let v=0,pv=0;if(ind==="awesome"){const med=candles.map(c=>(c.high+c.low)/2);v=(sma(med,5)??0)-(sma(med,34)??0);pv=(sma(med.slice(0,-1),5)??0)-(sma(med.slice(0,-1),34)??0);}
+    else {const ago=values.length-1-p;if(ago<0)return result("WAIT",false,"MOMENTUM_HISTORY");v=ind==="roc"?(values[values.length-1]-values[ago])/Math.max(1e-12,values[ago])*100:values[values.length-1]-values[ago];pv=ind==="roc"?(values[values.length-2]-values[Math.max(0,ago-1)])/Math.max(1e-12,values[Math.max(0,ago-1)])*100:values[values.length-2]-values[Math.max(0,ago-1)];}
+    if(op==="rising")return filter(v>pv);if(op==="falling")return filter(v<pv);if(op==="above")return filter(v>numericValue(rule.value,0));if(op==="below")return filter(v<numericValue(rule.value,0));return result(compareDirection(v,0));
   }
-  if (indicator === "heikenAshi") {
-    const tail = candles.slice(-3);
-    if (tail.length < 2) return { direction: "WAIT", pass: false, reason: "HA_HISTORY" };
-    let haOpen = (tail[0].open + tail[0].close) / 2, haClose = (tail[0].open + tail[0].high + tail[0].low + tail[0].close) / 4;
-    for (const c of tail.slice(1)) { const nextClose = (c.open + c.high + c.low + c.close) / 4; haOpen = (haOpen + haClose) / 2; haClose = nextClose; }
-    const direction = haClose > haOpen ? "CALL" : haClose < haOpen ? "PUT" : "WAIT";
-    return { direction, pass: direction !== "WAIT", reason: "HEIKEN_ASHI" };
+  if(ind==="cci"){const v=cci(candles,p);if(v==null)return result("WAIT",false,"CCI_HISTORY");const [lo,hi]=thresholds(rule.value,-100,100);return result(v<=lo?"CALL":v>=hi?"PUT":"WAIT");}
+  if(ind==="williams"){const v=williams(candles,p);if(v==null)return result("WAIT",false,"WILLIAMS_HISTORY");const [lo,hi]=thresholds(rule.value,-80,-20);return result(v<=lo?"CALL":v>=hi?"PUT":"WAIT");}
+  if(ind==="adx"){const v=adxApprox(candles,p);if(!v)return result("WAIT",false,"ADX_HISTORY");if(op==="rising")return filter(v.adx>(adxApprox(candles.slice(0,-1),p)?.adx??0));if(op==="falling")return filter(v.adx<(adxApprox(candles.slice(0,-1),p)?.adx??0));return result(v.adx>=numericValue(rule.value,20)?compareDirection(v.plus,v.minus):"WAIT");}
+  if(ind==="bollinger"||ind==="keltner"||ind==="donchian"){
+    let upper:number,lower:number,middle:number;
+    if(ind==="bollinger"){const b=bollinger(values,p,2);if(!b)return result("WAIT",false,"BOLLINGER_HISTORY");upper=b.upper;lower=b.lower;middle=b.middle;}
+    else if(ind==="keltner"){const mid=ema(values,p),vol=atr(candles,Math.min(p,50));if(mid==null||vol==null)return result("WAIT",false,"KELTNER_HISTORY");const mult=numericValue(rule.value,2);middle=mid;upper=mid+vol*mult;lower=mid-vol*mult;}
+    else {const t=candles.slice(-p);if(t.length<p)return result("WAIT",false,"DONCHIAN_HISTORY");upper=Math.max(...t.map(c=>c.high));lower=Math.min(...t.map(c=>c.low));middle=(upper+lower)/2;}
+    if(op==="above")return filter(last>middle);if(op==="below")return filter(last<middle);return result(last>upper?"CALL":last<lower?"PUT":"WAIT");
   }
-  if (indicator === "priceAction") {
-    const direction = candles.length >= 2 ? compare(last, prev) : "WAIT";
-    return { direction, pass: direction !== "WAIT", reason: "PRICE_ACTION" };
-  }
-  if (indicator === "support") {
-    const tail = candles.slice(-Math.max(10, Math.min(100, period)));
-    const support = Math.min(...tail.slice(0, -1).map((c) => c.low));
-    const resistance = Math.max(...tail.slice(0, -1).map((c) => c.high));
-    const volatility = atr(candles, Math.min(14, period)) ?? Math.abs(last - prev);
-    const nearSupport = last - support <= volatility * 0.2 && last >= support;
-    const nearResistance = resistance - last <= volatility * 0.2 && last <= resistance;
-    const direction = nearSupport && !nearResistance ? "CALL" : nearResistance && !nearSupport ? "PUT" : "WAIT";
-    return { direction, pass: direction !== "WAIT", reason: "SUPPORT_RESISTANCE" };
-  }
-  if (indicator === "breakout") {
-    const tail = candles.slice(-Math.max(5, Math.min(100, period)));
-    const high = Math.max(...tail.slice(0, -1).map((c) => c.high));
-    const low = Math.min(...tail.slice(0, -1).map((c) => c.low));
-    const direction = last > high ? "CALL" : last < low ? "PUT" : "WAIT";
-    return { direction, pass: direction !== "WAIT", reason: "BREAKOUT" };
-  }
-  return { direction: "WAIT", pass: false, reason: "UNSUPPORTED_RULE" };
+  if(ind==="atr"){const v=atr(candles,p),pv=atr(candles.slice(0,-1),p);if(v==null||pv==null)return result("WAIT",false,"ATR_HISTORY");if(op==="rising")return filter(v>pv);if(op==="falling")return filter(v<pv);return filter(op==="above"?v>numericValue(rule.value,0):op==="below"?v<numericValue(rule.value,0):v>pv,"ATR_FILTER");}
+  if(ind==="stddev"){const v=stddev(values,p),pv=stddev(values.slice(0,-1),p);if(v==null||pv==null)return result("WAIT",false,"STDDEV_HISTORY");return filter(op==="rising"?v>pv:op==="falling"?v<pv:op==="above"?v>numericValue(rule.value,0):v<numericValue(rule.value,0),"STDDEV_FILTER");}
+  if(ind==="vwap"){const t=candles.slice(-p),volume=t.reduce((n,c)=>n+c.volume,0);if(!volume)return result("WAIT",false,"VWAP_VOLUME_UNAVAILABLE");const v=t.reduce((n,c)=>n+((c.high+c.low+c.close)/3)*c.volume,0)/volume;const d=op==="crossUp"||op==="crossDown"?crossover(last,v,prev,values[values.length-2]):compareDirection(last,v);return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);}
+  if(ind==="obv"){const s=obvSeries(candles);if(s.length<2)return result("WAIT",false,"OBV_HISTORY");const d=op==="crossUp"||op==="crossDown"?crossover(s[s.length-1],0,s[s.length-2],0):compareDirection(s[s.length-1],s[s.length-2]);return op==="rising"||op==="falling"?filter(op==="rising"?s[s.length-1]>s[s.length-2]:s[s.length-1]<s[s.length-2]):result(d);}
+  if(ind==="volume"||ind==="tickRate"||ind==="tickAcceleration"){const series=candles.map(c=>ind==="volume"?c.volume:c.tickCount);const current=series[series.length-1],base=mean(series.slice(-Math.min(p+1,series.length-1,-1)))??0;const prior=series[series.length-2]??0;const pass=op==="rising"?current>prior:current>Math.max(0,base)*numericValue(rule.value,1);return filter(pass,ind.toUpperCase());}
+  if(ind==="candlePattern"){const d=candlePatternDirection(candles);return result(d);}
+  if(ind==="candleSequence"){const d=candleSequence(rule,candles);return result(d);}
+  if(ind==="heikenAshi"){const t=candles.slice(-4);if(t.length<3)return result("WAIT",false,"HA_HISTORY");let ho=(t[0].open+t[0].close)/2,hc=(t[0].open+t[0].high+t[0].low+t[0].close)/4;for(const c of t.slice(1)){const nc=(c.open+c.high+c.low+c.close)/4;ho=(ho+hc)/2;hc=nc;}return result(hc>ho?"CALL":hc<ho?"PUT":"WAIT");}
+  if(ind==="priceAction"){const t=candles.slice(-3);if(t.length<3)return result("WAIT",false,"PRICE_ACTION_HISTORY");const up=t[2].high>t[1].high&&t[2].low>t[1].low,down=t[2].high<t[1].high&&t[2].low<t[1].low;return result(up?"CALL":down?"PUT":"WAIT");}
+  if(ind==="support"||ind==="breakout"){const t=candles.slice(-p);if(t.length<5)return result("WAIT",false,"LEVEL_HISTORY");const prevs=t.slice(0,-1),hi=Math.max(...prevs.map(c=>c.high)),lo=Math.min(...prevs.map(c=>c.low)),vol=atr(candles,Math.min(14,p))??Math.abs(last-prev);if(ind==="breakout")return result(last>hi?"CALL":last<lo?"PUT":"WAIT");const ns=last-lo<=vol*.2&&last>=lo,nr=hi-last<=vol*.2&&last<=hi;return result(ns&&!nr?"CALL":nr&&!ns?"PUT":"WAIT");}
+  if(ind==="marketRegime"){const a=adxApprox(candles,p),v=atr(candles,p),vAvg=atr(candles.slice(0,-Math.min(p,candles.length-2)),p);if(!a||v==null)return result("WAIT",false,"REGIME_HISTORY");const regime=a.adx>25?"trend":a.adx<15?"range":"impulse";const desired=String(rule.value||"trend").toLowerCase();return filter(desired==="any"||desired===regime,"MARKET_REGIME");}
+  return result("WAIT",false,"UNSUPPORTED_RULE");
 }
 
-export function evaluateCustomStrategy(id: string, raw: unknown, context: { symbol: string; timeframe: Timeframe; candles: Candle[]; now?: number }): StrategySignal {
-  const config = raw as Config;
-  const support = customStrategyEngineSupport(config);
-  const candles = context.candles.filter((c) => c.isClosed);
-  const last = candles[candles.length - 1];
-  const empty = (reason: string): StrategySignal => ({
-    strategyId: id, symbol: context.symbol, direction: "WAIT", score: 0, chartTimeframe: context.timeframe,
-    suggestedExpirySeconds: null, reasons: [reason], evaluatedAt: context.now ?? Date.now(), dataThrough: last?.timestamp ?? 0
-  });
-  if (!support.supported) return empty(support.reason || "CUSTOM_STRATEGY_UNSUPPORTED");
-  if (TIMEFRAME_SECONDS[context.timeframe] !== Number(config.timeframe)) return empty("CUSTOM_STRATEGY_TIMEFRAME_MISMATCH");
-  const marketType = String(config.marketType || "all");
-  const isOtc = context.symbol.toLowerCase().endsWith("_otc");
-  if ((marketType === "otc" && !isOtc) || (marketType === "live" && isOtc)) return empty("CUSTOM_STRATEGY_MARKET_TYPE_MISMATCH");
-  const minimum = Math.max(20, ...config.rules!.map((rule) => periodOf(rule) + 2));
-  if (candles.length < minimum) return empty("CUSTOM_STRATEGY_HISTORY_REQUIRED:" + minimum);
-  const results = config.rules!.map((rule) => ({ rule, result: evaluateRule(rule, candles) }));
-  const filters = results.filter(({ rule }) => rule.signalMode === "filterOnly");
-  if (filters.some(({ result }) => !result.pass)) return empty("CUSTOM_STRATEGY_FILTER_REJECTED");
-  const votes = results.filter(({ rule, result }) => rule.signalMode !== "filterOnly" && result.direction !== "WAIT").map(({ rule, result }) => {
-    let direction = result.direction;
-    if (rule.signalMode === "confirmBuy" && direction !== "CALL") return null;
-    if (rule.signalMode === "confirmSell" && direction !== "PUT") return null;
-    if (rule.signalMode === "reversal") direction = direction === "CALL" ? "PUT" : "CALL";
-    return { direction, weight: Math.max(1, Math.min(20, Number(rule.weight) || 1)) };
-  }).filter((v): v is { direction: "CALL" | "PUT"; weight: number } => Boolean(v));
-  if (!votes.length) return empty("CUSTOM_STRATEGY_NO_DIRECTION");
-  const callScore = votes.filter((v) => v.direction === "CALL").reduce((n, v) => n + v.weight, 0);
-  const putScore = votes.filter((v) => v.direction === "PUT").reduce((n, v) => n + v.weight, 0);
-  const logic = String(config.logic || "score");
-  const confirmations = Math.max(1, Number(config.confirmations) || 1);
-  let direction: Direction = callScore > putScore ? "CALL" : putScore > callScore ? "PUT" : "WAIT";
-  if (logic === "all" && (votes.length !== results.length - filters.length || votes.some((v) => v.direction !== direction))) direction = "WAIT";
-  if (logic === "any" && votes.length < 1) direction = "WAIT";
-  if (votes.length < confirmations) direction = "WAIT";
-  if (config.direction === "buy" && direction === "PUT") direction = "WAIT";
-  if (config.direction === "sell" && direction === "CALL") direction = "WAIT";
-  const score = direction === "WAIT" ? 0 : Math.round(Math.max(callScore, putScore) / Math.max(1, callScore + putScore) * 100);
-  const duration = Math.max(1, Math.min(86400, Number(config.expiration) || 60));
-  return {
-    strategyId: id, symbol: context.symbol, direction, score, chartTimeframe: context.timeframe,
-    suggestedExpirySeconds: direction === "WAIT" ? null : duration,
-    reasons: results.map(({ rule, result }) => `${rule.indicator}:${result.reason} ${result.direction}`),
-    evaluatedAt: context.now ?? Date.now(), dataThrough: last?.timestamp ?? 0
-  };
+function globalFilters(config:Config,candles:Candle[]):{pass:boolean;reason:string|null}{
+  const p=14,adx=adxApprox(candles,p),v=atr(candles,p),vPrev=atr(candles.slice(0,-1),p);
+  const regime=String(config.regime||"any"),vol=String(config.volatility||"any"),trend=String(config.trendFilter||"off");
+  if(regime!=="any"){if(!adx)return {pass:false,reason:"REGIME_HISTORY"};const actual=adx.adx>25?"trend":adx.adx<15?"range":"impulse";if(actual!==regime)return {pass:false,reason:"REGIME_FILTER"};}
+  if(vol!=="any"){if(v==null||vPrev==null)return {pass:false,reason:"VOLATILITY_HISTORY"};const expanding=v>vPrev;const high=v>(mean(candles.slice(-50).map(c=>c.high-c.low))??v);if((vol==="expanding"&&!expanding)||(vol==="high"&&!high)||(vol==="low"&&high)||(vol==="normal"&&expanding))return {pass:false,reason:"VOLATILITY_FILTER"};}
+  if(trend!=="off"){const fast=ema(candles.map(c=>c.close),9),slow=ema(candles.map(c=>c.close),21);if(fast==null||slow==null)return {pass:false,reason:"TREND_HISTORY"};if(trend==="with"&&fast===slow)return {pass:false,reason:"TREND_FILTER"};}
+  if(String(config.tickAcceleration||"off")!=="off"){const recent=candles.slice(-5).reduce((n,c)=>n+c.tickCount,0)/5;const previous=candles.slice(-10,-5).reduce((n,c)=>n+c.tickCount,0)/5;if(previous<=0||recent<=previous*1.2)return {pass:false,reason:"TICK_ACCELERATION_FILTER"};}
+  return {pass:true,reason:null};
+}
+
+export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:string;timeframe:Timeframe;candles:Candle[];now?:number}):StrategySignal{
+  const config=raw as Config,support=customStrategyEngineSupport(config),candles=context.candles.filter(c=>c.isClosed),last=candles[candles.length-1];
+  const empty=(reason:string):StrategySignal=>({strategyId:id,symbol:context.symbol,direction:"WAIT",score:0,chartTimeframe:context.timeframe,suggestedExpirySeconds:null,reasons:[reason],evaluatedAt:context.now??Date.now(),dataThrough:last?.timestamp??0});
+  if(!support.supported)return empty(support.reason||"CUSTOM_STRATEGY_UNSUPPORTED");
+  if(TIMEFRAME_SECONDS[context.timeframe]!==Number(config.timeframe))return empty("CUSTOM_STRATEGY_TIMEFRAME_MISMATCH");
+  const marketType=String(config.marketType||"all"),isOtc=context.symbol.toLowerCase().endsWith("_otc");
+  if((marketType==="otc"&&!isOtc)||(marketType==="live"&&isOtc))return empty("CUSTOM_STRATEGY_MARKET_TYPE_MISMATCH");
+  const minimum=Math.max(35,...config.rules!.map(r=>periodOf(r)+2));if(candles.length<minimum)return empty("CUSTOM_STRATEGY_HISTORY_REQUIRED:"+minimum);
+  const filters=globalFilters(config,candles);if(!filters.pass)return empty(filters.reason||"GLOBAL_FILTER_REJECTED");
+  const results=config.rules!.map(rule=>({rule,result:evaluateRule(rule,candles)}));
+  const rejected=results.find(({rule,result})=>rule.signalMode==="filterOnly"&&!result.pass);if(rejected)return empty("CUSTOM_STRATEGY_FILTER_REJECTED:"+rejected.rule.indicator);
+  let votes=results.filter(({rule,result})=>rule.signalMode!=="filterOnly"&&result.direction!=="WAIT").map(({rule,result})=>{
+    let direction=result.direction;if(rule.signalMode==="confirmBuy"&&direction!=="CALL")return null;if(rule.signalMode==="confirmSell"&&direction!=="PUT")return null;
+    if(rule.signalMode==="reversal")direction=direction==="CALL"?"PUT":"CALL";return {direction,weight:Math.max(1,Math.min(20,Number(rule.weight)||1)),group:String(rule.group||"A")};
+  }).filter((v):v is {direction:"CALL"|"PUT";weight:number;group:string}=>Boolean(v));
+  const logic=String(config.logic||"score"),confirmations=Math.max(1,Number(config.confirmations)||1);
+  if(logic==="groups"){
+    const groupNames=[...new Set(config.rules!.map(r=>String(r.group||"A")))];
+    const groupVotes=groupNames.map(group=>votes.filter(v=>v.group===group));
+    if(groupVotes.some(g=>!g.length))return empty("CUSTOM_STRATEGY_GROUP_UNCONFIRMED");
+    const directions=groupVotes.map(g=>{const c=g.filter(v=>v.direction==="CALL").reduce((n,v)=>n+v.weight,0),p=g.filter(v=>v.direction==="PUT").reduce((n,v)=>n+v.weight,0);return c>p?"CALL":p>c?"PUT":"WAIT";});
+    if(directions.some(d=>d==="WAIT")||directions.some(d=>d!==directions[0]))return empty("CUSTOM_STRATEGY_GROUP_CONFLICT");
+  }
+  if(!votes.length)return empty("CUSTOM_STRATEGY_NO_DIRECTION");
+  const callScore=votes.filter(v=>v.direction==="CALL").reduce((n,v)=>n+v.weight,0),putScore=votes.filter(v=>v.direction==="PUT").reduce((n,v)=>n+v.weight,0);
+  let direction:Direction=callScore>putScore?"CALL":putScore>callScore?"PUT":"WAIT";
+  if(logic==="all"&&(votes.length!==results.length-results.filter(x=>x.rule.signalMode==="filterOnly").length||votes.some(v=>v.direction!==direction)))direction="WAIT";
+  if(logic==="any"&&!votes.length)direction="WAIT";
+  if(votes.length<confirmations)direction="WAIT";
+  if((config.direction==="buy"||config.direction==="call")&&direction==="PUT")direction="WAIT";
+  if((config.direction==="sell"||config.direction==="put")&&direction==="CALL")direction="WAIT";
+  const patterns=Array.isArray(config.patterns)?config.patterns:[];if(patterns.length){const pattern=candlePatternDirection(candles);const role=String(config.patternSettings?.role||"confirm");if(pattern==="WAIT"&&role!=="filter")return empty("CUSTOM_STRATEGY_PATTERN_NOT_CONFIRMED");if(role!=="filter"&&pattern!==direction)return empty("CUSTOM_STRATEGY_PATTERN_DIRECTION_CONFLICT");if(role==="filter"&&pattern==="WAIT")return empty("CUSTOM_STRATEGY_PATTERN_FILTER_REJECTED");}
+  const score=direction==="WAIT"?0:Math.round(Math.max(callScore,putScore)/Math.max(1,callScore+putScore)*100);
+  const duration=Math.max(1,Math.min(86400,Number(config.expiration)||60));
+  return {strategyId:id,symbol:context.symbol,direction,score,chartTimeframe:context.timeframe,suggestedExpirySeconds:direction==="WAIT"?null:duration,
+    reasons:[...results.map(({rule,result})=>`${rule.indicator}:${result.reason} ${result.direction}`),...patterns.map(p=>`pattern:${p}`)],evaluatedAt:context.now??Date.now(),dataThrough:last?.timestamp??0};
 }

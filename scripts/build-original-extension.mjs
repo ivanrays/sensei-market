@@ -57,6 +57,23 @@ server = server.replaceAll("admin.pockettraderobot.online", apiHost);
 server = server.replaceAll("remote.pockettraderobot.online", apiHost);
 write("server-client.js", server);
 
+// Rebrand the visible dashboard as SENSEI instead of shipping the vendor product identity.
+let dashboard = read("dashboard.html");
+dashboard = dashboard
+  .replace("<title>Pocket TRADE ROBOT</title>", "<title>SENSEI — Pocket Option Terminal</title>")
+  .replace("<div><h1>Pocket <em>TRADE</em></h1><p>ROBOT · Pocket Option</p></div>", "<div><h1>SENSEI</h1><p>MARKET INTELLIGENCE · POCKET OPTION</p></div>")
+  .replace("<div class=\"miniBrand\"><i></i> Pocket <em>TRADE ROBOT</em></div>", "<div class=\"miniBrand\"><i></i> SENSEI <em>MARKET TERMINAL</em></div>")
+  .replaceAll("Pocket TRADE ROBOT", "SENSEI")
+  .replaceAll("Pocket TRADE", "SENSEI");
+write("dashboard.html", dashboard);
+
+let dashboardJs = read("dashboard.js");
+dashboardJs = dashboardJs
+  .replaceAll("Premium Pocket TRADE ROBOT", "SENSEI Premium")
+  .replaceAll("Pocket TRADE ROBOT AI Analysis", "SENSEI AI Analysis (в разработке)")
+  .replaceAll("Pocket TRADE ROBOT", "SENSEI");
+write("dashboard.js", dashboardJs);
+
 // Replace old vendor legal-page links in visible UI with the SENSEI notice.
 for (const name of ["content.js", "dashboard.html"]) {
   let ui = read(name);

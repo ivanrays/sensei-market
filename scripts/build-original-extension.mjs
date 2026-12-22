@@ -197,6 +197,32 @@ for (const name of ["server-client.js", "page-bridge.js", "background.js", "cont
   write(name, branded);
 }
 
+// Rebrand every translation bundle and browser-action label as well; otherwise language switching
+// can reintroduce the vendor name even when the Russian dashboard header says SENSEI.
+for (const name of ["i18n.js", "i18n-bundled.js", "vpn-required.js", "vpn-required.html", "dashboard.css"]) {
+  const file = path.join(root, name);
+  if (!fs.existsSync(file)) continue;
+  let localized = read(name)
+    .replaceAll("Pocket TRADE ROBOT", "SENSEI")
+    .replaceAll("Pocket TRADE", "SENSEI")
+    .replaceAll("PocketTradeRobot.ru", "SENSEI")
+    .replaceAll("pockettraderobot.ru", "t.me/senseiwip")
+    .replaceAll("remote.pockettraderobot.online", apiHost)
+    .replaceAll("TradeRobotSoftwareSupport", "senseiwip");
+  write(name, localized);
+}
+for (const locale of ["ru", "en", "es", "hi", "ar"]) {
+  const name = "_locales/" + locale + "/messages.json";
+  const file = path.join(root, name);
+  if (!fs.existsSync(file)) continue;
+  let messages = read(name)
+    .replaceAll("Pocket TRADE ROBOT", "SENSEI")
+    .replaceAll("Pocket TRADE", "SENSEI")
+    .replaceAll("PocketTradeRobot.ru", "SENSEI")
+    .replaceAll("pockettraderobot.ru", "t.me/senseiwip");
+  write(name, messages);
+}
+
 const remaining = [];
 for (const name of ["server-client.js", "page-bridge.js", "background.js", "content.js", "manifest.json"]) {
   const text = read(name);

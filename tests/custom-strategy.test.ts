@@ -62,6 +62,21 @@ describe("custom strategy engine", () => {
   });
 
 
+
+  it("supports the builder's higher-timeframe trend confirmation rule", () => {
+    const config = {
+      timeframe: 60, expiration: 60, logic: "score", confirmations: 1, mtf: "off",
+      rules: [
+        { indicator: "mtfTrend", operator: "signal", value: "aligned", period: 50, weight: 2, timeframe: "current", params: "higherTf=5x, strength=60" }
+      ]
+    };
+    expect(customStrategyEngineSupport(config).supported).toBe(true);
+    const result = evaluateCustomStrategy("custom-mtf-trend-test", config, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(260), now: 1_700_000_000_000
+    });
+    expect(result.direction).toBe("CALL");
+  });
+
   it("resamples closed base candles for higher-timeframe MTF confirmation", () => {
     const candles = risingCandles(120);
     const config = {

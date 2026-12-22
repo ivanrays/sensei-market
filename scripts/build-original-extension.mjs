@@ -64,14 +64,23 @@ dashboard = dashboard
   .replace("<div class=\"miniBrand\"><i></i> Pocket <em>TRADE ROBOT</em></div>", "<div class=\"miniBrand\"><i></i> SENSEI <em>MARKET TERMINAL</em></div>")
   .replaceAll("Pocket TRADE ROBOT", "SENSEI")
   .replaceAll("Pocket TRADE", "SENSEI")
-  .replaceAll("https://api.pockettraderobot.online/refund", "https://t.me/senseiwip");
+  .replaceAll("https://api.pockettraderobot.online/refund", "https://t.me/senseiwip")
+  .replaceAll("https://pockettraderobot.ru/", "https://t.me/senseiwip")
+  .replaceAll("https://pockettraderobot.ru", "https://t.me/senseiwip")
+  .replaceAll("pockettraderobot.ru", "t.me/senseiwip")
+  .replaceAll("PocketTradeRobot.ru", "SENSEI")
+  .replaceAll("remote.pockettraderobot.online", apiHost)
+  .replaceAll("TradeRobotSoftwareSupport", "senseiwip")
+  .replaceAll("Support@t.me/senseiwip", "@senseiwip")
+  .replaceAll("Support@pockettraderobot.ru", "@senseiwip");
 write("dashboard.html", dashboard);
 
 let dashboardJs = read("dashboard.js");
 dashboardJs = dashboardJs
   .replaceAll("Premium Pocket TRADE ROBOT", "SENSEI Premium")
   .replaceAll("Pocket TRADE ROBOT AI Analysis", "SENSEI AI Analysis (в разработке)")
-  .replaceAll("Pocket TRADE ROBOT", "SENSEI");
+  .replaceAll("Pocket TRADE ROBOT", "SENSEI")
+  .replace("2.1.3-account-stake-guard-20261212", "2.2.1-sensei-independent-brand-20261222");
 write("dashboard.js", dashboardJs);
 
 // Replace old vendor legal-page links in visible UI with the SENSEI notice.
@@ -84,6 +93,15 @@ for (const name of ["content.js", "dashboard.html"]) {
   ui = ui.replaceAll("https://api.pockettraderobot.online/en/privacy/pocket-trade-robot-pc", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy");
   ui = ui.replaceAll("https://api.pockettraderobot.online/en/terms", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms");
   ui = ui.replaceAll("https://api.pockettraderobot.online/en/affiliate-disclosure", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate");
+  ui = ui
+    .replaceAll("Pocket TRADE ROBOT", "SENSEI")
+    .replaceAll("PocketTradeRobot.ru", "SENSEI")
+    .replaceAll("pockettraderobot.ru", "t.me/senseiwip")
+    .replaceAll("https://t.me/TradeRobotSoftwareSupport", "https://t.me/senseiwip")
+    .replaceAll("@TradeRobotSoftwareSupport", "@senseiwip")
+    .replaceAll("remote.pockettraderobot.online", apiHost)
+    .replaceAll("https://pockettraderobot.ru", "https://t.me/senseiwip")
+    .replaceAll("https://pockettraderobot.ru/", "https://t.me/senseiwip");
   write(name, ui);
 }
 
@@ -160,7 +178,7 @@ const status = [
   "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
   "Automated execution is enabled only for Premium DEMO accounts after server-issued one-time permits and a MAIN-world active-DEMO check. REAL trading remains disabled.",
   "This archive is for integration testing only, not public distribution.",
-  "Vendor refund URL is replaced with SENSEI Telegram channel. Some original layout/assets and legacy UI copy remain and require a full independent redesign/review before redistribution."
+  "Vendor product links and visible Pocket TRADE ROBOT labels are replaced with SENSEI branding and the SENSEI Telegram support channel. Internal compatibility identifiers remain where required by the retained bridge."
 ].join("\n") + "\n";
 fs.writeFileSync(path.join(root, "SENSEI_PORT_STATUS.txt"), status);
 console.log("Patched original extension. API=" + apiBase + " files=" + fs.readdirSync(root).length);

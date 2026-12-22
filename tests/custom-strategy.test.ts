@@ -63,6 +63,28 @@ describe("custom strategy engine", () => {
 
 
 
+
+  it("evaluates MFI and Vortex rules exposed by the builder", () => {
+    const mfiConfig = {
+      timeframe: 60, expiration: 60, logic: "score", confirmations: 1,
+      rules: [{ indicator: "mfi", operator: "signal", value: "20 / 80", period: 14, weight: 1, timeframe: "current", params: "period=14" }]
+    };
+    const vortexConfig = {
+      timeframe: 60, expiration: 60, logic: "score", confirmations: 1,
+      rules: [{ indicator: "vortex", operator: "signal", value: "cross", period: 14, weight: 1, timeframe: "current", params: "period=14" }]
+    };
+    expect(customStrategyEngineSupport(mfiConfig).supported).toBe(true);
+    expect(customStrategyEngineSupport(vortexConfig).supported).toBe(true);
+    const mfiResult = evaluateCustomStrategy("custom-mfi-test", mfiConfig, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(), now: 1_700_000_000_000
+    });
+    const vortexResult = evaluateCustomStrategy("custom-vortex-test", vortexConfig, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(), now: 1_700_000_000_000
+    });
+    expect(mfiResult.direction).toBe("PUT");
+    expect(vortexResult.direction).toBe("CALL");
+  });
+
   it("supports the builder's higher-timeframe trend confirmation rule", () => {
     const config = {
       timeframe: 60, expiration: 60, logic: "score", confirmations: 1, mtf: "off",

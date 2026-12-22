@@ -66,6 +66,28 @@ describe("custom strategy engine", () => {
 
 
 
+
+  it("supports the Pattern Pulse preset's chart and confirmation rules", () => {
+    const config = {
+      timeframe: 5, expiration: 5, logic: "score", confirmations: 2, mtf: "2x",
+      marketType: "otc", assetMode: "selected", regime: "any", volatility: "normal",
+      tickAcceleration: "confirm",
+      patterns: ["pinbar", "engulfing", "doubleTop", "doubleBottom", "triangle", "flagPennant", "breakoutRetest", "falseBreakout", "liquiditySweep"],
+      patternSettings: { searchMode: "soft", lookback: 100, touches: 2, tolerance: 25, confirmation: "any", strength: 58, freshOnly: true, role: "confirm" },
+      rules: [
+        { indicator: "chartPattern", operator: "signal", value: "auto figure", period: 100, weight: 3, timeframe: "current", params: "lookback=100, tolerance=25, confirmation=any" },
+        { indicator: "candlePattern", operator: "signal", value: "reversal / continuation", period: 3, weight: 2, timeframe: "current", params: "pinbar=true, engulfing=true, dojiFilter=true" },
+        { indicator: "tickAcceleration", operator: "above", value: "1.2x", period: 10, weight: 2, timeframe: "current", params: "window=10, multiplier=1.2" },
+        { indicator: "payout", operator: "above", value: "75", period: 1, weight: 1, timeframe: "current", params: "min=75" }
+      ]
+    };
+    expect(customStrategyEngineSupport(config)).toMatchObject({ supported: true });
+    const result = evaluateCustomStrategy("pattern-pulse-test", config, {
+      symbol: "EURUSD_otc", timeframe: "5s", candles: risingCandles(260), payout: 85, now: 1_700_000_000_000
+    });
+    expect(result.reasons).not.toContain("CUSTOM_STRATEGY_INDICATOR_NOT_SUPPORTED:chartPattern");
+  });
+
   it("accepts the remaining core indicators offered by the builder", () => {
     const rules = [
       { indicator: "vwap", operator: "above", period: 14, weight: 1, timeframe: "current", params: "session=current" },

@@ -587,7 +587,7 @@ const builderMobileCss = "/* SENSEI builder mobile stage navigation */\n@media (
 if (fs.existsSync(dashboardCssPath)) {
   const existingCss = read("dashboard.css");
   if (!existingCss.includes("SENSEI builder mobile stage navigation")) {
-    write("dashboard.css", existingCss + "\\n\\n" + builderMobileCss + "\\n");
+    write("dashboard.css", existingCss + "\n\n" + builderMobileCss + "\n");
   }
 }
 

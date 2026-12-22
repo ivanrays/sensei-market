@@ -89,6 +89,33 @@ describe("custom strategy engine", () => {
 
 
 
+
+  it("supports advanced chart-formation indicators and the selectable pattern catalog", () => {
+    const rules = [
+      { indicator: "doubleTopBottom", operator: "signal", period: 100, weight: 1, timeframe: "current", params: "lookback=100, tolerance=25, touches=2" },
+      { indicator: "headShoulders", operator: "signal", period: 100, weight: 1, timeframe: "current", params: "lookback=100, shoulderTolerance=30" },
+      { indicator: "triangleWedge", operator: "signal", period: 100, weight: 1, timeframe: "current", params: "lookback=100, tolerance=25" },
+      { indicator: "flagPennant", operator: "signal", period: 60, weight: 1, timeframe: "current", params: "lookback=60, pole=impulse, channel=compact" },
+      { indicator: "channelPattern", operator: "signal", period: 80, weight: 1, timeframe: "current", params: "lookback=80, touches=2" },
+      { indicator: "cupHandle", operator: "signal", period: 100, weight: 1, timeframe: "current", params: "lookback=100, handleMax=30" },
+      { indicator: "diamondPattern", operator: "signal", period: 100, weight: 1, timeframe: "current", params: "lookback=100, expansion=true, compression=true" }
+    ];
+    for (const rule of rules) {
+      expect(customStrategyEngineSupport({ timeframe: 60, logic: "score", rules: [rule] }), rule.indicator).toMatchObject({ supported: true });
+    }
+    const patterns = [
+      "doubleTopBottom", "tripleTop", "tripleBottom", "headShoulders", "inverseHeadShoulders",
+      "triangleWedge", "ascendingTriangle", "descendingTriangle", "risingWedge", "fallingWedge",
+      "channelPattern", "bullChannel", "bearChannel", "rectangle", "flagPennant", "pennant",
+      "cupHandle", "invertedCupHandle", "roundingBottom", "roundingTop", "diamondPattern",
+      "trendChange", "breakoutRetest", "falseBreakout", "liquiditySweep", "orderBlock", "heikenReversal"
+    ];
+    expect(customStrategyEngineSupport({
+      timeframe: 60, logic: "score", rules: [{ indicator: "ema", operator: "above", period: 9 }],
+      patterns, patternSettings: { searchMode: "soft", lookback: 100, touches: 3, tolerance: 30, confirmation: "retest", strength: 65, freshOnly: true, role: "confirm" }
+    })).toMatchObject({ supported: true });
+  });
+
   it("supports the Pattern Pulse preset's chart and confirmation rules", () => {
     const config = {
       timeframe: 5, expiration: 5, logic: "score", confirmations: 2, mtf: "2x",

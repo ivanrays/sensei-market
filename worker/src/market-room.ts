@@ -82,7 +82,7 @@ export class MarketRoom {
         return Response.json({ error: "SESSION_EXPIRED" }, { status: 401 });
       }
       const storedPremium = await this.state.storage.get<boolean>(`license:premium:${session.pocketUid}:${session.installationId}`);
-      session.entitlement = buildSenseiEntitlement(session.premiumAllowlisted === true || storedPremium === true);
+      session.entitlement = buildSenseiEntitlement(session.premiumAllowlisted === true || storedPremium === true) as unknown as Record<string, unknown>;
       session.lastSeenAt = Date.now();
       await this.state.storage.put(key, session);
       const storedStrategies = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${session.pocketUid}:` });

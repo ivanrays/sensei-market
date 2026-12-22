@@ -19,6 +19,9 @@ const OPERATORS: Record<string, Set<string>> = {
   dema: new Set(["above","below","crossUp","crossDown","rising","falling"]),
   tema: new Set(["above","below","crossUp","crossDown","rising","falling"]),
   rsi: new Set(["signal","above","below","turnsUp","turnsDown"]),
+  stochastic: new Set(["signal","crossUp","crossDown","turnsUp","turnsDown","above","below"]),
+  stochRsi: new Set(["signal","crossUp","crossDown","turnsUp","turnsDown"]),
+  mfi: new Set(["signal","above","below","turnsUp","turnsDown"]),
   macd: new Set(["signal","above","below","crossUp","crossDown","rising","falling"]),
   awesome: new Set(["signal","above","below","rising","falling"]),
   momentum: new Set(["signal","above","below","rising","falling"]),
@@ -26,7 +29,9 @@ const OPERATORS: Record<string, Set<string>> = {
   cci: new Set(["signal","above","below","turnsUp","turnsDown"]),
   williams: new Set(["signal","above","below","turnsUp","turnsDown"]),
   adx: new Set(["above","rising","falling","signal"]),
+  vortex: new Set(["signal","crossUp","crossDown","rising","falling"]),
   bollinger: new Set(["signal","above","below"]),
+  keltner: new Set(["signal","above","below"]),
   donchian: new Set(["signal","above","below"]),
   atr: new Set(["above","below","rising","falling"]),
   stddev: new Set(["above","below","rising","falling"]),
@@ -140,10 +145,15 @@ function paramsCompatible(rule:Rule,params:Record<string,string>):boolean{
   };
   if(["sma","ema","wma","hma","dema","tema","momentum","roc","cci","williams","obv","stddev"].includes(indicator))expected.period=period;
   if(indicator==="rsi"){const nums=String(rule.value||"30 / 70").match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[30,70];expected.period=period;expected.buyBelow=String(nums[0]??30);expected.sellAbove=String(nums[1]??70);}
+  if(indicator==="stochastic"){const nums=String(rule.value||"20 / 80").match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[20,80];expected.k=period;expected.d="3";expected.smooth="3";expected.buyBelow=String(nums[0]??20);expected.sellAbove=String(nums[1]??80);}
+  if(indicator==="stochRsi"){expected.rsi=period;expected.k="3";expected.d="3";}
+  if(indicator==="mfi")expected.period=period;
   if(indicator==="macd"){expected.fast="12";expected.slow="26";expected.signal="9";}
   if(indicator==="awesome"){expected.fast="5";expected.slow="34";}
   if(indicator==="adx"){expected.period=period;expected.di="true";}
+  if(indicator==="vortex")expected.period=period;
   if(indicator==="bollinger"){expected.period=period;expected.deviation="2";}
+  if(indicator==="keltner"){expected.ema=period;expected.atr="10";expected.multiplier="2";}
   if(indicator==="donchian")expected.lookback=period;
   if(indicator==="atr"){expected.period=period;expected.compare="avg";}
   if(indicator==="volume"){expected.period=period;expected.multiplier="1.5";}

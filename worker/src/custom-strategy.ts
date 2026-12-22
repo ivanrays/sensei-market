@@ -228,6 +228,29 @@ function williams(candles:Candle[],p:number):number|null{
   if(candles.length<p)return null;const t=candles.slice(-p),hi=Math.max(...t.map(c=>c.high)),lo=Math.min(...t.map(c=>c.low));
   return hi===lo?-50:-100*(hi-t[t.length-1].close)/(hi-lo);
 }
+function mfi(candles:Candle[],p:number):number|null{
+  if(candles.length<=p)return null;let positive=0,negative=0;
+  for(let i=candles.length-p;i<candles.length;i++){
+    const current=candles[i],previous=candles[i-1],tp=(current.high+current.low+current.close)/3,ptp=(previous.high+previous.low+previous.close)/3;
+    const flow=tp*Math.max(0,current.volume||current.tickCount);
+    if(tp>ptp)positive+=flow;else if(tp<ptp)negative+=flow;
+  }
+  if(negative===0)return positive>0?100:50;
+  const ratio=positive/negative;return 100-100/(1+ratio);
+}
+function vortex(candles:Candle[],p:number):{plus:number;minus:number}|null{
+  if(candles.length<=p)return null;let plus=0,minus=0,tr=0;
+  for(let i=candles.length-p;i<candles.length;i++){const c=candles[i],prev=candles[i-1];plus+=Math.abs(c.high-prev.low);minus+=Math.abs(c.low-prev.high);tr+=Math.max(c.high-c.low,Math.abs(c.high-prev.close),Math.abs(c.low-prev.close));}
+  if(!tr)return {plus:0,minus:0};return {plus:plus/tr,minus:minus/tr};
+}
+function stochasticState(values:number[],p:number):{k:number;d:number;previousK:number;previousD:number}|null{
+  if(values.length<p+4)return null;const raw:number[]=[];
+  for(let end=p;end<=values.length;end++){const sample=values.slice(end-p,end),hi=Math.max(...sample),lo=Math.min(...sample);raw.push(hi===lo?50:100*(sample[sample.length-1]-lo)/(hi-lo));}
+  const smooth:number[]=[];for(let i=2;i<raw.length;i++)smooth.push((raw[i]+raw[i-1]+raw[i-2])/3);
+  const dSeries:number[]=[];for(let i=2;i<smooth.length;i++)dSeries.push((smooth[i]+smooth[i-1]+smooth[i-2])/3);
+  if(smooth.length<2||dSeries.length<2)return null;
+  return {k:smooth[smooth.length-1],d:dSeries[dSeries.length-1],previousK:smooth[smooth.length-2],previousD:dSeries[dSeries.length-2]};
+}
 function obvSeries(candles:Candle[]):number[]{
   let total=0;const out:number[]=[];for(let i=0;i<candles.length;i++){if(i&&candles[i].close>candles[i-1].close)total+=candles[i].volume||candles[i].tickCount;else if(i&&candles[i].close<candles[i-1].close)total-=candles[i].volume||candles[i].tickCount;out.push(total);}return out;
 }

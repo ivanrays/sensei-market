@@ -5,7 +5,8 @@ export interface Env {
   MARKET_ROOM: DurableObjectNamespace;
   FEED_INGEST_TOKEN?: string;
   COLLECTOR_INGEST_TOKEN?: string;
-  SENSEI_PREMIUM_DEVICE_PAIRS?: string;\n  SENSEI_ADMIN_TOKEN?: string;
+  SENSEI_PREMIUM_DEVICE_PAIRS?: string;
+  SENSEI_ADMIN_TOKEN?: string;
 }
 
 interface NormalizedTick {

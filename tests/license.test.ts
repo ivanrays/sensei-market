@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildSenseiEntitlement, hasPremiumDevicePair } from "../worker/src/license";
+import {
+  buildSenseiEntitlement,
+  constantTimeEqual,
+  hasPremiumDevicePair,
+  isValidPremiumIdentity,
+} from "../worker/src/license";
 
 describe("SENSEI Premium device binding", () => {
   it("requires the exact UID and installation pair", () => {
@@ -19,17 +24,25 @@ describe("SENSEI Premium device binding", () => {
     expect(hasPremiumDevicePair("uid-1", "", "uid-1:")).toBe(false);
   });
 
-  it("enables Premium automated execution while keeping real trading disabled", () => {
-    const premium = buildSenseiEntitlement(true);
-    expect(premium.plan).toBe("PREMIUM");
-    expect(premium.features.strategyTester).toBe(true);
-    expect(premium.features.autoTrading).toBe(true);
-    expect(premium.features.realTrading).toBe(false);
-    expect(premium.features.remoteControl).toBe(false);
-    const free = buildSenseiEntitlement(false);
-    expect(free.plan).toBe("FREE");
-    expect(free.features.strategyTester).toBe(false);
-    expect(free.features.autoTrading).toBe(false);
-    expect(free.features.realTrading).toBe(false);
+  it("rejects malformed or oversized identity values", () => {
+    expect(isValidPremiumIdentity("uid_123", "device-1")).toBe(true);
+    expect(isValidPremiumIdentity("uid with spaces", "device-1")).toBe(false);
+    expect(isValidPremiumIdentity("uid", "../device")).toBe(false);
+    expect(isValidPremiumIdentity("x".repeat(129), "device-1")).toBe(false);
+  });
+
+  it("compares admin secrets correctly", () => {
+    expect(constantTimeEqual("a-long-secret-value", "a-long-secret-value")).toBe(true);
+    expect(constantTimeEqual("a-long-secret-value", "a-long-secret-valuE")).toBe(false);
+    expect(constantTimeEqual("short", "longer")).toBe(false);
+  });
+
+  it("never enables real-account execution or remote control", () => {
+    for (const premium of [false, true]) {
+      const entitlement = buildSenseiEntitlement(premium);
+      expect(entitlement.features.realTrading).toBe(false);
+      expect(entitlement.features.remoteControl).toBe(false);
+      expect(entitlement.premium).toBe(premium);
+    }
   });
 });

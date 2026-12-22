@@ -1,70 +1,82 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <title>SENSEI — Premium Admin</title>
   <style>
-    :root{color-scheme:dark;--bg:#090d16;--panel:#111827;--line:#253247;--muted:#91a0b7;--text:#f4f7fb;--accent:#8b7cff;--green:#32d49a;--red:#ff6b7b}
+    :root{color-scheme:dark;--bg:#090d16;--line:#253247;--muted:#91a0b7;--text:#f4f7fb;--accent:#8b7cff}
     *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 80% 0%,#252052 0,transparent 42%),var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:24px 14px}
     main{max-width:560px;margin:6vh auto}.brand{font-size:12px;letter-spacing:.22em;color:#a99fff;font-weight:800}.brand span{color:#fff}.card{margin-top:18px;padding:24px;border:1px solid var(--line);border-radius:20px;background:rgba(17,24,39,.94);box-shadow:0 24px 80px #0007}
     h1{font-size:25px;line-height:1.2;margin:8px 0}.sub{color:var(--muted);margin:0 0 24px}.field{display:block;margin:16px 0}.field span{display:block;color:#c5cee0;font-size:13px;font-weight:650;margin-bottom:7px}
-    input{width:100%;border:1px solid #34435b;border-radius:12px;background:#0b1220;color:#fff;padding:14px;font:inherit;outline:none}input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #8b7cff24}
-    .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:22px}button{border:0;border-radius:12px;padding:14px;font:700 14px system-ui;cursor:pointer}.grant{background:linear-gradient(135deg,#9a8cff,#6f5bfa);color:white}.revoke{background:#2a1823;color:#ff9aaa;border:1px solid #633142}button:disabled{opacity:.5;cursor:wait}
+    input,select{width:100%;border:1px solid #34435b;border-radius:12px;background:#0b1220;color:#fff;padding:14px;font:inherit;outline:none}input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px #8b7cff24}
+    .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:22px}.lookup{width:100%;background:#252344;color:#c9c2ff;border:1px solid #514b8c;margin-top:4px;padding:13px}
+    button{border:0;border-radius:12px;padding:14px;font:700 14px system-ui;cursor:pointer}.grant{background:linear-gradient(135deg,#9a8cff,#6f5bfa);color:white}.revoke{background:#2a1823;color:#ff9aaa;border:1px solid #633142}button:disabled{opacity:.5;cursor:wait}
     .hint{color:var(--muted);font-size:12px;margin:14px 0 0}.result{display:none;margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace}.result.ok{display:block;border-color:#24634f;color:#9cf2d0;background:#0d211d}.result.err{display:block;border-color:#703441;color:#ffb5c0;background:#26131a}
     @media(max-width:420px){.card{padding:19px}.actions{grid-template-columns:1fr}h1{font-size:22px}}
   </style>
 </head>
-<body>
-  <main>
-    <div class="brand">SENSEI <span>/ MARKET</span></div>
-    <section class="card">
-      <h1>Управление Premium</h1>
-      <p class="sub">Выдача или отзыв доступа для одного устройства. Запрос отправляется напрямую на сервер SENSEI.</p>
-      <form id="premiumForm" autocomplete="off">
-        <label class="field"><span>Административный ключ</span><input id="adminToken" type="password" autocomplete="off" required minlength="24" placeholder="SENSEI_ADMIN_TOKEN"></label>
-        <label class="field"><span>Pocket UID</span><input id="pocketUid" type="text" autocomplete="off" required maxlength="128" pattern="[A-Za-z0-9._-]{1,128}" placeholder="UID аккаунта"></label>
-        <label class="field"><span>Installation ID</span><input id="installationId" type="text" autocomplete="off" required maxlength="128" pattern="[A-Za-z0-9._-]{1,128}" placeholder="ID установки расширения"></label>
-        <div class="actions">
-          <button class="grant" id="grantButton" type="button">Выдать Premium</button>
-          <button class="revoke" id="revokeButton" type="button">Отозвать Premium</button>
-        </div>
-      </form>
-      <p class="hint">Ключ не сохраняется в браузере и очищается после запроса. Не отправляй его никому и не вставляй в публичные чаты.</p>
-      <pre class="result" id="result" role="status" aria-live="polite"></pre>
-    </section>
-  </main>
-  <script>
-    const form=document.getElementById('premiumForm');
-    const token=document.getElementById('adminToken');
-    const uid=document.getElementById('pocketUid');
-    const installation=document.getElementById('installationId');
-    const result=document.getElementById('result');
-    const buttons=[document.getElementById('grantButton'),document.getElementById('revokeButton')];
-    async function apply(action){
-      result.className='result';result.textContent='';
-      if(!form.reportValidity())return;
-      buttons.forEach(button=>button.disabled=true);
-      const secret=token.value;
-      try{
-        const response=await fetch('/api/internal/premium/device',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+secret},body:JSON.stringify({pocketUid:uid.value.trim(),installationId:installation.value.trim(),action})});
-        const data=await response.json().catch(()=>({error:'Некорректный ответ сервера'}));
-        if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
-        result.className='result ok';
-        result.textContent=(action==='grant'?'Premium выдан.':'Premium отозван.')+'\n'+JSON.stringify(data,null,2);
-      }catch(error){
-        result.className='result err';
-        result.textContent='Не удалось выполнить запрос: '+String(error.message||error);
-      }finally{
-        token.value='';
-        buttons.forEach(button=>button.disabled=false);
+<body><main>
+  <div class="brand">SENSEI <span>/ MARKET</span></div>
+  <section class="card">
+    <h1>Управление Premium</h1>
+    <p class="sub">Найди устройство по Pocket UID, затем выдай или отзови ему доступ.</p>
+    <form id="premiumForm" autocomplete="off">
+      <label class="field"><span>Административный ключ</span><input id="adminToken" type="password" autocomplete="off" required minlength="24" placeholder="SENSEI_ADMIN_TOKEN"></label>
+      <label class="field"><span>Pocket UID</span><input id="pocketUid" type="text" autocomplete="off" required maxlength="128" pattern="[A-Za-z0-9._-]{1,128}" placeholder="UID аккаунта"></label>
+      <button class="lookup" id="lookupButton" type="button">Найти устройства этого аккаунта</button>
+      <label class="field"><span>Устройство</span><select id="deviceSelect" required disabled><option value="">Сначала найди устройства</option></select></label>
+      <div class="actions">
+        <button class="grant" id="grantButton" type="button" disabled>Выдать Premium</button>
+        <button class="revoke" id="revokeButton" type="button" disabled>Отозвать Premium</button>
+      </div>
+    </form>
+    <p class="hint">Ключ не сохраняется в хранилище браузера. Он остаётся только в памяти этой страницы и очищается после выдачи/отзыва. Не отправляй его никому.</p>
+    <pre class="result" id="result" role="status" aria-live="polite"></pre>
+  </section>
+</main>
+<script>
+  const form=document.getElementById('premiumForm'),token=document.getElementById('adminToken'),uid=document.getElementById('pocketUid');
+  const select=document.getElementById('deviceSelect'),result=document.getElementById('result');
+  const lookup=document.getElementById('lookupButton'),grant=document.getElementById('grantButton'),revoke=document.getElementById('revokeButton');
+  function show(message,ok){result.className='result '+(ok?'ok':'err');result.textContent=message}
+  function busy(value){lookup.disabled=value;grant.disabled=value||!select.value;revoke.disabled=value||!select.value}
+  async function loadDevices(){
+    result.className='result';result.textContent='';
+    if(!token.reportValidity()||!uid.reportValidity())return;
+    busy(true);
+    try{
+      const response=await fetch('/api/internal/premium/devices?pocketUid='+encodeURIComponent(uid.value.trim()),{headers:{authorization:'Bearer '+token.value}});
+      const data=await response.json().catch(()=>({error:'Некорректный ответ сервера'}));
+      if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+      select.replaceChildren();
+      for(const device of data.devices||[]){
+        const option=document.createElement('option');option.value=device.installationId;
+        const seen=device.lastSeenAt?new Date(device.lastSeenAt).toLocaleString():'время неизвестно';
+        option.textContent=device.installationId+' — активность: '+seen;select.append(option);
       }
-    }
-    buttons[0].addEventListener('click',()=>apply('grant'));
-    buttons[1].addEventListener('click',()=>apply('revoke'));
-    form.addEventListener('submit',event=>event.preventDefault());
-  </script>
-</body>
-</html>
+      if(!select.options.length){const option=document.createElement('option');option.value='';option.textContent='Устройства пока не найдены — открой SENSEI на Pocket Option и повтори';select.append(option)}
+      select.disabled=!select.value;
+      grant.disabled=!select.value;revoke.disabled=!select.value;
+      show(select.value?'Найдено устройств: '+select.options.length:'Устройств пока нет. Открой расширение, подключи Pocket Option и повтори поиск через несколько секунд.',Boolean(select.value));
+    }catch(error){show('Не удалось получить список: '+String(error.message||error),false);select.disabled=true;grant.disabled=true;revoke.disabled=true}
+    finally{lookup.disabled=false}
+  }
+  async function apply(action){
+    if(!form.reportValidity()||!select.value)return;
+    busy(true);
+    try{
+      const response=await fetch('/api/internal/premium/device',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token.value},body:JSON.stringify({pocketUid:uid.value.trim(),installationId:select.value,action})});
+      const data=await response.json().catch(()=>({error:'Некорректный ответ сервера'}));
+      if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+      show((action==='grant'?'Premium выдан.':'Premium отозван.')+' Обновление действующей сессии произойдёт при следующем heartbeat.\n'+JSON.stringify(data,null,2),true);
+      token.value='';
+    }catch(error){show('Не удалось выполнить запрос: '+String(error.message||error),false);token.value=''}
+    finally{busy(false)}
+  }
+  lookup.addEventListener('click',loadDevices);grant.addEventListener('click',()=>apply('grant'));revoke.addEventListener('click',()=>apply('revoke'));
+  select.addEventListener('change',()=>{grant.disabled=!select.value;revoke.disabled=!select.value});
+  form.addEventListener('submit',event=>event.preventDefault());
+</script>
+</body></html>

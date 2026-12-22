@@ -53,6 +53,18 @@ describe("custom strategy engine", () => {
     expect(withLiveCandle.dataThrough).toBe(closedOnly.dataThrough);
   });
 
+  it("keeps chart timeframe independent from the selected expiry", () => {
+    const config = {
+      timeframe: 60, expiration: 15, logic: "score", confirmations: 1,
+      rules: [{ indicator: "ema", operator: "above", period: 9, weight: 1, timeframe: "current" }]
+    };
+    const result = evaluateCustomStrategy("expiry-independent-test", config, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(), now: 1_700_000_000_000
+    });
+    expect(result.chartTimeframe).toBe("1m");
+    expect(result.suggestedExpirySeconds).toBe(15);
+  });
+
   it("treats indicator conditions that return filter results as filters in all-mode logic", () => {
     const config = {
       timeframe: 60, expiration: 60, logic: "all", confirmations: 1,

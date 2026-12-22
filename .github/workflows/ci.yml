@@ -12,7 +12,7 @@ on:
   push:
     branches: [main, pocket-trade-robot-port]
   pull_request:
-    branches: [main]
+    branches: [main, pocket-trade-robot-port]
 
 jobs:
   build:

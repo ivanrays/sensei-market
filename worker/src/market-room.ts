@@ -510,7 +510,7 @@ export class MarketRoom {
       ? snapshot.evaluationStrategyIds
       : (Array.isArray(snapshot.strategyIds) ? snapshot.strategyIds : state.strategyIds);
     const selectedIds = snapshotStrategyIds.map(String);
-    const strategyIds = [...new Set(selectedIds)].filter((id) => state.strategyIds.includes(id)).slice(0, 12);
+    const strategyIds = [...new Set(selectedIds)].filter((id) => state.strategyIds.includes(id)).slice(0, 20);
     const storedCustomRows = await this.state.storage.list<Record<string, unknown>>({ prefix: `license:strategy:${state.pocketUid}:` });
     const customById = new Map([...storedCustomRows.values()].map((item) => [String(item.id ?? ""), item]));
     const knownIds = strategyIds.filter((id) => {

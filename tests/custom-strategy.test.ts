@@ -61,6 +61,36 @@ describe("custom strategy engine", () => {
     expect(result.direction).toBe("CALL");
   });
 
+
+  it("resamples closed base candles for higher-timeframe MTF confirmation", () => {
+    const candles = risingCandles(120);
+    const config = {
+      timeframe: 60, expiration: 60, logic: "score", confirmations: 1,
+      mtf: "2x", rules: [
+        { indicator: "ema", operator: "above", period: 9, weight: 1, timeframe: "current" }
+      ]
+    };
+    expect(customStrategyEngineSupport(config).supported).toBe(true);
+    const result = evaluateCustomStrategy("custom-mtf-test", config, {
+      symbol: "EURUSD", timeframe: "1m", candles, now: 1_700_000_000_000
+    });
+    expect(result.direction).toBe("CALL");
+  });
+
+  it("evaluates a rule on its configured higher timeframe", () => {
+    const config = {
+      timeframe: 60, expiration: 60, logic: "score", confirmations: 1, mtf: "off",
+      rules: [
+        { indicator: "sma", operator: "above", period: 9, weight: 1, timeframe: "300" }
+      ]
+    };
+    expect(customStrategyEngineSupport(config).supported).toBe(true);
+    const result = evaluateCustomStrategy("custom-rule-tf-test", config, {
+      symbol: "EURUSD", timeframe: "1m", candles: risingCandles(160), now: 1_700_000_000_000
+    });
+    expect(result.direction).toBe("CALL");
+  });
+
   it("keeps unavailable chart-pattern and payout rules visibly unsupported", () => {
     const chartPattern = { timeframe: 60, rules: [{ indicator: "chartPattern", operator: "signal" }] };
     const payout = { timeframe: 60, rules: [{ indicator: "payout", operator: "above", value: "75" }] };

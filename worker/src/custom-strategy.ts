@@ -418,7 +418,7 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
     if(role!=="filter"&&!matched.length)return empty("CUSTOM_STRATEGY_PATTERN_NOT_CONFIRMED");
     const directional=matched.map(x=>x.direction).filter(x=>x!=="WAIT");
     if(role==="primary"&&directional.length){const pc=directional.filter(x=>x==="CALL").length,ps=directional.filter(x=>x==="PUT").length;direction=pc>ps?"CALL":ps>pc?"PUT":"WAIT";}
-    else if(role==="confirm"&&directional.length&&!directional.includes(direction))return empty("CUSTOM_STRATEGY_PATTERN_DIRECTION_CONFLICT");
+    else if(role==="confirm"&&directional.length&&(direction==="WAIT"||!directional.includes(direction)))return empty("CUSTOM_STRATEGY_PATTERN_DIRECTION_CONFLICT");
   }
   const trend=String(config.trendFilter||"off");
   if(trend!=="off"&&direction!=="WAIT"){

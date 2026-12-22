@@ -607,6 +607,55 @@ export class MarketRoom {
     const dataAgeMs = latestCandle ? (Date.now() + brokerClockOffsetMs) - (latestCandle.timestamp + candleDurationMs) : null;
     const staleLimitMs = candleDurationMs * 2;
     const staleData = dataAgeMs === null || dataAgeMs > staleLimitMs || dataAgeMs < -staleLimitMs;
+    // Persist authenticated Pocket Option page data into the shared market store.
+    // The extension's own session-authenticated snapshot is the live source; no
+    // separate collector token or Android companion app is required.
+    if (timeframe && !staleData) {
+      const historyMarkerKey = `market:history-seeded:${asset}:${timeframe}`;
+      const historyMarker = await this.state.storage.get<number>(historyMarkerKey);
+      const historyToStore = historyMarker == null
+        ? candles.slice(-500)
+        : candles.filter((candle) => candle.timestamp > historyMarker).slice(-500);
+      for (const candle of historyToStore) {
+        const bucketTime = Math.floor(candle.timestamp / FRAME_MS[timeframe]) * FRAME_MS[timeframe];
+        const stored: StoredCandle = {
+          symbol: asset, timeframe, time: bucketTime,
+          open: candle.open, high: candle.high, low: candle.low, close: candle.close,
+          volume: Math.max(0, candle.volume || 0), tickCount: Math.max(0, candle.tickCount || 0),
+          firstTickAt: candle.timestamp, lastTickAt: candle.timestamp
+        };
+        await this.state.storage.put(candleKey(asset, timeframe, bucketTime), stored);
+      }
+      if (historyToStore.length) {
+        const newestHistoryTime = Math.max(...historyToStore.map((candle) => candle.timestamp));
+        await this.state.storage.put(historyMarkerKey, Math.max(historyMarker ?? 0, newestHistoryTime));
+      }
+
+      const rawLastTickTime = Number(snapshot.lastTickTime);
+      const rawLastPrice = Number(snapshot.lastPrice ?? currentCandle?.close ?? latestCandle?.close);
+      if (Number.isFinite(rawLastTickTime) && Number.isFinite(rawLastPrice) && rawLastPrice > 0) {
+        const brokerTickMs = rawLastTickTime > 1_000_000_000_000 ? rawLastTickTime : rawLastTickTime * 1_000;
+        const tickTimestamp = brokerTickMs - brokerClockOffsetMs;
+        const ageMs = Date.now() - tickTimestamp;
+        if (tickTimestamp > 0 && ageMs >= -5_000 && ageMs <= FRESH_MS) {
+          const previous = this.latest.get(asset) ?? await this.state.storage.get<NormalizedTick>(`latest:${asset}`);
+          if (!previous || tickTimestamp > previous.timestamp) {
+            const tick: NormalizedTick = {
+              symbol: asset, timestamp: tickTimestamp, price: rawLastPrice,
+              source: "pocket-option-extension"
+            };
+            this.latest.set(asset, tick);
+            await this.state.storage.put(`latest:${asset}`, tick);
+            await this.persistCandles(tick);
+            const tickMessage = JSON.stringify({ type: "tick", tick });
+            for (const [subscriber, subscription] of this.sockets) {
+              if (!subscription.assets.includes(asset)) continue;
+              try { subscriber.send(tickMessage); } catch { this.sockets.delete(subscriber); }
+            }
+          }
+        }
+      }
+    }
     socket.send(JSON.stringify({ type: "market_ack", ok: true, accepted: true, snapshotId, asset, snapshotKey }));
     const evaluations: Record<string, unknown>[] = [];
     const candidates: Array<{ strategyId: string; strategyName: string; result: ReturnType<typeof evaluateStrategy>; duration: number }> = [];

@@ -2,7 +2,7 @@ import { atr, bollinger, ema, rsi } from "../../src/core/market/indicators";
 import type { Candle, StrategySignal, Timeframe } from "../../src/core/market/types";
 
 type Direction = "CALL" | "PUT" | "WAIT";
-type Rule = { indicator?: string; operator?: string; value?: string; period?: number; weight?: number; timeframe?: string | number; signalMode?: string; source?: string };
+type Rule = { indicator?: string; operator?: string; value?: string; period?: number; weight?: number; timeframe?: string | number; signalMode?: string; source?: string; group?: string };
 type Config = Record<string, any> & { rules?: Rule[] };
 const TIMEFRAME_SECONDS: Record<string, number> = {
   "5s": 5, "10s": 10, "15s": 15, "30s": 30, "1m": 60, "2m": 120,

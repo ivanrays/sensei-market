@@ -44,6 +44,7 @@ const OPERATORS: Record<string, Set<string>> = {
   volume: new Set(["above","rising","signal"]),
   tickRate: new Set(["above","rising","signal"]),
   tickAcceleration: new Set(["above","rising","signal"]),
+  chartPattern: new Set(["signal"]),
   candlePattern: new Set(["signal"]),
   candleSequence: new Set(["signal"]),
   heikenAshi: new Set(["signal"]),
@@ -63,7 +64,7 @@ const OPERATORS: Record<string, Set<string>> = {
 };
 const SUPPORTED_PATTERNS = new Set([
   "pinbar","engulfing","doji","hammer","marubozu","morningEvening",
-  "threeSoldiersCrows","insideOutside","doubleTopBottom","triangleWedge","flagPennant",
+  "threeSoldiersCrows","insideOutside","doubleTopBottom","doubleTop","doubleBottom","triangle","triangleWedge","flagPennant",
   "breakoutRetest","falseBreakout","liquiditySweep","heikenReversal"
 ]);
 const ALLOWED_SIGNAL_MODES = new Set(["auto","confirmBuy","confirmSell","filterOnly","reversal"]);
@@ -120,10 +121,12 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
   if (config.patternSettings) {
     const ps=config.patternSettings;
     if (ps.role && !["confirm","primary","filter"].includes(ps.role)) return { supported: false, reason: "CUSTOM_STRATEGY_PATTERN_ROLE_NOT_SUPPORTED" };
-    if ((ps.searchMode && ps.searchMode!=="auto") || (ps.lookback!=null&&Number(ps.lookback)!==100) || (ps.touches!=null&&Number(ps.touches)!==2)
-      || (ps.tolerance!=null&&Number(ps.tolerance)!==25) || (ps.confirmation&&ps.confirmation!=="any")
-      || (ps.strength!=null&&Number(ps.strength)!==60) || ps.freshOnly===false)
-      return { supported: false, reason: "CUSTOM_STRATEGY_PATTERN_SETTINGS_NOT_SUPPORTED" };
+    if (ps.searchMode && !["auto","strict","soft"].includes(ps.searchMode)) return { supported:false,reason:"CUSTOM_STRATEGY_PATTERN_SEARCH_MODE_NOT_SUPPORTED" };
+    if (ps.confirmation && !["breakout","retest","reversal","any"].includes(ps.confirmation)) return { supported:false,reason:"CUSTOM_STRATEGY_PATTERN_CONFIRMATION_NOT_SUPPORTED" };
+    if (ps.lookback!=null&&(Number(ps.lookback)<10||Number(ps.lookback)>100)) return {supported:false,reason:"CUSTOM_STRATEGY_PATTERN_LOOKBACK_NOT_SUPPORTED"};
+    if (ps.touches!=null&&(Number(ps.touches)<2||Number(ps.touches)>6)) return {supported:false,reason:"CUSTOM_STRATEGY_PATTERN_TOUCHES_NOT_SUPPORTED"};
+    if (ps.tolerance!=null&&(Number(ps.tolerance)<5||Number(ps.tolerance)>80)) return {supported:false,reason:"CUSTOM_STRATEGY_PATTERN_TOLERANCE_NOT_SUPPORTED"};
+    if (ps.strength!=null&&(Number(ps.strength)<40||Number(ps.strength)>95)) return {supported:false,reason:"CUSTOM_STRATEGY_PATTERN_STRENGTH_NOT_SUPPORTED"};
   }
   return { supported: true, reason: null };
 }
@@ -194,6 +197,7 @@ function paramsCompatible(rule:Rule,params:Record<string,string>):boolean{
   if(indicator==="tickAcceleration"){expected.window=period;expected.multiplier="1.8";}
   if(indicator==="support"){expected.lookback="100";expected.touch="2";expected.tolerance="0.1%";}
   if(indicator==="candlePattern"){expected.engulfing="true";expected.doji="true";expected.stars="true";expected.pinbar="true";expected.hammer="true";expected.marubozu="true";expected.dojiFilter="true";}
+  if(indicator==="chartPattern"){expected.lookback="100";expected.tolerance="25";expected.confirmation="any";}
   if(indicator==="breakout"){expected.lookback="100";expected.retest="false";}
   if(indicator==="heikenAshi")expected.period=period;
   if(indicator==="mtfTrend"){expected.higherTf="5x";expected.strength="60";}

@@ -37,7 +37,6 @@ const OPERATORS: Record<string, Set<string>> = {
   candlePattern: new Set(["signal"]),
   candleSequence: new Set(["signal"]),
   heikenAshi: new Set(["signal"]),
-  priceAction: new Set(["signal"]),
   support: new Set(["signal","above","below"]),
   breakout: new Set(["signal","above","below"]),
 };
@@ -75,8 +74,9 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
       if (indicator === "candleSequence") {
         try { const parsed=JSON.parse(rule.params); if (!Array.isArray(parsed?.candles)) return { supported:false,reason:"CUSTOM_STRATEGY_SEQUENCE_PARAMS_INVALID" }; }
         catch { return { supported: false, reason: "CUSTOM_STRATEGY_RULE_PARAMS_INVALID" }; }
-      } else if (!/^[a-zA-Z][a-zA-Z0-9]*\s*=\s*[^,]+(?:\s*,\s*[a-zA-Z][a-zA-Z0-9]*\s*=\s*[^,]+)*$/.test(rule.params.trim())) {
-        return { supported: false, reason: "CUSTOM_STRATEGY_RULE_PARAMS_INVALID" };
+      } else {
+        const params=parseRuleParams(rule.params);
+        if (!params || !paramsCompatible(rule,params)) return { supported:false,reason:"CUSTOM_STRATEGY_RULE_PARAMS_NOT_SUPPORTED:"+indicator };
       }
     }
   }
@@ -96,6 +96,33 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
 }
 
 function periodOf(rule: Rule, fallback = 14): number { return Math.max(2, Math.min(300, Math.round(Number(rule.period) || fallback))); }
+function parseRuleParams(raw:string):Record<string,string>|null{
+  const result:Record<string,string>={};
+  for(const item of raw.split(",")){const index=item.indexOf("=");if(index<1)return null;const key=item.slice(0,index).trim(),value=item.slice(index+1).trim();if(!key||!value)return null;result[key]=value;}
+  return result;
+}
+function paramsCompatible(rule:Rule,params:Record<string,string>):boolean{
+  const indicator=String(rule.indicator||""),period=String(periodOf(rule));
+  const expected:Record<string,string>={
+    ...(indicator==="price"?{source:String(rule.source||"close")}:{})
+  };
+  if(["sma","ema","wma","hma","dema","tema","momentum","roc","cci","williams","obv","stddev"].includes(indicator))expected.period=period;
+  if(indicator==="rsi"){const nums=String(rule.value||"30 / 70").match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[30,70];expected.period=period;expected.buyBelow=String(nums[0]??30);expected.sellAbove=String(nums[1]??70);}
+  if(indicator==="macd"){expected.fast="12";expected.slow="26";expected.signal="9";}
+  if(indicator==="awesome"){expected.fast="5";expected.slow="34";}
+  if(indicator==="adx"){expected.period=period;expected.di="true";}
+  if(indicator==="bollinger"){expected.period=period;expected.deviation="2";}
+  if(indicator==="donchian")expected.lookback=period;
+  if(indicator==="atr"){expected.period=period;expected.compare="avg";}
+  if(indicator==="volume"){expected.period=period;expected.multiplier="1.5";}
+  if(indicator==="tickRate"){expected.window=period;expected.multiplier="1.3";}
+  if(indicator==="tickAcceleration"){expected.window=period;expected.multiplier="1.8";}
+  if(indicator==="support"){expected.lookback="100";expected.touch="2";expected.tolerance="0.1%";}
+  if(indicator==="candlePattern"){expected.engulfing="true";expected.doji="true";expected.stars="true";}
+  if(indicator==="breakout"){expected.lookback="100";expected.retest="false";}
+  if(indicator==="heikenAshi"&&Object.keys(params).length)return false;
+  return Object.entries(params).every(([key,value])=>expected[key]!==undefined&&expected[key]===value);
+}
 function sourceValues(candles: Candle[], source = "close"): number[] {
   return candles.map((c) => source === "open" ? c.open : source === "high" ? c.high : source === "low" ? c.low
     : source === "hl2" ? (c.high + c.low) / 2 : source === "ohlc4" ? (c.open + c.high + c.low + c.close) / 4

@@ -32,6 +32,28 @@ export class MarketRoom {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
+    if (url.pathname === "/license/premium/check" && request.method === "GET") {
+      const pocketUid = String(url.searchParams.get("pocketUid") ?? "").trim();
+      const installationId = String(url.searchParams.get("installationId") ?? "").trim();
+      if (!pocketUid || !installationId) return Response.json({ error: "INVALID_DEVICE_IDENTITY" }, { status: 400 });
+      const premium = await this.state.storage.get<boolean>(`license:premium:${pocketUid}:${installationId}`);
+      return Response.json({ premium: premium === true }, { headers: { "cache-control": "no-store" } });
+    }
+
+    if (url.pathname === "/license/premium/device" && request.method === "POST") {
+      const body = await request.json() as { pocketUid?: string; installationId?: string; action?: string };
+      const pocketUid = String(body.pocketUid ?? "").trim();
+      const installationId = String(body.installationId ?? "").trim();
+      const action = String(body.action ?? "").trim();
+      if (!/^[A-Za-z0-9._-]{1,128}$/.test(pocketUid) || !/^[A-Za-z0-9._-]{1,128}$/.test(installationId) || !["grant", "revoke"].includes(action)) {
+        return Response.json({ error: "INVALID_PREMIUM_DEVICE_REQUEST" }, { status: 400 });
+      }
+      const key = `license:premium:${pocketUid}:${installationId}`;
+      if (action === "grant") await this.state.storage.put(key, true);
+      else await this.state.storage.delete(key);
+      return Response.json({ ok: true, action, premium: action === "grant" });
+    }
+
     if (url.pathname === "/license/bootstrap" && request.method === "POST") {
       const body = await request.json() as { pocketUid?: string; installationId?: string; entitlement?: Record<string, unknown> };
       const pocketUid = String(body.pocketUid ?? "");

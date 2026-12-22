@@ -103,7 +103,7 @@ export class MarketRoom {
       const session = await this.state.storage.get<{ pocketUid: string; installationId: string; entitlement: Record<string, any>; createdAt: number }>(sessionKey);
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ ok: false, allowed: false, reason: "SESSION_EXPIRED" }, { status: 401 });
       const payload = await request.json() as Record<string, unknown>;
-      const demo = payload.isDemo === true || String(payload.accountMode ?? "").toUpperCase() === "DEMO";
+      const demo = payload.isDemo === true && String(payload.accountMode ?? "").toUpperCase() === "DEMO";
       const asset = String(payload.asset ?? "").trim().slice(0, 64);
       const action = String(payload.action ?? "").trim().toUpperCase();
       const amount = Number(payload.amount);

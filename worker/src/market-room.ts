@@ -383,6 +383,17 @@ export class MarketRoom {
             const snapshotId = String(snapshot.snapshotId ?? "").slice(0, 160);
             if (!snapshotId) return;
             const period = Number(snapshot.evaluationPeriod ?? snapshot.period ?? 0);
+            // Resolve the transport-level ACK waiter before reporting the terminal
+            // engine error; otherwise the client waits for its 60s ACK timeout even
+            // though this handler has already received and rejected the snapshot.
+            server.send(JSON.stringify({
+              type: "market_ack",
+              ok: true,
+              accepted: true,
+              snapshotId,
+              asset: String(snapshot.asset ?? snapshot.symbol ?? "").trim().slice(0, 120),
+              snapshotKey: String(snapshot.snapshotKey ?? "").slice(0, 256)
+            }));
             server.send(JSON.stringify({
               type: "engine_status",
               snapshotId,

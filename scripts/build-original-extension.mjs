@@ -81,6 +81,10 @@ dashboardJs = dashboardJs
   .replaceAll("Pocket TRADE ROBOT AI Analysis", "SENSEI AI Analysis (в разработке)")
   .replaceAll("Pocket TRADE ROBOT", "SENSEI")
   .replace("2.1.3-account-stake-guard-20261212", "2.2.6-sensei-pro-android-20261222");
+dashboardJs = replaceRequired(dashboardJs,
+  "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (в разработке)', icon: 'AI', color: 'gold', description: 'Отдельная AI-стратегия: LSTM при наличии обученной модели или многосигнальный ensemble по тренду, импульсу, уровням, волатильности и тикам.', badge: 'AI · PREMIUM', ai: true, premium: true, implemented: true, engineReady: true }",
+  "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (недоступно)', icon: 'AI', color: 'gold', description: 'AI-модель не входит в исходный архив и пока не подключена к серверу SENSEI. Эта стратегия отключена.', badge: 'AI · В РАЗРАБОТКЕ', ai: true, premium: true, implemented: false, engineReady: false }",
+  "unavailable AI strategy must not appear executable");
 write("dashboard.js", dashboardJs);
 
 // Replace old vendor legal-page links in visible UI with the SENSEI notice.

@@ -737,6 +737,12 @@ function patternMatch(pattern:string,candles:Candle[],settings:Record<string,unk
   return {matched:false,direction:"WAIT"};
 }
 
+export function selectCustomStrategyCandles(candles:Candle[],offset:number):Candle[]|null{
+  if(![0,-1,-2].includes(offset))return null;
+  const closed=candles.filter(c=>c.isClosed);
+  return closed.slice(0,Math.max(0,closed.length+offset));
+}
+
 export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:string;timeframe:Timeframe;candles:Candle[];now?:number;payout?:number|null;brokerClockOffsetSec?:number}):StrategySignal{
   const config=(raw&&typeof raw==="object"?raw:{}) as Config,support=customStrategyEngineSupport(raw),closedCandles=context.candles.filter(c=>c.isClosed),candles=closedCandles,last=closedCandles[closedCandles.length-1];
   const empty=(reason:string):StrategySignal=>({strategyId:id,symbol:context.symbol,direction:"WAIT",score:0,chartTimeframe:context.timeframe,suggestedExpirySeconds:null,reasons:[reason],evaluatedAt:context.now??Date.now(),dataThrough:last?.timestamp??0});

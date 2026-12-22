@@ -724,6 +724,10 @@ function patternMatch(pattern:string,candles:Candle[],settings:Record<string,unk
     const up=colors.slice(-3).filter(Boolean).length>=2&&!colors[0],down=colors.slice(-3).filter(v=>!v).length>=2&&colors[0];
     return {matched:up||down,direction:up?"CALL":down?"PUT":"WAIT"};
   }
+  if(pattern==="orderBlock"){
+    const window=candles.slice(-80);for(let i=window.length-2;i>=1;i--){const block=window[i],impulse=window[i+1],bull=block.close<block.open&&impulse.close>block.high,bear=block.close>block.open&&impulse.close<block.low;if((bull&&b.low<=block.high&&b.close>block.high)||(bear&&b.high>=block.low&&b.close<block.low))return {matched:true,direction:bull?"CALL":"PUT"};}
+    return {matched:false,direction:"WAIT"};
+  }
   if(pattern==="insideOutside"){
     const inside=b.high<a.high&&b.low>a.low,outside=b.high>a.high&&b.low<a.low;
     return {matched:inside||outside,direction:inside?"WAIT":bullish?"CALL":bearish?"PUT":"WAIT"};

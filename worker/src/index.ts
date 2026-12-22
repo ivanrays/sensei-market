@@ -92,7 +92,7 @@ export default {
     // Owner-only Premium activation. Configure SENSEI_ADMIN_TOKEN as a Worker secret.
     if (url.pathname === "/api/internal/premium/device" && request.method === "POST") {
       const configuredToken = env.SENSEI_ADMIN_TOKEN ?? "";
-      const suppliedToken = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+      const suppliedToken = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       if (configuredToken.length < 24 || !constantTimeEqual(suppliedToken, configuredToken)) {
         return json({ error: "Unauthorized" }, 401);
       }

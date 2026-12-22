@@ -10,7 +10,18 @@ const TIMEFRAME_SECONDS: Record<string, number> = {
   "1h": 3600, "4h": 14400, "1d": 86400
 };
 const SUPPORTED_INDICATORS = new Set(["ema", "rsi", "macd", "bollinger", "atr", "candlePattern", "heikenAshi", "priceAction", "support", "breakout"]);
-const SUPPORTED_PATTERNS = new Set(["engulfing", "pinbar", "doji", "hammer", "shootingStar", "marubozu"]);
+const SUPPORTED_OPERATORS: Record<string, Set<string>> = {
+  ema: new Set(["above", "below", "crossUp", "crossDown", "rising", "falling", "signal"]),
+  rsi: new Set(["signal", "above", "below"]),
+  macd: new Set(["signal", "above", "below", "crossUp", "crossDown", "rising", "falling"]),
+  bollinger: new Set(["signal", "above", "below"]),
+  atr: new Set(["above", "below", "rising", "falling"]),
+  candlePattern: new Set(["signal"]),
+  heikenAshi: new Set(["signal"]),
+  priceAction: new Set(["signal"]),
+  support: new Set(["signal"]),
+  breakout: new Set(["signal"])
+};
 
 export function customStrategyEngineSupport(raw: unknown): { supported: boolean; reason: string | null } {
   if (!raw || typeof raw !== "object") return { supported: false, reason: "CUSTOM_STRATEGY_CONFIG_MISSING" };
@@ -23,14 +34,21 @@ export function customStrategyEngineSupport(raw: unknown): { supported: boolean;
       || String(config.tickAcceleration || "off") !== "off") return { supported: false, reason: "CUSTOM_STRATEGY_EXTERNAL_FILTER_NOT_SUPPORTED" };
   if (String(config.regime || "any") !== "any" || String(config.volatility || "any") !== "any"
       || String(config.trendFilter || "off") !== "off") return { supported: false, reason: "CUSTOM_STRATEGY_ADVANCED_FILTER_NOT_SUPPORTED" };
+  if (!["all", "any", "score"].includes(String(config.logic || "score"))) return { supported: false, reason: "CUSTOM_STRATEGY_LOGIC_NOT_SUPPORTED" };
+  if (!["both", "buy", "sell"].includes(String(config.direction || "both"))) return { supported: false, reason: "CUSTOM_STRATEGY_DIRECTION_NOT_SUPPORTED" };
+  if (!["all", "live", "otc"].includes(String(config.marketType || "all"))) return { supported: false, reason: "CUSTOM_STRATEGY_MARKET_TYPE_NOT_SUPPORTED" };
   for (const rule of config.rules) {
-    if (!SUPPORTED_INDICATORS.has(String(rule?.indicator || ""))) return { supported: false, reason: "CUSTOM_STRATEGY_INDICATOR_NOT_SUPPORTED:" + String(rule?.indicator || "unknown") };
+    const indicator = String(rule?.indicator || "");
+    if (!SUPPORTED_INDICATORS.has(indicator)) return { supported: false, reason: "CUSTOM_STRATEGY_INDICATOR_NOT_SUPPORTED:" + (indicator || "unknown") };
+    if (!SUPPORTED_OPERATORS[indicator]?.has(String(rule?.operator || "signal"))) return { supported: false, reason: "CUSTOM_STRATEGY_OPERATOR_NOT_SUPPORTED:" + indicator + ":" + String(rule?.operator || "signal") };
+    if (!["auto", "confirmBuy", "confirmSell", "filterOnly", "reversal"].includes(String(rule?.signalMode || "auto"))) return { supported: false, reason: "CUSTOM_STRATEGY_SIGNAL_MODE_NOT_SUPPORTED" };
+    if (rule?.group) return { supported: false, reason: "CUSTOM_STRATEGY_RULE_GROUPS_NOT_SUPPORTED" };
+    if (rule?.source && !["close", "open", "high", "low", "hl2", "ohlc4"].includes(String(rule.source))) return { supported: false, reason: "CUSTOM_STRATEGY_PRICE_SOURCE_NOT_SUPPORTED" };
     const tf = String(rule?.timeframe || "current").toLowerCase();
     if (!["current", "same", "same_tf", "analysis", String(seconds)].includes(tf)) return { supported: false, reason: "CUSTOM_STRATEGY_MULTI_TIMEFRAME_RULE_NOT_SUPPORTED" };
   }
   const patterns = Array.isArray(config.patterns) ? config.patterns : [];
-  if (patterns.some((item) => !SUPPORTED_PATTERNS.has(String(item)))) return { supported: false, reason: "CUSTOM_STRATEGY_PATTERN_NOT_SUPPORTED" };
-  if (patterns.length && !config.rules.some((rule) => rule.indicator === "candlePattern")) return { supported: false, reason: "CUSTOM_STRATEGY_PATTERNS_REQUIRE_CANDLE_RULE" };
+  if (patterns.length) return { supported: false, reason: "CUSTOM_STRATEGY_PATTERN_PRESETS_NOT_SUPPORTED_YET" };
   return { supported: true, reason: null };
 }
 

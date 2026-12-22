@@ -369,7 +369,44 @@ export class MarketRoom {
       server.addEventListener("error", () => this.sockets.delete(server));
       const socketState = { symbol, pocketUid: ticketData.pocketUid, assets: symbol ? [symbol] : [], strategyIds: [] as string[], period: 60, duration: 60, strategyMode: "best" as const, revision: 0, strategyPeriods: {}, strategyDurations: {}, lastDataThrough: new Map<string, number>() };
       this.sockets.set(server, socketState);
-      server.addEventListener("message", (event) => { void this.handleSignalSocketMessage(server, String(event.data ?? "")); });
+      server.addEventListener("message", (event) => {
+        const raw = String(event.data ?? "");
+        void this.handleSignalSocketMessage(server, raw).catch((error) => {
+          // A storage/evaluation exception must not leave the extension waiting for
+          // an ACK timeout. Return a terminal engine_status tied to this snapshot.
+          try {
+            const message = JSON.parse(raw) as Record<string, unknown>;
+            if (message.type !== "market_snapshot" || server.readyState !== WebSocket.OPEN) return;
+            const snapshot = message.snapshot && typeof message.snapshot === "object"
+              ? message.snapshot as Record<string, unknown>
+              : {};
+            const snapshotId = String(snapshot.snapshotId ?? "").slice(0, 160);
+            if (!snapshotId) return;
+            const period = Number(snapshot.evaluationPeriod ?? snapshot.period ?? 0);
+            server.send(JSON.stringify({
+              type: "engine_status",
+              snapshotId,
+              asset: String(snapshot.asset ?? snapshot.symbol ?? "").trim().slice(0, 120),
+              snapshotKey: String(snapshot.snapshotKey ?? "").slice(0, 256),
+              subscriptionRevision: Number(snapshot.subscriptionRevision) || 0,
+              period: Number.isFinite(period) ? period : null,
+              state: "error",
+              error: "engine_processing_failed",
+              evaluations: [],
+              signals: 0,
+              evaluated: 0,
+              missingStrategyIds: [],
+              candleCount: 0,
+              dataThrough: null,
+              dataAgeMs: null,
+              staleData: false,
+              bootstrapProbe: snapshot.bootstrapProbe === true
+            }));
+          } catch {
+            // Invalid frames and closed sockets cannot be recovered here.
+          }
+        });
+      });
       const latest = symbol ? (this.latest.get(symbol) ?? await this.state.storage.get<NormalizedTick>(`latest:${symbol}`) ?? null) : null;
       if (latest) this.latest.set(symbol, latest);
       const fresh = latest !== null && Date.now() - latest.timestamp <= FRESH_MS;
@@ -639,8 +676,8 @@ export class MarketRoom {
       socket.send(JSON.stringify({ type: "signal", subscriptionRevision: snapshotRevision, signal }));
       signals += 1;
     }
-    socket.send(JSON.stringify({ type: "engine_status", snapshotId, asset, snapshotKey, subscriptionRevision: snapshotRevision,
-      evaluations, signals, evaluated: evaluations.length, missingStrategyIds, candleCount: candles.length,
+    socket.send(JSON.stringify({ type: "engine_status", snapshotId, asset, snapshotKey, subscriptionRevision: snapshotRevision, period,
+      state: "ok", evaluations, signals, evaluated: evaluations.length, missingStrategyIds, candleCount: candles.length,
       dataThrough: latestCandle?.timestamp ?? null, dataAgeMs, staleData, bootstrapProbe: snapshot.bootstrapProbe === true }));
   }
   private async scheduleCleanupAt(timestamp: number): Promise<void> {

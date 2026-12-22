@@ -559,6 +559,22 @@ export class MarketRoom {
       for (const strategyId of knownIds) {
         const builtin = STRATEGIES.find((item) => item.id === strategyId);
         const custom = customById.get(strategyId);
+        if (!builtin && custom?.config && typeof custom.config === "object") {
+          const cfg = custom.config as Record<string, unknown>;
+          const marketType = String(cfg.marketType || "all");
+          const isOtc = /_otc$/i.test(asset);
+          if ((marketType === "live" && isOtc) || (marketType === "otc" && !isOtc)) {
+            evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "CUSTOM_STRATEGY_MARKET_TYPE_FILTER" });
+            continue;
+          }
+          if (String(cfg.assetMode || "selected") === "custom") {
+            const allowed = Array.isArray(cfg.assets) ? cfg.assets.map((v) => String(v).trim().toUpperCase()) : [];
+            if (!allowed.includes(asset.toUpperCase())) {
+              evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "CUSTOM_STRATEGY_ASSET_FILTER" });
+              continue;
+            }
+          }
+        }
         if (builtin && !builtin.supportedTimeframes.includes(timeframe)) {
           evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "UNSUPPORTED_TIMEFRAME" });
           continue;
@@ -577,7 +593,7 @@ export class MarketRoom {
         }
         const result = builtin
           ? evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() })
-          : evaluateCustomStrategy(strategyId, custom?.config, { symbol: asset, timeframe, candles: strategyCandles, now: Date.now() });
+          : evaluateCustomStrategy(strategyId, custom?.config, { symbol: asset, timeframe, candles: strategyCandles, now: Date.now(), payout: Number.isFinite(Number(snapshot.payout)) ? Number(snapshot.payout) : null, brokerClockOffsetSec: Number(snapshot.brokerClockOffsetSec) || 0 });
         const strategyName = String(builtin?.name || custom?.name || custom?.title || strategyId);
         evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough, reasons: result.reasons });
         const configuredDuration = Number((snapshot.strategyDurations as Record<string, unknown> | undefined)?.[strategyId]);

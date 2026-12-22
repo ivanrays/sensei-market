@@ -45,6 +45,13 @@ const OPERATORS: Record<string, Set<string>> = {
   tickRate: new Set(["above","rising","signal"]),
   tickAcceleration: new Set(["above","rising","signal"]),
   chartPattern: new Set(["signal"]),
+  doubleTopBottom: new Set(["signal"]),
+  headShoulders: new Set(["signal"]),
+  triangleWedge: new Set(["signal"]),
+  flagPennant: new Set(["signal"]),
+  channelPattern: new Set(["signal"]),
+  cupHandle: new Set(["signal"]),
+  diamondPattern: new Set(["signal"]),
   candlePattern: new Set(["signal"]),
   candleSequence: new Set(["signal"]),
   heikenAshi: new Set(["signal"]),
@@ -64,8 +71,10 @@ const OPERATORS: Record<string, Set<string>> = {
 };
 const SUPPORTED_PATTERNS = new Set([
   "pinbar","engulfing","doji","hammer","marubozu","morningEvening",
-  "threeSoldiersCrows","insideOutside","doubleTopBottom","doubleTop","doubleBottom","triangle","triangleWedge","flagPennant",
-  "breakoutRetest","falseBreakout","liquiditySweep","heikenReversal"
+  "threeSoldiersCrows","insideOutside","doubleTopBottom","doubleTop","doubleBottom","tripleTop","tripleBottom",
+  "headShoulders","inverseHeadShoulders","triangle","triangleWedge","ascendingTriangle","descendingTriangle","risingWedge","fallingWedge",
+  "channelPattern","bullChannel","bearChannel","rectangle","flagPennant","pennant","cupHandle","invertedCupHandle",
+  "roundingBottom","roundingTop","diamondPattern","trendChange","breakoutRetest","falseBreakout","liquiditySweep","orderBlock","heikenReversal"
 ]);
 const ALLOWED_SIGNAL_MODES = new Set(["auto","confirmBuy","confirmSell","filterOnly","reversal"]);
 const SUPPORTED_SOURCES = new Set(["close","open","high","low","hl2","ohlc4","ticks"]);
@@ -198,6 +207,14 @@ function paramsCompatible(rule:Rule,params:Record<string,string>):boolean{
   if(indicator==="support"){expected.lookback="100";expected.touch="2";expected.tolerance="0.1%";}
   if(indicator==="candlePattern"){expected.engulfing="true";expected.doji="true";expected.stars="true";expected.pinbar="true";expected.hammer="true";expected.marubozu="true";expected.dojiFilter="true";}
   if(indicator==="chartPattern"){expected.lookback="100";expected.tolerance="25";expected.confirmation="any";}
+  if(indicator==="doubleTopBottom"){expected.lookback="100";expected.tolerance="25";expected.touches="2";}
+  if(indicator==="headShoulders"){expected.lookback="100";expected.shoulderTolerance="30";}
+  if(indicator==="triangleWedge"){expected.lookback="100";expected.tolerance="25";}
+  if(indicator==="flagPennant"){expected.lookback="60";expected.pole="impulse";expected.channel="compact";}
+  if(indicator==="channelPattern"){expected.lookback="80";expected.touches="2";}
+  if(indicator==="cupHandle"){expected.lookback="100";expected.handleMax="30";}
+  if(indicator==="diamondPattern"){expected.lookback="100";expected.expansion="true";expected.compression="true";}
+
   if(indicator==="breakout"){expected.lookback="100";expected.retest="false";}
   if(indicator==="heikenAshi")expected.period=period;
   if(indicator==="mtfTrend"){expected.higherTf="5x";expected.strength="60";}
@@ -596,6 +613,73 @@ function patternMatch(pattern:string,candles:Candle[],settings:Record<string,unk
     const c=candles.slice(-3),up=c.every(x=>x.close>x.open),down=c.every(x=>x.close<x.open);
     return {matched:up||down,direction:up?"CALL":down?"PUT":"WAIT"};
   }
+  if(pattern==="tripleTop"||pattern==="tripleBottom"){
+    const window=candles.slice(-60),peaks:number[]=[],troughs:number[]=[];
+    for(let i=2;i<window.length-2;i++){if(window[i].high>window[i-1].high&&window[i].high>window[i+1].high)peaks.push(window[i].high);if(window[i].low<window[i-1].low&&window[i].low<window[i+1].low)troughs.push(window[i].low);}
+    const range=Math.max(...window.map(c=>c.high))-Math.min(...window.map(c=>c.low)),tol=range*(Math.min(80,Math.max(5,Number(settings.tolerance)||25))/1000);
+    const points=pattern==="tripleTop"?peaks.slice(-3):troughs.slice(-3);
+    const aligned=points.length===3&&Math.max(...points)-Math.min(...points)<=tol;
+    return {matched:aligned&&(pattern==="tripleTop"?b.close<Math.min(...points)&&bearish:b.close>Math.max(...points)&&bullish),direction:pattern==="tripleTop"?"PUT":"CALL"};
+  }
+  if(pattern==="headShoulders"||pattern==="inverseHeadShoulders"){
+    const window=candles.slice(-80),peaks:number[]=[],troughs:number[]=[];
+    for(let i=2;i<window.length-2;i++){if(window[i].high>window[i-1].high&&window[i].high>window[i+1].high)peaks.push(i);if(window[i].low<window[i-1].low&&window[i].low<window[i+1].low)troughs.push(i);}
+    if(pattern==="headShoulders"&&peaks.length>=3){const [l,h,r]=peaks.slice(-3),left=window[l].high,head=window[h].high,right=window[r].high,tol=Math.max(1e-12,head)*(Math.min(80,Math.max(5,Number(settings.tolerance)||30))/1000),neck=Math.min(...window.slice(l,r+1).filter((_,i)=>l+i!==h).map(c=>c.low));return {matched:head>left&&head>right&&Math.abs(left-right)<=tol&&b.close<neck&&bearish,direction:"PUT"};}
+    if(pattern==="inverseHeadShoulders"&&troughs.length>=3){const [l,h,r]=troughs.slice(-3),left=window[l].low,head=window[h].low,right=window[r].low,tol=Math.max(1e-12,Math.abs(head))*(Math.min(80,Math.max(5,Number(settings.tolerance)||30))/1000),neck=Math.max(...window.slice(l,r+1).filter((_,i)=>l+i!==h).map(c=>c.high));return {matched:head<left&&head<right&&Math.abs(left-right)<=tol&&b.close>neck&&bullish,direction:"CALL"};}
+    return {matched:false,direction:"WAIT"};
+  }
+  if(pattern==="ascendingTriangle"||pattern==="descendingTriangle"){
+    const window=candles.slice(-30),half=Math.floor(window.length/2),first=window.slice(0,half),second=window.slice(half,-1);
+    const firstHigh=Math.max(...first.map(c=>c.high)),secondHigh=Math.max(...second.map(c=>c.high)),firstLow=Math.min(...first.map(c=>c.low)),secondLow=Math.min(...second.map(c=>c.low));
+    const tol=(Math.max(...window.map(c=>c.high))-Math.min(...window.map(c=>c.low)))*.015;
+    const up=pattern==="ascendingTriangle"&&Math.abs(firstHigh-secondHigh)<=tol&&secondLow>firstLow&&b.close>secondHigh;
+    const down=pattern==="descendingTriangle"&&Math.abs(firstLow-secondLow)<=tol&&secondHigh<firstHigh&&b.close<secondLow;
+    return {matched:up||down,direction:up?"CALL":down?"PUT":"WAIT"};
+  }
+  if(pattern==="risingWedge"||pattern==="fallingWedge"){
+    const window=candles.slice(-30),high=regression(window.map(c=>c.high)),low=regression(window.map(c=>c.low));
+    if(!high||!low)return {matched:false,direction:"WAIT"};
+    const converging=Math.abs(high.slope-low.slope)>0&&Math.abs(high.slope-low.slope)<Math.max(Math.abs(high.slope),Math.abs(low.slope))*.8;
+    const rising=high.slope>0&&low.slope>0&&converging,falling=high.slope<0&&low.slope<0&&converging;
+    return {matched:pattern==="risingWedge"?rising&&bearish&&b.close<low.last:falling&&bullish&&b.close>high.last,direction:pattern==="risingWedge"?"PUT":"CALL"};
+  }
+  if(pattern==="channelPattern"||pattern==="bullChannel"||pattern==="bearChannel"){
+    const window=candles.slice(-40),high=regression(window.map(c=>c.high)),low=regression(window.map(c=>c.low));
+    if(!high||!low)return {matched:false,direction:"WAIT"};
+    const width=high.last-low.last,parallel=Math.abs(high.slope-low.slope)<=Math.max(1e-12,Math.abs(high.slope),Math.abs(low.slope))*.45;
+    const tolerance=Math.max((atr(candles,14)||Math.abs(b.close-b.open))*.2,Math.abs(b.close)*.0005),touchLow=b.close-low.last<=tolerance,touchHigh=high.last-b.close<=tolerance;
+    const rising=high.slope>0&&low.slope>0,falling=high.slope<0&&low.slope<0;
+    const valid=width>0&&parallel&&(pattern==="bullChannel"?rising:pattern==="bearChannel"?falling:true);
+    return {matched:valid&&(touchLow||touchHigh||b.close>high.last||b.close<low.last),direction:b.close>high.last?"CALL":b.close<low.last?"PUT":touchLow?"CALL":touchHigh?"PUT":"WAIT"};
+  }
+  if(pattern==="rectangle"){
+    const window=candles.slice(-30),old=candles.slice(-60,-30);if(!old.length)return {matched:false,direction:"WAIT"};
+    const currentRange=Math.max(...window.map(c=>c.high))-Math.min(...window.map(c=>c.low)),oldRange=Math.max(...old.map(c=>c.high))-Math.min(...old.map(c=>c.low));
+    const hi=Math.max(...window.slice(0,-1).map(c=>c.high)),lo=Math.min(...window.slice(0,-1).map(c=>c.low));
+    return {matched:oldRange>0&&currentRange<oldRange*.7&&(b.close>hi||b.close<lo),direction:b.close>hi?"CALL":b.close<lo?"PUT":"WAIT"};
+  }
+  if(pattern==="cupHandle"||pattern==="invertedCupHandle"||pattern==="roundingBottom"||pattern==="roundingTop"){
+    const window=candles.slice(-50);if(window.length<30)return {matched:false,direction:"WAIT"};
+    const third=Math.floor(window.length/3),left=window.slice(0,third),middle=window.slice(third,third*2),right=window.slice(third*2,-1);
+    const leftHigh=Math.max(...left.map(c=>c.high)),rightHigh=Math.max(...right.map(c=>c.high)),middleLow=Math.min(...middle.map(c=>c.low));
+    const leftLow=Math.min(...left.map(c=>c.low)),rightLow=Math.min(...right.map(c=>c.low)),middleHigh=Math.max(...middle.map(c=>c.high));
+    const tol=(Math.max(...window.map(c=>c.high))-Math.min(...window.map(c=>c.low)))*.08;
+    if(pattern==="cupHandle"||pattern==="roundingBottom"){const formed=Math.abs(leftHigh-rightHigh)<=tol&&middleLow<Math.min(leftHigh,rightHigh)-tol;return {matched:formed&&(pattern==="roundingBottom"||b.close>rightHigh),direction:"CALL"};}
+    const formed=Math.abs(leftLow-rightLow)<=tol&&middleHigh>Math.max(leftLow,rightLow)+tol;return {matched:formed&&(pattern==="roundingTop"||b.close<rightLow),direction:"PUT"};
+  }
+  if(pattern==="diamondPattern"){
+    const window=candles.slice(-40),half=20,first=window.slice(0,half),second=window.slice(half,-1);
+    const r1=Math.max(...first.map(c=>c.high))-Math.min(...first.map(c=>c.low)),r2=Math.max(...second.map(c=>c.high))-Math.min(...second.map(c=>c.low));
+    const hi=Math.max(...second.map(c=>c.high)),lo=Math.min(...second.map(c=>c.low));
+    return {matched:r2>r1*.5&&(b.close>hi||b.close<lo),direction:b.close>hi?"CALL":b.close<lo?"PUT":"WAIT"};
+  }
+  if(pattern==="trendChange"){
+    const fast=ema(candles.map(c=>c.close),9),slow=ema(candles.map(c=>c.close),21),pf=ema(candles.slice(0,-1).map(c=>c.close),9),ps=ema(candles.slice(0,-1).map(c=>c.close),21);
+    const d=fast==null||slow==null||pf==null||ps==null?"WAIT":crossover(fast,slow,pf,ps);return {matched:d!=="WAIT",direction:d};
+  }
+  if(pattern==="pennant")return patternMatch("flagPennant",candles,settings);
+  if(pattern==="bullChannel")return patternMatch("channelPattern",candles,settings);
+  if(pattern==="bearChannel")return patternMatch("channelPattern",candles,settings);
   if(pattern==="doubleTopBottom"||pattern==="doubleTop"||pattern==="doubleBottom"){
     const window=candles.slice(-40),peaks:number[]=[],troughs:number[]=[];
     for(let i=2;i<window.length-2;i++){if(window[i].high>window[i-1].high&&window[i].high>window[i+1].high)peaks.push(window[i].high);if(window[i].low<window[i-1].low&&window[i].low<window[i+1].low)troughs.push(window[i].low);}

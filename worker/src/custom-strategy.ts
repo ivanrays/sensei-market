@@ -4,7 +4,7 @@ import type { Candle, StrategySignal, Timeframe } from "../../src/core/market/ty
 type Direction = "CALL" | "PUT" | "WAIT";
 type Rule = { indicator?: string; operator?: string; value?: string; period?: number; weight?: number; timeframe?: string | number; signalMode?: string; source?: string; group?: string; params?: string };
 type Config = Record<string, any> & { rules?: Rule[] };
-type RuleResult = { direction: Direction; pass: boolean; reason: string };
+type RuleResult = { direction: Direction; pass: boolean; reason: string; filterOnly?: boolean };
 const TIMEFRAME_SECONDS: Record<string, number> = {
   "5s": 5, "10s": 10, "15s": 15, "30s": 30, "1m": 60, "2m": 120,
   "3m": 180, "5m": 300, "10m": 600, "15m": 900, "30m": 1800,
@@ -368,7 +368,7 @@ function regression(values:number[]):{slope:number;last:number}|null{
 function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null;regime?:string;patternSettings?:Record<string,unknown>}={}):RuleResult{
   const values=sourceValues(candles,rule.source),last=values[values.length-1],prev=values[values.length-2],p=periodOf(rule),op=String(rule.operator||"signal"),ind=String(rule.indicator||"");
   const result=(direction:Direction,pass=direction!=="WAIT",reason=ind.toUpperCase()):RuleResult=>({direction,pass,reason});
-  const filter=(pass:boolean,reason=ind.toUpperCase()):RuleResult=>({direction:"WAIT",pass,reason});
+  const filter=(pass:boolean,reason=ind.toUpperCase()):RuleResult=>({direction:"WAIT",pass,reason,filterOnly:true});
   const avg=(kind:string)=>movingAverage(values,kind,p);
   if(ind==="payout"){const params=rule.params?parseRuleParams(rule.params):null;const minimum=Number(params?.min)||numericValue(rule.value,75);const payout=Number(context.payout);return filter(Number.isFinite(payout)&&payout>=minimum,"PAYOUT_FILTER");}
   if(ind==="vwap"){
@@ -673,15 +673,15 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
     if((baseFast>baseSlow)!==(highFast>highSlow))return empty("CUSTOM_STRATEGY_MTF_TREND_CONFLICT");
   }
   const results=config.rules!.map(rule=>{const ruleParams=rule.params?parseRuleParams(rule.params):null;const target=strategyTargetSeconds(rule.indicator==="mtfTrend"?(ruleParams?.higherTf||rule.timeframe):rule.timeframe,baseSeconds),ruleCandles=target===baseSeconds?candles:resampleCandles(closedCandles,baseSeconds,target);return {rule,result:evaluateRule(rule,ruleCandles,{...context,regime:String(config.regime||"any"),patternSettings:config.patternSettings||{}})};});
-  const isFilterRule=(rule:Rule)=>rule.signalMode==="filterOnly"||rule.indicator==="payout"||rule.indicator==="marketRegime";
-  const rejected=results.find(({rule,result})=>isFilterRule(rule)&&!result.pass);if(rejected)return empty("CUSTOM_STRATEGY_FILTER_REJECTED:"+rejected.rule.indicator);
-  let votes=results.filter(({rule,result})=>!isFilterRule(rule)&&result.direction!=="WAIT").map(({rule,result})=>{
+  const isFilterRule=({rule,result}:{rule:Rule;result:RuleResult})=>rule.signalMode==="filterOnly"||result.filterOnly===true;
+  const rejected=results.find(item=>isFilterRule(item)&&!item.result.pass);if(rejected)return empty("CUSTOM_STRATEGY_FILTER_REJECTED:"+rejected.rule.indicator);
+  let votes=results.filter(item=>!isFilterRule(item)&&item.result.direction!=="WAIT").map(({rule,result})=>{
     let direction=result.direction;if(rule.signalMode==="confirmBuy"&&direction!=="CALL")return null;if(rule.signalMode==="confirmSell"&&direction!=="PUT")return null;
     if(rule.signalMode==="reversal")direction=direction==="CALL"?"PUT":"CALL";return {direction,weight:Math.max(1,Math.min(20,Number(rule.weight)||1)),group:String(rule.group||"A")};
   }).filter((v):v is {direction:"CALL"|"PUT";weight:number;group:string}=>Boolean(v));
   const logic=String(config.logic||"score"),confirmations=Math.max(1,Number(config.confirmations)||1);
   if(logic==="groups"){
-    const groupNames=[...new Set(config.rules!.filter(r=>!isFilterRule(r)).map(r=>String(r.group||"A")))];
+    const groupNames=[...new Set(results.filter(item=>!isFilterRule(item)).map(({rule})=>String(rule.group||"A")))];
     const groupVotes=groupNames.map(group=>votes.filter(v=>v.group===group));
     if(groupVotes.some(g=>!g.length))return empty("CUSTOM_STRATEGY_GROUP_UNCONFIRMED");
     const directions=groupVotes.map(g=>{const c=g.filter(v=>v.direction==="CALL").reduce((n,v)=>n+v.weight,0),p=g.filter(v=>v.direction==="PUT").reduce((n,v)=>n+v.weight,0);return c>p?"CALL":p>c?"PUT":"WAIT";});
@@ -690,7 +690,7 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
   if(!votes.length)return empty("CUSTOM_STRATEGY_NO_DIRECTION");
   const callScore=votes.filter(v=>v.direction==="CALL").reduce((n,v)=>n+v.weight,0),putScore=votes.filter(v=>v.direction==="PUT").reduce((n,v)=>n+v.weight,0);
   let direction:Direction=callScore>putScore?"CALL":putScore>callScore?"PUT":"WAIT";
-  if(logic==="all"&&(votes.length!==results.filter(x=>!isFilterRule(x.rule)).length||votes.some(v=>v.direction!==direction)))direction="WAIT";
+  if(logic==="all"&&(votes.length!==results.filter(item=>!isFilterRule(item)).length||votes.some(v=>v.direction!==direction)))direction="WAIT";
   if(logic==="any"&&!votes.length)direction="WAIT";
   if(votes.length<confirmations)direction="WAIT";
   if((config.direction==="buy"||config.direction==="call")&&direction==="PUT")direction="WAIT";

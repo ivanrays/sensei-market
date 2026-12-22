@@ -313,12 +313,23 @@ function evaluateRule(rule:Rule,candles:Candle[]):RuleResult{
     return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);
   }
   if(ind==="stochastic"||ind==="stochRsi"){
-    const series=ind==="stochastic"?[stochastic(candles,p)??50]:rsiSeries(values,p);
-    const osc=ind==="stochastic"?series[0]:stochastic(series.map((v,i)=>({ ...candles[Math.min(i,candles.length-1)],open:v,high:v,low:v,close:v })),Math.min(p,series.length));
-    if(osc==null)return result("WAIT",false,"OSCILLATOR_HISTORY");const [lo,hi]=thresholds(rule.value,20,80);
-    const prevOsc=ind==="stochastic"?stochastic(candles.slice(0,-1),p):null;
-    const cross=prevOsc==null?"WAIT":crossover(osc,50,prevOsc,50);
-    return result(op==="crossUp"||op==="turnsUp"?(cross==="CALL"?"CALL":"WAIT"):op==="crossDown"||op==="turnsDown"?(cross==="PUT"?"PUT":"WAIT"):osc<=lo?"CALL":osc>=hi?"PUT":"WAIT");
+    const state=ind==="stochastic"?stochasticState(candles.map(c=>c.close),p):stochasticState(rsiSeries(values,p),3);
+    if(!state)return result("WAIT",false,"OSCILLATOR_HISTORY");const [lo,hi]=thresholds(rule.value,20,80);
+    if(op==="above")return filter(state.k>numericValue(rule.value,50));if(op==="below")return filter(state.k<numericValue(rule.value,50));
+    if(op==="crossUp"||op==="crossDown"){const d=crossover(state.k,state.d,state.previousK,state.previousD);return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);}
+    if(op==="turnsUp"||op==="turnsDown"){const d=compareDirection(state.k,state.previousK);return result(op==="turnsDown"?(d==="PUT"?"PUT":"WAIT"):(d==="CALL"?"CALL":"WAIT"));}
+    return result(state.k<=lo?"CALL":state.k>=hi?"PUT":"WAIT");
+  }
+  if(ind==="mfi"){
+    const v=mfi(candles,p),pv=mfi(candles.slice(0,-1),p);if(v==null)return result("WAIT",false,"MFI_HISTORY");const [lo,hi]=thresholds(rule.value,20,80);
+    if(op==="above")return filter(v>numericValue(rule.value,50));if(op==="below")return filter(v<numericValue(rule.value,50));
+    if(op==="turnsUp")return result(pv!=null&&v>pv?"CALL":"WAIT");if(op==="turnsDown")return result(pv!=null&&v<pv?"PUT":"WAIT");
+    return result(v<=lo?"CALL":v>=hi?"PUT":"WAIT");
+  }
+  if(ind==="vortex"){
+    const v=vortex(candles,p),pv=vortex(candles.slice(0,-1),p);if(!v||!pv)return result("WAIT",false,"VORTEX_HISTORY");
+    if(op==="rising")return filter(v.plus>pv.plus);if(op==="falling")return filter(v.plus<pv.plus);
+    const d=crossover(v.plus,v.minus,pv.plus,pv.minus);return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);
   }
   if(ind==="awesome"||ind==="momentum"||ind==="roc"){
     let v=0,pv=0;if(ind==="awesome"){const med=candles.map(c=>(c.high+c.low)/2);v=(sma(med,5)??0)-(sma(med,34)??0);pv=(sma(med.slice(0,-1),5)??0)-(sma(med.slice(0,-1),34)??0);}
@@ -340,7 +351,7 @@ function evaluateRule(rule:Rule,candles:Candle[]):RuleResult{
   if(ind==="bollinger"||ind==="keltner"||ind==="donchian"){
     let upper:number,lower:number,middle:number;
     if(ind==="bollinger"){const b=bollinger(values,p,2);if(!b)return result("WAIT",false,"BOLLINGER_HISTORY");upper=b.upper;lower=b.lower;middle=b.middle;}
-    else if(ind==="keltner"){const mid=ema(values,p),vol=atr(candles,Math.min(p,50));if(mid==null||vol==null)return result("WAIT",false,"KELTNER_HISTORY");const mult=numericValue(rule.value,2);middle=mid;upper=mid+vol*mult;lower=mid-vol*mult;}
+    else if(ind==="keltner"){const params=rule.params?parseRuleParams(rule.params):null;const mid=ema(values,p),vol=atr(candles,Number(params?.atr)||10);if(mid==null||vol==null)return result("WAIT",false,"KELTNER_HISTORY");const mult=Number(params?.multiplier)||2;middle=mid;upper=mid+vol*mult;lower=mid-vol*mult;}
     else {const t=candles.slice(-p);if(t.length<p)return result("WAIT",false,"DONCHIAN_HISTORY");upper=Math.max(...t.map(c=>c.high));lower=Math.min(...t.map(c=>c.low));middle=(upper+lower)/2;}
     if(op==="above")return filter(last>middle);if(op==="below")return filter(last<middle);return result(last>upper?"CALL":last<lower?"PUT":"WAIT");
   }

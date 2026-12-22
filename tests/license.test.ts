@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSenseiEntitlement, hasPremiumDevicePair } from "../worker/src/license";
+import { buildSenseiEntitlement, hasPremiumDevicePair, isValidPremiumIdentity, constantTimeEqual } from "../worker/src/license";
 
 describe("SENSEI Premium device binding", () => {
   it("requires the exact UID and installation pair", () => {
@@ -31,5 +31,21 @@ describe("SENSEI Premium device binding", () => {
     expect(free.features.strategyTester).toBe(false);
     expect(free.features.autoTrading).toBe(false);
     expect(free.features.realTrading).toBe(false);
+  });
+});
+
+describe("SENSEI Premium administration safeguards", () => {
+  it("accepts only safe bounded device identifiers", () => {
+    expect(isValidPremiumIdentity("uid-123", "install_456")).toBe(true);
+    expect(isValidPremiumIdentity("uid:123", "install-456")).toBe(false);
+    expect(isValidPremiumIdentity("", "install-456")).toBe(false);
+    expect(isValidPremiumIdentity("x".repeat(129), "install-456")).toBe(false);
+  });
+
+  it("compares admin secrets without early character exits", () => {
+    expect(constantTimeEqual("secret-token-123", "secret-token-123")).toBe(true);
+    expect(constantTimeEqual("secret-token-123", "secret-token-124")).toBe(false);
+    expect(constantTimeEqual("short", "a much longer secret")).toBe(false);
+    expect(constantTimeEqual("", "")).toBe(true);
   });
 });

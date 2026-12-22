@@ -65,6 +65,34 @@ describe("custom strategy engine", () => {
 
 
 
+
+  it("accepts the remaining core indicators offered by the builder", () => {
+    const rules = [
+      { indicator: "vwap", operator: "above", period: 14, weight: 1, timeframe: "current", params: "session=current" },
+      { indicator: "alligator", operator: "signal", period: 13, weight: 1, timeframe: "current", params: "jaw=13, teeth=8, lips=5, jawShift=8, teethShift=5, lipsShift=3" },
+      { indicator: "supertrend", operator: "signal", period: 10, weight: 1, timeframe: "current", params: "atr=10, multiplier=3" },
+      { indicator: "parabolicSar", operator: "signal", period: 14, weight: 1, timeframe: "current", params: "step=0.02, max=0.2" },
+      { indicator: "ichimoku", operator: "signal", period: 9, weight: 1, timeframe: "current", params: "tenkan=9, kijun=26, senkou=52" },
+      { indicator: "pivot", operator: "signal", period: 20, weight: 1, timeframe: "current", params: "lookback=20" },
+      { indicator: "fractals", operator: "signal", period: 5, weight: 1, timeframe: "current", params: "left=2, right=2" },
+      { indicator: "zigzag", operator: "signal", period: 12, weight: 1, timeframe: "current", params: "depth=12, deviation=5" },
+      { indicator: "trendline", operator: "signal", period: 50, weight: 1, timeframe: "current", params: "lookback=50, touches=2" },
+      { indicator: "retest", operator: "signal", period: 50, weight: 1, timeframe: "current", params: "lookback=100, tolerance=0.1%" },
+      { indicator: "falseBreakout", operator: "signal", period: 50, weight: 1, timeframe: "current", params: "lookback=100, returnInside=true" },
+      { indicator: "liquidity", operator: "signal", period: 50, weight: 1, timeframe: "current", params: "lookback=50, sweep=true" },
+      { indicator: "orderBlock", operator: "signal", period: 50, weight: 1, timeframe: "current", params: "lookback=80, mitigation=true" },
+      { indicator: "marketRegime", operator: "signal", value: "trend / range", period: 60, weight: 1, timeframe: "current", params: "trendMin=60, rangeMax=40" }
+    ];
+    for (const rule of rules) {
+      const config = { timeframe: 60, expiration: 60, logic: "score", confirmations: 1, rules: [rule] };
+      expect(customStrategyEngineSupport(config), rule.indicator).toMatchObject({ supported: true });
+      const result = evaluateCustomStrategy("builder-" + rule.indicator, config, {
+        symbol: "EURUSD", timeframe: "1m", candles: risingCandles(180), now: 1_700_000_000_000
+      });
+      expect(result.reasons).not.toContain("CUSTOM_STRATEGY_INDICATOR_NOT_SUPPORTED:" + rule.indicator);
+    }
+  });
+
   it("supports payout filters and custom asset lists", () => {
     const payoutConfig = {
       timeframe: 60, expiration: 60, logic: "all", confirmations: 1,

@@ -240,8 +240,8 @@ dashboardJs = replaceRequired(dashboardJs,
       if (turboIndex >= 0) items[turboIndex] = { ...items[turboIndex], ...turboItem };
       else items.unshift(turboItem);
       return items;
-    })(),
-  "inject OTC SMA Stochastic into the primary strategy catalog");
+    })()`,
+  "inject OTC SMA Stochastic and HUNTER 15 into the primary strategy catalog");
 
 dashboardJs = replaceRequired(dashboardJs,
   `      period: normalizeAnalysisPeriodSeconds(config.timeframe, 60),

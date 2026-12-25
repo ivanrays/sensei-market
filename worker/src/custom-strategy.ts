@@ -17,14 +17,14 @@ const OPERATORS: Record<string, Set<string>> = {
   supertrend: new Set(["signal","crossUp","crossDown","above","below"]),
   parabolicSar: new Set(["signal","crossUp","crossDown","above","below"]),
   ichimoku: new Set(["signal","crossUp","crossDown","above","below"]),
-  sma: new Set(["above","below","crossUp","crossDown","rising","falling"]),
+  sma: new Set(["above","below","trend","crossUp","crossDown","rising","falling"]),
   ema: new Set(["above","below","crossUp","crossDown","rising","falling"]),
   wma: new Set(["above","below","crossUp","crossDown","rising","falling"]),
   hma: new Set(["above","below","crossUp","crossDown","rising","falling"]),
   dema: new Set(["above","below","crossUp","crossDown","rising","falling"]),
   tema: new Set(["above","below","crossUp","crossDown","rising","falling"]),
   rsi: new Set(["signal","above","below","turnsUp","turnsDown"]),
-  stochastic: new Set(["signal","crossUp","crossDown","levelCrossUp","levelCrossDown","turnsUp","turnsDown","above","below"]),
+  stochastic: new Set(["signal","crossUp","crossDown","levelCross","levelCrossUp","levelCrossDown","turnsUp","turnsDown","above","below"]),
   stochRsi: new Set(["signal","crossUp","crossDown","turnsUp","turnsDown"]),
   mfi: new Set(["signal","above","below","turnsUp","turnsDown"]),
   macd: new Set(["signal","above","below","crossUp","crossDown","rising","falling"]),
@@ -496,6 +496,7 @@ function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null;re
   if(["sma","ema","wma","hma","dema","tema"].includes(ind)){
     const now=avg(ind),before=movingAverage(values.slice(0,-1),ind,p);
     if(now==null||before==null)return result("WAIT",false,"MA_HISTORY");
+    if(op==="trend")return result(last>now?"CALL":last<now?"PUT":"WAIT",last!==now,"MOVING_AVERAGE_TREND");
     if(op==="above")return result(last>now?"CALL":"WAIT",last>now,"MOVING_AVERAGE_ABOVE");
     if(op==="below")return result(last<now?"PUT":"WAIT",last<now,"MOVING_AVERAGE_BELOW");
     const dir=op==="crossUp"||op==="crossDown"?crossover(last,now,prev,before):op==="rising"?compareDirection(now,before):op==="falling"?compareDirection(before,now):compareDirection(last,now);
@@ -519,6 +520,7 @@ function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null;re
     const state=ind==="stochastic"?stochasticCandleState(candles,p):stochasticState(rsiSeries(values,p),3);
     if(!state)return result("WAIT",false,"OSCILLATOR_HISTORY");const [lo,hi]=thresholds(rule.value,20,80);
     if(op==="above")return filter(state.k>numericValue(rule.value,50));if(op==="below")return filter(state.k<numericValue(rule.value,50));
+    if(op==="levelCross")return result(state.previousK<=lo&&state.k>lo?"CALL":state.previousK>=hi&&state.k<hi?"PUT":"WAIT",state.previousK<=lo&&state.k>lo||state.previousK>=hi&&state.k<hi,"STOCHASTIC_LEVEL_CROSS");
     if(op==="levelCrossUp")return result(state.previousK<=lo&&state.k>lo?"CALL":"WAIT",state.previousK<=lo&&state.k>lo,"STOCHASTIC_CROSSED_ABOVE_OVERSOLD");
     if(op==="levelCrossDown")return result(state.previousK>=hi&&state.k<hi?"PUT":"WAIT",state.previousK>=hi&&state.k<hi,"STOCHASTIC_CROSSED_BELOW_OVERBOUGHT");
     if(op==="crossUp"||op==="crossDown"){const d=crossover(state.k,state.d,state.previousK,state.previousD);return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);}

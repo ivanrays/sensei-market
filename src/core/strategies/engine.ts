@@ -127,9 +127,6 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
       const lowest = Math.min(...window.map((c) => c.low));
       rawK.push(highest === lowest ? 50 : ((candles[i].close - lowest) / (highest - lowest)) * 100);
     }
-    const sma = (values: number[], period: number) => values.length < period
-      ? null
-      : values.slice(-period).reduce((sum, value) => sum + value, 0) / period;
     const smoothK: number[] = [];
     for (let i = 2; i < rawK.length; i += 1) {
       smoothK.push((rawK[i - 2] + rawK[i - 1] + rawK[i]) / 3);

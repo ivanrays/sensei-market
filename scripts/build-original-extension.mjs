@@ -88,7 +88,7 @@ function replaceRequired(source, from, to, label) {
 let server = read("server-client.js");
 server = replaceRequired(server,
   "2.1.3-account-stake-guard-20261212",
-  "2.2.13-sensei-pro-android-20261225",
+  "2.2.14-sensei-pro-android-20261225",
   "server client core build marker must match extension");
 server = replaceRequired(server, "const API_BASE = 'https://api.pockettraderobot.online';", "const API_BASE = '" + apiBase + "';", "API origin");
 server = replaceRequired(server, "const ADMIN_URL = 'https://admin.pockettraderobot.online';", "const ADMIN_URL = '" + apiBase + "';", "admin origin");
@@ -175,7 +175,7 @@ dashboardJs = dashboardJs
   .replaceAll("Premium Pocket TRADE ROBOT", "SENSEI Premium")
   .replaceAll("Pocket TRADE ROBOT AI Analysis", "SENSEI AI Analysis (в разработке)")
   .replaceAll("Pocket TRADE ROBOT", "SENSEI")
-  .replace("2.1.3-account-stake-guard-20261212", "2.2.13-sensei-pro-android-20261225");
+  .replace("2.1.3-account-stake-guard-20261212", "2.2.14-sensei-pro-android-20261225");
 dashboardJs = replaceRequired(dashboardJs,
   "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (в разработке)', icon: 'AI', color: 'gold', description: 'Отдельная AI-стратегия: LSTM при наличии обученной модели или многосигнальный ensemble по тренду, импульсу, уровням, волатильности и тикам.', badge: 'AI · PREMIUM', ai: true, premium: true, implemented: true, engineReady: true }",
   "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (недоступно)', icon: 'AI', color: 'gold', description: 'AI-модель не входит в исходный архив и пока не подключена к серверу SENSEI. Эта стратегия отключена.', badge: 'AI · В РАЗРАБОТКЕ', ai: true, premium: true, implemented: false, engineReady: false }",
@@ -194,7 +194,7 @@ dashboardJs = replaceRequired(dashboardJs,
   "operator labels for OTC strategy");
 dashboardJs = replaceRequired(dashboardJs,
   "  otc: {\n    name: 'OTC Fast', logic: 'score', direction: 'both', confirmations: 2, mtf: '2x', regime: 'any',\n    timeframe: 15, expiration: 30, marketType: 'otc', minPayout: 70, volatility: 'any',\n    rules: [\n      { indicator: 'ema', operator: 'crossUp', value: 'EMA 13', period: 5, weight: 2, timeframe: 'current' },\n      { indicator: 'rsi', operator: 'signal', value: '45 / 55', period: 7, weight: 1, timeframe: 'current' },\n      { indicator: 'candlePattern', operator: 'signal', value: 'impulse', period: 3, weight: 2, timeframe: 'current' }\n    ]\n  },",
-  "  otc: {\n    name: 'OTC Fast', logic: 'score', direction: 'both', confirmations: 2, mtf: '2x', regime: 'any',\n    timeframe: 15, expiration: 30, marketType: 'otc', minPayout: 70, volatility: 'any',\n    rules: [\n      { indicator: 'ema', operator: 'crossUp', value: 'EMA 13', period: 5, weight: 2, timeframe: 'current' },\n      { indicator: 'rsi', operator: 'signal', value: '45 / 55', period: 7, weight: 1, timeframe: 'current' },\n      { indicator: 'candlePattern', operator: 'signal', value: 'impulse', period: 3, weight: 2, timeframe: 'current' }\n    ]\n  },\n  otcSmaStoch: {\n    name: 'OTC SMA 100 + Stochastic 20/80', logic: 'all', direction: 'both', confirmations: 2, mtf: 'off', regime: 'any', avoidChop: true, entryMode: 'forming',\n    timeframe: 60, candleOffset: -1, expiration: 60, marketType: 'otc', volatility: 'any',\n    rules: [\n      { indicator: 'sma', operator: 'trend', value: 'SMA 100', period: 100, weight: 1, timeframe: 'current', params: 'period=100' },\n      { indicator: 'stochastic', operator: 'levelCross', value: '20 / 80', period: 14, weight: 1, timeframe: 'current', params: 'k=14, d=3, smooth=3, buyBelow=20, sellAbove=80, buyMaxK=30, sellMinK=70' }\n    ]\n  },",
+  "  otc: {\n    name: 'OTC Fast', logic: 'score', direction: 'both', confirmations: 2, mtf: '2x', regime: 'any',\n    timeframe: 15, expiration: 30, marketType: 'otc', minPayout: 70, volatility: 'any',\n    rules: [\n      { indicator: 'ema', operator: 'crossUp', value: 'EMA 13', period: 5, weight: 2, timeframe: 'current' },\n      { indicator: 'rsi', operator: 'signal', value: '45 / 55', period: 7, weight: 1, timeframe: 'current' },\n      { indicator: 'candlePattern', operator: 'signal', value: 'impulse', period: 3, weight: 2, timeframe: 'current' }\n    ]\n  },\n  otcSmaStoch: {\n    name: 'OTC SMA 100 + Stochastic 20/80', logic: 'all', direction: 'both', confirmations: 2, mtf: 'off', regime: 'any', avoidChop: true, entryMode: 'forming',\n    timeframe: 60, candleOffset: 0, expiration: 60, marketType: 'otc', volatility: 'any',\n    rules: [\n      { indicator: 'sma', operator: 'trend', value: 'SMA 100', period: 100, weight: 1, timeframe: 'current', params: 'period=100' },\n      { indicator: 'stochastic', operator: 'levelCross', value: '20 / 80', period: 14, weight: 1, timeframe: 'current', params: 'k=14, d=3, smooth=3, buyBelow=20, sellAbove=80, buyMaxK=30, sellMinK=70' }\n    ]\n  },",
   "OTC SMA100 stochastic preset");
 dashboardJs = replaceRequired(dashboardJs,
   "    builderStrategies: (Array.isArray(incoming.builderStrategies) ? incoming.builderStrategies : [...base.builderStrategies]).map(migrateCustomStrategyExpirationItem)",
@@ -203,7 +203,7 @@ dashboardJs = replaceRequired(dashboardJs,
       const config = {
         name: 'OTC SMA 100 + Stochastic 20/80',
         logic: 'all', direction: 'both', confirmations: 2, mtf: 'off', regime: 'any', avoidChop: true, entryMode: 'forming',
-        timeframe: 60, candleOffset: -1, expiration: 60, marketType: 'otc', volatility: 'any',
+        timeframe: 60, candleOffset: 0, expiration: 60, marketType: 'otc', volatility: 'any',
         rules: [
           { indicator: 'sma', operator: 'trend', value: 'SMA 100', period: 100, weight: 1, timeframe: 'current', params: 'period=100' },
           { indicator: 'stochastic', operator: 'levelCross', value: '20 / 80', period: 14, weight: 1, timeframe: 'current', params: 'k=14, d=3, smooth=3, buyBelow=20, sellAbove=80, buyMaxK=30, sellMinK=70' }
@@ -287,7 +287,7 @@ let background = read("background.js");
 
 background = replaceRequired(background,
   "2.1.3-account-stake-guard-20261212",
-  "2.2.13-sensei-pro-android-20261225",
+  "2.2.14-sensei-pro-android-20261225",
   "background core build marker must match content bridge");
 background = background.replace("Dedicated read-only candle bridge. The current Caddy configuration uses\n// cache.pockettraderobot.online; the historical \"cashe\" hostname remains a fallback.", "SENSEI build disables the original third-party candle bridge.");
 background = replaceRequired(background,
@@ -360,7 +360,7 @@ content = replaceRequired(content,
   "third-party candle cache client");
 content = replaceRequired(content,
   "const PT_CONTENT_BUILD_ID = '2.1.3-account-stake-guard-20261212';",
-  "const PT_CONTENT_BUILD_ID = '2.2.13-sensei-pro-android-20261225';",
+  "const PT_CONTENT_BUILD_ID = '2.2.14-sensei-pro-android-20261225';",
   "content bridge build marker");
 content = replaceRequired(content,
   "              autoRuntime.lastEngineStatusAt = Date.now();\n              autoRuntime.signalSocketStatus = 'online';\n              autoRuntime.signalSocketStatusAt = Date.now();",
@@ -369,7 +369,7 @@ content = replaceRequired(content,
 write("content.js", content);
 
 const manifest = JSON.parse(read("manifest.json"));
-manifest.version = "2.2.13";
+manifest.version = "2.2.14";
 delete manifest.update_url;
 delete manifest.key;
 manifest.name = "SENSEI Pocket Terminal";

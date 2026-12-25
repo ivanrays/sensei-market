@@ -282,6 +282,20 @@ bridge = replaceRequired(bridge,
 write("page-bridge.js", bridge);
 
 let background = read("background.js");
+
+background = replaceRequired(background,
+  `    if (isConstructor(id)) {
+      if (Number(config?.timeframe) > 0) return normalizeAnalysisPeriodSeconds(config.timeframe, 60);
+      return 60;
+    }`,
+  `    if (isConstructor(id)) {
+      const selectedPeriod = Number(auto.strategyProfiles?.[id]?.period);
+      if (Number.isFinite(selectedPeriod) && selectedPeriod > 0) return normalizeAnalysisPeriodSeconds(selectedPeriod, 60);
+      if (Number(config?.timeframe) > 0) return normalizeAnalysisPeriodSeconds(config.timeframe, 60);
+      return 60;
+    }`,
+  "background custom strategy selected timeframe subscription");
+
 background = replaceRequired(background,
   "2.1.3-account-stake-guard-20261212",
   "2.2.11-sensei-pro-android-20261225",
@@ -317,6 +331,40 @@ background = replaceRequired(background,
 write("background.js", background);
 
 let content = read("content.js");
+
+content = replaceRequired(content,
+  `    return rawConfig ? sanitizeCustomStrategyGlobalFields(rawConfig) : null;`,
+  `    if (!rawConfig) return null;
+    const config = sanitizeCustomStrategyGlobalFields(rawConfig);
+    const profile = storedStrategyProfile(strategyId, settings.autoTrade || {});
+    return profile ? { ...config, timeframe: profile.period, expiration: profile.duration } : config;`,
+  "overlay selected auto profile on runtime custom strategy config");
+content = replaceRequired(content,
+  `    if (isConstructorStrategy(strategyId)) {
+      const config = customStrategyConfig(strategyId) || {};
+      const explicit = finiteNumber(config.expiration ?? config.duration ?? config.execution?.duration ?? config.execution?.expiration);
+      return normalizeExpirationSeconds(explicit ?? 60, 60, asset);
+    }`,
+  `    if (isConstructorStrategy(strategyId)) {
+      const config = customStrategyConfig(strategyId) || {};
+      const stored = storedStrategyProfile(strategyId, auto);
+      const explicit = finiteNumber(stored?.duration ?? config.expiration ?? config.duration ?? config.execution?.duration ?? config.execution?.expiration);
+      return normalizeExpirationSeconds(explicit ?? 60, 60, asset);
+    }`,
+  "custom strategy selected independent expiration");
+content = replaceRequired(content,
+  `        if (customStrategy) {
+          // Imported/constructor profiles ignore server execution duration and use
+          // the expiration saved inside their constructor configuration.
+          merged.durationSource = 'custom_strategy_profile';
+        } else if (shouldApplySignalExecutionDuration(merged, execution, signal)) {`,
+  `        if (customStrategy) {
+          merged.duration = suggestedDuration;
+          merged.expirationMode = 'fixed';
+          merged.durationSource = 'custom_strategy_execution_profile';
+        } else if (shouldApplySignalExecutionDuration(merged, execution, signal)) {`,
+  "apply selected custom strategy expiration to DEMO order");
+
 content = replaceRequired(content,
   "enabled: true,\n    baseUrl: 'https://cache.pockettraderobot.online'",
   "enabled: false,\n    baseUrl: ''",

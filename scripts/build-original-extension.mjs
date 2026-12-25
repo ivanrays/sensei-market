@@ -222,7 +222,7 @@ dashboardJs = replaceRequired(dashboardJs,
       const filteredItems = items.filter((item) => String(item?.id || item?.strategy_id || '') !== 'custom-sensei-otc-hunter-15');
       return filteredItems;
     })()`,
-  "inject OTC SMA Stochastic and HUNTER 15 into the primary strategy catalog");
+  "inject OTC SMA Stochastic into the primary catalog; HUNTER 15 comes from public Worker catalog");
 
 dashboardJs = replaceRequired(dashboardJs,
   `      period: normalizeAnalysisPeriodSeconds(config.timeframe, 60),
@@ -371,7 +371,7 @@ content = replaceRequired(content,
 write("content.js", content);
 
 const manifest = JSON.parse(read("manifest.json"));
-manifest.version = "2.2.15";
+manifest.version = "2.2.16";
 delete manifest.update_url;
 delete manifest.key;
 manifest.name = "SENSEI Pocket Terminal";

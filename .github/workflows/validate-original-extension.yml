@@ -35,13 +35,13 @@ jobs:
       - name: Syntax and manifest checks
         run: |
           for f in server-client.js page-bridge.js background.js content.js dashboard.js; do node --check "source/$f"; done
-          node -e "const m=require('./source/manifest.json'); if(m.manifest_version!==3 || m.version!=='2.2.12' || m.background?.service_worker!=='background.js') process.exit(1); if(m.host_permissions.some(x=>/pockettraderobot|remote\\.pocket|cache\\.pocket/i.test(x))) process.exit(2); console.log('SENSEI PRO 2.2.12 MV3 manifest OK')"
+          node -e "const m=require('./source/manifest.json'); if(m.manifest_version!==3 || m.version!=='2.2.13' || m.background?.service_worker!=='background.js') process.exit(1); if(m.host_permissions.some(x=>/pockettraderobot|remote\\.pocket|cache\\.pocket/i.test(x))) process.exit(2); console.log('SENSEI PRO 2.2.13 MV3 manifest OK')"
           ! grep -R -E 'api\\.pockettraderobot\\.online|ws\\.pockettraderobot\\.online|remote\\.pockettraderobot\\.online|cache\\.pockettraderobot\\.online|cashe\\.pockettraderobot\\.online|u3\\.shortink\\.io/register|2ZMIhcmXbAnA1h|Pocket TRADE ROBOT' source/{server-client.js,page-bridge.js,background.js,content.js,manifest.json,dashboard.html,dashboard.js}
           ! grep -F "SENSEI AI Analysis (в разработке)" source/dashboard.js
           grep -F "SENSEI AI Analysis (недоступно)" source/dashboard.js
           grep -F "implemented: false, engineReady: false" source/dashboard.js
           grep -F "custom-sensei-otc-sma-stoch" source/dashboard.js
-          grep -F "OTC SMA 50 + Stochastic 20/80" source/dashboard.js
+          grep -F "OTC SMA 100 + Stochastic 20/80" source/dashboard.js
           grep -F "custom strategy auto execution timeframe and expiration overrides" scripts/build-original-extension.mjs
           grep -F "custom_strategy_execution_profile" scripts/build-original-extension.mjs
           grep -F "runtimeCustomConfig" worker/src/market-room.ts

@@ -609,6 +609,9 @@ export class MarketRoom {
       }
     }
     const latestCandle = candles[candles.length - 1];
+    const evaluationCandles = currentCandle && (!latestCandle || currentCandle.timestamp > latestCandle.timestamp)
+      ? [...candles, currentCandle]
+      : candles;
     const candleDurationMs = timeframe ? FRAME_MS[timeframe] : 60_000;
     // Pocket Option candle timestamps use broker time. Compare them with the same clock
     // used by the page bridge; otherwise a legitimate broker offset can mark fresh
@@ -715,8 +718,10 @@ export class MarketRoom {
         if (!builtin && custom?.config && typeof custom.config === "object") {
           const customConfig = custom.config as Record<string, unknown>;
           const offsetMap = snapshot.strategyCandleOffsets && typeof snapshot.strategyCandleOffsets === "object" ? snapshot.strategyCandleOffsets as Record<string, unknown> : {};
-          const candleOffset = Number(offsetMap[strategyId] ?? customConfig.candleOffset ?? (customConfig.candleMode === "current" ? 0 : -1));
-          const selectedCandles = selectCustomStrategyCandles(candles, candleOffset);
+          const candleOffset = String(customConfig.entryMode || "closed") === "forming"
+            ? 0
+            : Number(offsetMap[strategyId] ?? customConfig.candleOffset ?? (customConfig.candleMode === "current" ? 0 : -1));
+          const selectedCandles = selectCustomStrategyCandles(evaluationCandles, candleOffset);
           if (!selectedCandles) {
             evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "INVALID_CANDLE_OFFSET" });
             continue;

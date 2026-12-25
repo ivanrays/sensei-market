@@ -95,38 +95,88 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
   }
 
   if (id === "sensei-otc-hunter-15") {
-    if (!/OTC/i.test(context.symbol)) return signal(id, context, "WAIT", 0, ["HUNTER 15 работает только с OTC-парами."], null);
+    if (!/OTC/i.test(context.symbol)) {
+      return signal(id, context, "WAIT", 0, ["HUNTER 15 доступна только для OTC-пар."], null);
+    }
+
+    // Work exclusively with completed 15-second candles. The live candle is
+    // deliberately not used to avoid intrabar crossover flicker.
+    if (context.timeframe !== "15s") {
+      return signal(id, context, "WAIT", 0, ["Для HUNTER 15 нужен график 15 секунд."], null);
+    }
+
+    const required = 45;
+    if (candles.length < required) {
+      return signal(id, context, "WAIT", 0, [`Нужно не менее ${required} закрытых свечей; получено ${candles.length}.`], null);
+    }
+
     const fast = ema(closes, 9);
     const slow = ema(closes, 21);
-    const sample = candles.slice(-22);
-    if (fast === null || slow === null || sample.length < 22) return signal(id, context, "WAIT", 0, ["Недостаточно данных для EMA/Stochastic."], null);
-    const stochasticK = (index: number) => {
-      const window = candles.slice(Math.max(0, index - 7), index + 1);
+    const volatility = atr(candles, 14);
+    const priorFast = ema(closes.slice(0, -1), 9);
+    const priorSlow = ema(closes.slice(0, -1), 21);
+    if (fast === null || slow === null || volatility === null || priorFast === null || priorSlow === null || volatility <= 0) {
+      return signal(id, context, "WAIT", 0, ["Недостаточно данных для EMA/ATR."], null);
+    }
+
+    // Full Stochastic(8,3,3): raw %K -> 3-period smoothed %K -> 3-period %D.
+    const rawK: number[] = [];
+    for (let i = 7; i < candles.length; i += 1) {
+      const window = candles.slice(i - 7, i + 1);
       const highest = Math.max(...window.map((c) => c.high));
       const lowest = Math.min(...window.map((c) => c.low));
-      return highest === lowest ? 50 : ((candles[index].close - lowest) / (highest - lowest)) * 100;
-    };
-    const prevK = stochasticK(candles.length - 2);
-    const currentK = stochasticK(candles.length - 1);
-    const previousD = (stochasticK(candles.length - 4) + stochasticK(candles.length - 3) + prevK) / 3;
-    const currentD = (stochasticK(candles.length - 3) + prevK + currentK) / 3;
+      rawK.push(highest === lowest ? 50 : ((candles[i].close - lowest) / (highest - lowest)) * 100);
+    }
+    const sma = (values: number[], period: number) => values.length < period
+      ? null
+      : values.slice(-period).reduce((sum, value) => sum + value, 0) / period;
+    const smoothK: number[] = [];
+    for (let i = 2; i < rawK.length; i += 1) {
+      smoothK.push((rawK[i - 2] + rawK[i - 1] + rawK[i]) / 3);
+    }
+    const smoothD: number[] = [];
+    for (let i = 2; i < smoothK.length; i += 1) {
+      smoothD.push((smoothK[i - 2] + smoothK[i - 1] + smoothK[i]) / 3);
+    }
+    const currentK = smoothK[smoothK.length - 1];
+    const previousK = smoothK[smoothK.length - 2];
+    const currentD = smoothD[smoothD.length - 1];
+    const previousD = smoothD[smoothD.length - 2];
+
+    const last = candles[candles.length - 1];
+    const previous = candles[candles.length - 2];
+    const recent = candles.slice(-4, -1);
+    const pullbackUp = recent.some((c) => c.low <= fast + volatility * 0.15 || c.low <= slow + volatility * 0.10);
+    const pullbackDown = recent.some((c) => c.high >= fast - volatility * 0.15 || c.high >= slow - volatility * 0.10);
+    const bullishConfirm = last.close > last.open && last.close > previous.close;
+    const bearishConfirm = last.close < last.open && last.close < previous.close;
+    const upTrend = fast > slow && fast > priorFast && slow >= priorSlow;
+    const downTrend = fast < slow && fast < priorFast && slow <= priorSlow;
+    const stochasticUp = previousK <= previousD && currentK > currentD && currentK >= 25 && currentK <= 78;
+    const stochasticDown = previousK >= previousD && currentK < currentD && currentK <= 75 && currentK >= 22;
+    const distanceFromFast = Math.abs(last.close - fast);
+    const candleRange = last.high - last.low;
+    const notExtended = distanceFromFast <= volatility * 0.75 && candleRange <= volatility * 1.5;
+
+    const sample = candles.slice(-21);
     const travelled = sample.slice(1).reduce((sum, c, i) => sum + Math.abs(c.close - sample[i].close), 0);
     const net = Math.abs(sample[sample.length - 1].close - sample[0].close);
     const efficiency = travelled > 0 ? net / travelled : 0;
-    const upCross = prevK <= previousD && currentK > currentD;
-    const downCross = prevK >= previousD && currentK < currentD;
-    const direction = efficiency >= 0.22 && fast > slow && upCross && currentK >= 25 && currentK <= 80
-      ? "CALL"
-      : efficiency >= 0.22 && fast < slow && downCross && currentK <= 75 && currentK >= 20
-        ? "PUT" : "WAIT";
+    const notChoppy = efficiency >= 0.18;
+
+    const buy = upTrend && pullbackUp && bullishConfirm && stochasticUp && notExtended && notChoppy;
+    const sell = downTrend && pullbackDown && bearishConfirm && stochasticDown && notExtended && notChoppy;
+    const direction = buy ? "CALL" : sell ? "PUT" : "WAIT";
     const reasons = [
-      `EMA 9/21: ${fast > slow ? "uptrend" : fast < slow ? "downtrend" : "flat"}`,
-      `Stochastic %K: ${currentK.toFixed(1)}, %D: ${currentD.toFixed(1)}`,
-      `Previous %K: ${prevK.toFixed(1)}`,
-      `Trend efficiency: ${efficiency.toFixed(2)}`,
-      "OTC-only; signal requires EMA alignment, Stochastic crossover and non-choppy movement."
+      `EMA 9/21: ${upTrend ? "восходящий тренд" : downTrend ? "нисходящий тренд" : "нет подтверждённого наклона"}`,
+      `Stochastic 8,3,3: %K ${currentK.toFixed(1)} / %D ${currentD.toFixed(1)}; предыдущие ${previousK.toFixed(1)} / ${previousD.toFixed(1)}`,
+      `Откат: BUY ${pullbackUp ? "да" : "нет"}, SELL ${pullbackDown ? "да" : "нет"}`,
+      `Подтверждение свечи: BUY ${bullishConfirm ? "да" : "нет"}, SELL ${bearishConfirm ? "да" : "нет"}`,
+      `Фильтр позднего входа: ${notExtended ? "пройден" : "слишком далеко/большая свеча"}`,
+      `Фильтр боковика: ${notChoppy ? "пройден" : "отклонено"}, efficiency ${efficiency.toFixed(2)}`,
+      "Только закрытые 15-секундные свечи; экспирация сигнала 15 секунд."
     ];
-    return signal(id, context, direction, direction === "WAIT" ? 0 : 68, reasons, direction === "WAIT" ? null : 30);
+    return signal(id, context, direction, direction === "WAIT" ? 0 : 72, reasons, direction === "WAIT" ? null : 15);
   }
 
   if (engineId === "ema-trend") {

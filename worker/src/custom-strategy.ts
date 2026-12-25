@@ -520,7 +520,7 @@ function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null;re
     const state=ind==="stochastic"?stochasticCandleState(candles,p):stochasticState(rsiSeries(values,p),3);
     if(!state)return result("WAIT",false,"OSCILLATOR_HISTORY");const [lo,hi]=thresholds(rule.value,20,80);
     if(op==="above")return filter(state.k>numericValue(rule.value,50));if(op==="below")return filter(state.k<numericValue(rule.value,50));
-    if(op==="levelCross"){const params=rule.params?parseRuleParams(rule.params):null,buyMaxK=Math.max(lo,Math.min(100,Number(params?.buyMaxK)||30)),sellMinK=Math.min(hi,Math.max(0,Number(params?.sellMinK)||70)),buy=state.previousK<=lo&&state.k>lo&&state.k<=buyMaxK,sell=state.previousK>=hi&&state.k<hi&&state.k>=sellMinK;return result(buy?"CALL":sell?"PUT":"WAIT",buy||sell,"STOCHASTIC_LEVEL_CROSS_BOUNDED");}
+    if(op==="levelCross"){const params=rule.params?parseRuleParams(rule.params):null,buyMaxK=Math.max(lo,Math.min(100,Number(params?.buyMaxK)||30)),sellMinK=Math.min(hi,Math.max(0,Number(params?.sellMinK)||70)),buy=state.previousK<=lo&&state.k>lo&&state.k<=buyMaxK,sell=state.previousK>=hi&&state.k<hi&&state.k>=sellMinK,direction:Direction=buy?"CALL":sell?"PUT":"WAIT";return result(direction,buy||sell,`STOCHASTIC_LEVEL_CROSS_BOUNDED prevK=${state.previousK.toFixed(2)} currentK=${state.k.toFixed(2)} buyMaxK=${buyMaxK} sellMinK=${sellMinK}`);}
     if(op==="levelCrossUp")return result(state.previousK<=lo&&state.k>lo?"CALL":"WAIT",state.previousK<=lo&&state.k>lo,"STOCHASTIC_CROSSED_ABOVE_OVERSOLD");
     if(op==="levelCrossDown")return result(state.previousK>=hi&&state.k<hi?"PUT":"WAIT",state.previousK>=hi&&state.k<hi,"STOCHASTIC_CROSSED_BELOW_OVERBOUGHT");
     if(op==="crossUp"||op==="crossDown"){const d=crossover(state.k,state.d,state.previousK,state.previousD);return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);}
@@ -769,9 +769,9 @@ function patternMatch(pattern:string,candles:Candle[],settings:Record<string,unk
 
 export function selectCustomStrategyCandles(candles:Candle[],offset:number):Candle[]|null{
   if(![0,-1,-2].includes(offset))return null;
-  const closed=candles.filter(c=>c.isClosed);
-  // UI contract from the extension: 0=current, -1=latest closed, -2=previous closed.
-  // Until a current candle is confirmed, 0 safely evaluates the latest closed candle.
+  const closed=candles.filter(c=>c.isClosed),forming=candles.filter(c=>!c.isClosed);
+  // 0=current uses the live forming candle when available; fall back to latest closed only if feed has no live candle.
+  if(offset===0)return forming.length?[...closed,forming[forming.length-1]]:closed;
   if(offset===-2)return closed.slice(0,Math.max(0,closed.length-1));
   return closed;
 }

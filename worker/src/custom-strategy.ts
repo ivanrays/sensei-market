@@ -190,7 +190,7 @@ function paramsCompatible(rule:Rule,params:Record<string,string>):boolean{
   if(indicator==="orderBlock"){expected.lookback="80";expected.mitigation="true";}
   if(indicator==="marketRegime"){expected.trendMin="60";expected.rangeMax="40";}
 
-  if(indicator==="stochastic"){const nums=String(rule.value||"20 / 80").match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[20,80];expected.k=period;expected.d="3";expected.smooth="3";expected.buyBelow=String(nums[0]??20);expected.sellAbove=String(nums[1]??80);}
+  if(indicator==="stochastic"){const nums=String(rule.value||"20 / 80").match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[20,80];expected.k=period;expected.d="3";expected.smooth="3";expected.buyBelow=String(nums[0]??20);expected.sellAbove=String(nums[1]??80);expected.buyMaxK="30";expected.sellMinK="70";}
   if(indicator==="stochRsi"){expected.rsi=period;expected.k="3";expected.d="3";}
   if(indicator==="mfi")expected.period=period;
   if(indicator==="macd"){expected.fast="12";expected.slow="26";expected.signal="9";}
@@ -520,7 +520,7 @@ function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null;re
     const state=ind==="stochastic"?stochasticCandleState(candles,p):stochasticState(rsiSeries(values,p),3);
     if(!state)return result("WAIT",false,"OSCILLATOR_HISTORY");const [lo,hi]=thresholds(rule.value,20,80);
     if(op==="above")return filter(state.k>numericValue(rule.value,50));if(op==="below")return filter(state.k<numericValue(rule.value,50));
-    if(op==="levelCross")return result(state.previousK<=lo&&state.k>lo?"CALL":state.previousK>=hi&&state.k<hi?"PUT":"WAIT",state.previousK<=lo&&state.k>lo||state.previousK>=hi&&state.k<hi,"STOCHASTIC_LEVEL_CROSS");
+    if(op==="levelCross"){const params=rule.params?parseRuleParams(rule.params):null,buyMaxK=Math.max(lo,Math.min(100,Number(params?.buyMaxK)||30)),sellMinK=Math.min(hi,Math.max(0,Number(params?.sellMinK)||70)),buy=state.previousK<=lo&&state.k>lo&&state.k<=buyMaxK,sell=state.previousK>=hi&&state.k<hi&&state.k>=sellMinK;return result(buy?"CALL":sell?"PUT":"WAIT",buy||sell,"STOCHASTIC_LEVEL_CROSS_BOUNDED");}
     if(op==="levelCrossUp")return result(state.previousK<=lo&&state.k>lo?"CALL":"WAIT",state.previousK<=lo&&state.k>lo,"STOCHASTIC_CROSSED_ABOVE_OVERSOLD");
     if(op==="levelCrossDown")return result(state.previousK>=hi&&state.k<hi?"PUT":"WAIT",state.previousK>=hi&&state.k<hi,"STOCHASTIC_CROSSED_BELOW_OVERBOUGHT");
     if(op==="crossUp"||op==="crossDown"){const d=crossover(state.k,state.d,state.previousK,state.previousD);return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);}

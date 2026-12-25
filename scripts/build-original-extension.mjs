@@ -154,6 +154,10 @@ dashboard = dashboard.replace(
   '<option value="settings">Настройки</option></select>',
   '<option value="settings">Настройки</option><option value="premium">Premium</option><option value="referral">Рефералы</option></select>'
 );
+dashboard = replaceRequired(dashboard,
+  '<button data-preset="heiken">Heiken + Keltner</button>',
+  '<button data-preset="heiken">Heiken + Keltner</button><button data-preset="otcSmaStoch">OTC SMA 50 + Stochastic</button>',
+  "OTC SMA50 stochastic preset button");
 write("dashboard.html", dashboard);
 
 let dashboardJs = read("dashboard.js");
@@ -176,6 +180,22 @@ dashboardJs = replaceRequired(dashboardJs,
   "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (в разработке)', icon: 'AI', color: 'gold', description: 'Отдельная AI-стратегия: LSTM при наличии обученной модели или многосигнальный ensemble по тренду, импульсу, уровням, волатильности и тикам.', badge: 'AI · PREMIUM', ai: true, premium: true, implemented: true, engineReady: true }",
   "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (недоступно)', icon: 'AI', color: 'gold', description: 'AI-модель не входит в исходный архив и пока не подключена к серверу SENSEI. Эта стратегия отключена.', badge: 'AI · В РАЗРАБОТКЕ', ai: true, premium: true, implemented: false, engineReady: false }",
   "unavailable AI strategy must not appear executable");
+dashboardJs = replaceRequired(dashboardJs,
+  "  sma: ['above','below','crossUp','crossDown','rising','falling'],",
+  "  sma: ['above','below','trend','crossUp','crossDown','rising','falling'],",
+  "SMA trend operator in builder");
+dashboardJs = replaceRequired(dashboardJs,
+  "  stochastic: ['signal','crossUp','crossDown','turnsUp','turnsDown'],",
+  "  stochastic: ['signal','crossUp','crossDown','levelCross','turnsUp','turnsDown'],",
+  "stochastic level cross operator in builder");
+dashboardJs = replaceRequired(dashboardJs,
+  "  turnsUp: 'разворачивается вверх',\n  turnsDown: 'разворачивается вниз',",
+  "  turnsUp: 'разворачивается вверх',\n  turnsDown: 'разворачивается вниз',\n  trend: 'цена относительно SMA (BUY выше / SELL ниже)',\n  levelCross: 'пересечение уровней 20/80',",
+  "operator labels for OTC strategy");
+dashboardJs = replaceRequired(dashboardJs,
+  "  otc: {\n    name: 'OTC Fast', logic: 'score', direction: 'both', confirmations: 2, mtf: '2x', regime: 'any',\n    timeframe: 15, expiration: 30, marketType: 'otc', minPayout: 70, volatility: 'any',\n    rules: [\n      { indicator: 'ema', operator: 'crossUp', value: 'EMA 13', period: 5, weight: 2, timeframe: 'current' },\n      { indicator: 'rsi', operator: 'signal', value: '45 / 55', period: 7, weight: 1, timeframe: 'current' },\n      { indicator: 'candlePattern', operator: 'signal', value: 'impulse', period: 3, weight: 2, timeframe: 'current' }\n    ]\n  },",
+  "  otc: {\n    name: 'OTC Fast', logic: 'score', direction: 'both', confirmations: 2, mtf: '2x', regime: 'any',\n    timeframe: 15, expiration: 30, marketType: 'otc', minPayout: 70, volatility: 'any',\n    rules: [\n      { indicator: 'ema', operator: 'crossUp', value: 'EMA 13', period: 5, weight: 2, timeframe: 'current' },\n      { indicator: 'rsi', operator: 'signal', value: '45 / 55', period: 7, weight: 1, timeframe: 'current' },\n      { indicator: 'candlePattern', operator: 'signal', value: 'impulse', period: 3, weight: 2, timeframe: 'current' }\n    ]\n  },\n  otcSmaStoch: {\n    name: 'OTC SMA 50 + Stochastic 20/80', logic: 'all', direction: 'both', confirmations: 2, mtf: 'off', regime: 'any',\n    timeframe: 60, candleOffset: -1, expiration: 60, marketType: 'otc', volatility: 'any',\n    rules: [\n      { indicator: 'sma', operator: 'trend', value: 'SMA 50', period: 50, weight: 1, timeframe: 'current', params: 'period=50' },\n      { indicator: 'stochastic', operator: 'levelCross', value: '20 / 80', period: 14, weight: 1, timeframe: 'current', params: 'k=14, d=3, smooth=3, buyBelow=20, sellAbove=80' }\n    ]\n  },",
+  "OTC SMA50 stochastic preset");
 write("dashboard.js", dashboardJs);
 
 // Replace old vendor legal-page links in visible UI with the SENSEI notice.

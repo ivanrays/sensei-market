@@ -620,6 +620,16 @@ function globalFilters(config:Config,candles:Candle[]):{pass:boolean;reason:stri
   }
   return {pass:true,reason:null};
 }
+function passesTrendEfficiencyFilter(candles:Candle[]):boolean{
+  const sample=candles.slice(-21);
+  if(sample.length<21)return false;
+  let travelled=0;
+  for(let i=1;i<sample.length;i++)travelled+=Math.abs(sample[i].close-sample[i-1].close);
+  if(travelled<=0)return false;
+  const net=Math.abs(sample[sample.length-1].close-sample[0].close);
+  // Kaufman-style efficiency ratio rejects choppy back-and-forth price action.
+  return net/travelled>=0.25;
+}
 function patternMatch(pattern:string,candles:Candle[],settings:Record<string,unknown>={}):{matched:boolean;direction:Direction}{
   if(candles.length<3)return {matched:false,direction:"WAIT"};
   const a=candles[candles.length-2],b=candles[candles.length-1],p=candles[candles.length-3];
@@ -767,7 +777,7 @@ export function selectCustomStrategyCandles(candles:Candle[],offset:number):Cand
 }
 
 export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:string;timeframe:Timeframe;candles:Candle[];now?:number;payout?:number|null;brokerClockOffsetSec?:number}):StrategySignal{
-  const config=(raw&&typeof raw==="object"?raw:{}) as Config,support=customStrategyEngineSupport(raw),closedCandles=context.candles.filter(c=>c.isClosed),candles=closedCandles,last=closedCandles[closedCandles.length-1];
+  const config=(raw&&typeof raw==="object"?raw:{}) as Config,support=customStrategyEngineSupport(raw),closedCandles=context.candles.filter(c=>c.isClosed),formingCandles=context.candles.filter(c=>!c.isClosed),useForming=String(config.entryMode||"closed")==="forming"&&formingCandles.length>0,candles=useForming?[...closedCandles,...formingCandles.slice(-1)]:closedCandles,last=candles[candles.length-1];
   const empty=(reason:string):StrategySignal=>({strategyId:id,symbol:context.symbol,direction:"WAIT",score:0,chartTimeframe:context.timeframe,suggestedExpirySeconds:null,reasons:[reason],evaluatedAt:context.now??Date.now(),dataThrough:last?.timestamp??0});
   if(!support.supported)return empty(support.reason||"CUSTOM_STRATEGY_UNSUPPORTED");
   const now=new Date((context.now??Date.now())+(Number(context.brokerClockOffsetSec)||0)*1000);
@@ -786,6 +796,7 @@ export function evaluateCustomStrategy(id:string,raw:unknown,context:{symbol:str
   const largestRatio=Math.max(1,...requiredTargets.map(target=>target/baseSeconds));
   const minimum=Math.max(20,...config.rules!.map(r=>periodOf(r)+2),Math.ceil(20*largestRatio));
   if(closedCandles.length<minimum)return empty("CUSTOM_STRATEGY_HISTORY_REQUIRED:"+minimum);
+  if(config.avoidChop===true&&!passesTrendEfficiencyFilter(candles))return empty("OTC_CHOP_FILTER_REJECTED");
   const filters=globalFilters(config,candles);if(!filters.pass)return empty(filters.reason||"GLOBAL_FILTER_REJECTED");
   if(String(config.mtf||"off")!=="off"){
     const mtfSeconds=strategyTargetSeconds(config.mtf,baseSeconds),higher=resampleCandles(closedCandles,baseSeconds,mtfSeconds);

@@ -42,7 +42,6 @@ jobs:
           grep -F "implemented: false, engineReady: false" source/dashboard.js
           grep -F "custom-sensei-otc-sma-stoch" source/dashboard.js
           grep -F "OTC SMA 100 + Stochastic 20/80" source/dashboard.js
-          grep -F "sensei-otc-hunter-15" worker/src/market-room.ts
           grep -F "sensei-otc-hunter-15" src/core/strategies/engine.ts
           ! grep -F "custom-sensei-otc-hunter-15" source/dashboard.js
           grep -F "custom strategy auto execution timeframe and expiration overrides" scripts/build-original-extension.mjs

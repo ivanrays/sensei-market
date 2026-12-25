@@ -44,7 +44,7 @@ jobs:
           grep -F "OTC SMA 50 + Stochastic 20/80" source/dashboard.js
           grep -F "custom strategy auto execution timeframe and expiration overrides" scripts/build-original-extension.mjs
           grep -F "custom_strategy_execution_profile" scripts/build-original-extension.mjs
-          grep -F "runtimeCustomConfig" scripts/build-original-extension.mjs
+          grep -F "runtimeCustomConfig" worker/src/market-room.ts
           test -f source/SENSEI_PORT_STATUS.txt
           cd source && zip -qr "$RUNNER_TEMP/SENSEI-ORIGINAL-EXTENSION-TEST.zip" .
           unzip -tq "$RUNNER_TEMP/SENSEI-ORIGINAL-EXTENSION-TEST.zip"

@@ -52,6 +52,54 @@ describe("custom strategy engine", () => {
 
 
 
+  it("generates OTC BUY only when price is above SMA 50 and stochastic crosses up through 20", () => {
+    const candles: Candle[] = Array.from({ length: 55 }, (_, i) => {
+      const close = i < 52 ? 0.2 : [0.1, 0.15, 0.4][i - 52];
+      return {
+        symbol: "EURUSD_otc", timeframe: "1m", timestamp: 1_700_000_000_000 + i * 60_000,
+        open: close, high: 1, low: 0, close, volume: 10, tickCount: 8, isClosed: true
+      };
+    });
+    const config = {
+      timeframe: 60, expiration: 60, marketType: "otc", direction: "both",
+      logic: "all", confirmations: 2,
+      rules: [
+        { indicator: "sma", operator: "above", period: 50, weight: 1, timeframe: "current" },
+        { indicator: "stochastic", operator: "levelCrossUp", value: "20 / 80", period: 14, weight: 1, timeframe: "current" }
+      ]
+    };
+    expect(customStrategyEngineSupport(config).supported).toBe(true);
+    const result = evaluateCustomStrategy("otc-sma-stoch-buy", config, {
+      symbol: "EURUSD_otc", timeframe: "1m", candles, now: 1_700_000_000_000
+    });
+    expect(result.direction).toBe("CALL");
+    expect(result.suggestedExpirySeconds).toBe(60);
+  });
+
+  it("generates OTC SELL only when price is below SMA 50 and stochastic crosses down through 80", () => {
+    const candles: Candle[] = Array.from({ length: 55 }, (_, i) => {
+      const close = i < 52 ? 0.8 : [0.9, 0.85, 0.6][i - 52];
+      return {
+        symbol: "EURUSD_otc", timeframe: "1m", timestamp: 1_700_000_000_000 + i * 60_000,
+        open: close, high: 1, low: 0, close, volume: 10, tickCount: 8, isClosed: true
+      };
+    });
+    const config = {
+      timeframe: 60, expiration: 120, marketType: "otc", direction: "both",
+      logic: "all", confirmations: 2,
+      rules: [
+        { indicator: "sma", operator: "below", period: 50, weight: 1, timeframe: "current" },
+        { indicator: "stochastic", operator: "levelCrossDown", value: "20 / 80", period: 14, weight: 1, timeframe: "current" }
+      ]
+    };
+    expect(customStrategyEngineSupport(config).supported).toBe(true);
+    const result = evaluateCustomStrategy("otc-sma-stoch-sell", config, {
+      symbol: "EURUSD_otc", timeframe: "1m", candles, now: 1_700_000_000_000
+    });
+    expect(result.direction).toBe("PUT");
+    expect(result.suggestedExpirySeconds).toBe(120);
+  });
+
   it("ignores an unfinished candle so custom signals use closed chart data only", () => {
     const config = {
       timeframe: 60, expiration: 60, logic: "score", confirmations: 1,

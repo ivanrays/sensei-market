@@ -79,9 +79,9 @@ describe("custom strategy engine", () => {
     expect(result.reasons).toContain("OTC_CHOP_FILTER_REJECTED");
   });
 
-  it("generates OTC BUY only when price is above SMA 50 and stochastic crosses up through 20", () => {
-    const candles: Candle[] = Array.from({ length: 55 }, (_, i) => {
-      const close = i < 52 ? 0.2 : [0.1, 0.15, 0.4][i - 52];
+  it("generates OTC BUY only above SMA 100 on a bounded cross up through 20", () => {
+    const candles: Candle[] = Array.from({ length: 105 }, (_, i) => {
+      const close = i < 102 ? 0.2 : [0.1, 0.15, 0.4][i - 102];
       return {
         symbol: "EURUSD_otc", timeframe: "1m", timestamp: 1_700_000_000_000 + i * 60_000,
         open: close, high: 1, low: 0, close, volume: 10, tickCount: 8, isClosed: true
@@ -91,8 +91,8 @@ describe("custom strategy engine", () => {
       timeframe: 60, expiration: 60, marketType: "otc", direction: "both",
       logic: "all", confirmations: 2,
       rules: [
-        { indicator: "sma", operator: "trend", period: 50, weight: 1, timeframe: "current" },
-        { indicator: "stochastic", operator: "levelCross", value: "20 / 80", period: 14, weight: 1, timeframe: "current" }
+        { indicator: "sma", operator: "trend", value: "SMA 100", period: 100, weight: 1, timeframe: "current", params: "period=100" },
+        { indicator: "stochastic", operator: "levelCross", value: "20 / 80", period: 14, weight: 1, timeframe: "current", params: "k=14, d=3, smooth=3, buyBelow=20, sellAbove=80, buyMaxK=30, sellMinK=70" }
       ]
     };
     expect(customStrategyEngineSupport(config).supported).toBe(true);
@@ -103,9 +103,9 @@ describe("custom strategy engine", () => {
     expect(result.suggestedExpirySeconds).toBe(60);
   });
 
-  it("generates OTC SELL only when price is below SMA 50 and stochastic crosses down through 80", () => {
-    const candles: Candle[] = Array.from({ length: 55 }, (_, i) => {
-      const close = i < 52 ? 0.8 : [0.9, 0.85, 0.6][i - 52];
+  it("generates OTC SELL only below SMA 100 on a bounded cross down through 80", () => {
+    const candles: Candle[] = Array.from({ length: 105 }, (_, i) => {
+      const close = i < 102 ? 0.8 : [0.9, 0.85, 0.6][i - 102];
       return {
         symbol: "EURUSD_otc", timeframe: "1m", timestamp: 1_700_000_000_000 + i * 60_000,
         open: close, high: 1, low: 0, close, volume: 10, tickCount: 8, isClosed: true
@@ -115,8 +115,8 @@ describe("custom strategy engine", () => {
       timeframe: 60, expiration: 120, marketType: "otc", direction: "both",
       logic: "all", confirmations: 2,
       rules: [
-        { indicator: "sma", operator: "trend", period: 50, weight: 1, timeframe: "current" },
-        { indicator: "stochastic", operator: "levelCross", value: "20 / 80", period: 14, weight: 1, timeframe: "current" }
+        { indicator: "sma", operator: "trend", value: "SMA 100", period: 100, weight: 1, timeframe: "current", params: "period=100" },
+        { indicator: "stochastic", operator: "levelCross", value: "20 / 80", period: 14, weight: 1, timeframe: "current", params: "k=14, d=3, smooth=3, buyBelow=20, sellAbove=80, buyMaxK=30, sellMinK=70" }
       ]
     };
     expect(customStrategyEngineSupport(config).supported).toBe(true);
@@ -125,6 +125,32 @@ describe("custom strategy engine", () => {
     });
     expect(result.direction).toBe("PUT");
     expect(result.suggestedExpirySeconds).toBe(120);
+  });
+
+  it("rejects late OTC stochastic entries after the 20/80 level has already overshot", () => {
+    const make = (base: number, tail: number[]) => Array.from({ length: 105 }, (_, i) => {
+      const close = i < 102 ? base : tail[i - 102];
+      return {
+        symbol: "EURUSD_otc", timeframe: "1m", timestamp: 1_700_000_000_000 + i * 60_000,
+        open: close, high: 1, low: 0, close, volume: 10, tickCount: 8, isClosed: true
+      };
+    });
+    const config = {
+      timeframe: 60, expiration: 60, marketType: "otc", direction: "both",
+      logic: "all", confirmations: 2,
+      rules: [
+        { indicator: "sma", operator: "trend", value: "SMA 100", period: 100, weight: 1, timeframe: "current", params: "period=100" },
+        { indicator: "stochastic", operator: "levelCross", value: "20 / 80", period: 14, weight: 1, timeframe: "current", params: "k=14, d=3, smooth=3, buyBelow=20, sellAbove=80, buyMaxK=30, sellMinK=70" }
+      ]
+    };
+    const lateBuy = evaluateCustomStrategy("otc-late-buy", config, {
+      symbol: "EURUSD_otc", timeframe: "1m", candles: make(0.2, [0.1, 0.1, 0.9]), now: 1_700_000_000_000
+    });
+    const lateSell = evaluateCustomStrategy("otc-late-sell", config, {
+      symbol: "EURUSD_otc", timeframe: "1m", candles: make(0.8, [0.9, 0.9, 0.1]), now: 1_700_000_000_000
+    });
+    expect(lateBuy.direction).toBe("WAIT");
+    expect(lateSell.direction).toBe("WAIT");
   });
 
   it("ignores an unfinished candle so custom signals use closed chart data only", () => {

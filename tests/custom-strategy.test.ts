@@ -64,8 +64,8 @@ describe("custom strategy engine", () => {
       timeframe: 60, expiration: 60, marketType: "otc", direction: "both",
       logic: "all", confirmations: 2,
       rules: [
-        { indicator: "sma", operator: "above", period: 50, weight: 1, timeframe: "current" },
-        { indicator: "stochastic", operator: "levelCrossUp", value: "20 / 80", period: 14, weight: 1, timeframe: "current" }
+        { indicator: "sma", operator: "trend", period: 50, weight: 1, timeframe: "current" },
+        { indicator: "stochastic", operator: "levelCross", value: "20 / 80", period: 14, weight: 1, timeframe: "current" }
       ]
     };
     expect(customStrategyEngineSupport(config).supported).toBe(true);
@@ -88,8 +88,8 @@ describe("custom strategy engine", () => {
       timeframe: 60, expiration: 120, marketType: "otc", direction: "both",
       logic: "all", confirmations: 2,
       rules: [
-        { indicator: "sma", operator: "below", period: 50, weight: 1, timeframe: "current" },
-        { indicator: "stochastic", operator: "levelCrossDown", value: "20 / 80", period: 14, weight: 1, timeframe: "current" }
+        { indicator: "sma", operator: "trend", period: 50, weight: 1, timeframe: "current" },
+        { indicator: "stochastic", operator: "levelCross", value: "20 / 80", period: 14, weight: 1, timeframe: "current" }
       ]
     };
     expect(customStrategyEngineSupport(config).supported).toBe(true);

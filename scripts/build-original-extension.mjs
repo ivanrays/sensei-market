@@ -226,7 +226,7 @@ dashboardJs = replaceRequired(dashboardJs,
         rules: [
           { indicator: 'ema', operator: 'trend', value: 'EMA 9', period: 9, weight: 1, timeframe: 'current' },
           { indicator: 'ema', operator: 'trend', value: 'EMA 21', period: 21, weight: 1, timeframe: 'current' },
-          { indicator: 'stochastic', operator: 'crossUp', value: 'Stochastic 8,3,3', period: 8, weight: 1, timeframe: 'current', params: 'k=8, d=3, smooth=3' },
+          { indicator: 'stochastic', operator: 'signal', value: 'Stochastic 8,3,3', period: 8, weight: 1, timeframe: 'current', params: 'k=8, d=3, smooth=3' },
           { indicator: 'adx', operator: 'above', value: '14', period: 14, weight: 1, timeframe: 'current', signalMode: 'filterOnly' }
         ]
       };

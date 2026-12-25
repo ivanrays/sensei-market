@@ -191,7 +191,7 @@ describe("SENSEI OTC HUNTER 15", () => {
     const history = Array.from({ length: 30 }, (_, i) => candle15(i, 1 + i * 0.0001, 1.001 + i * 0.0001, 0.999 + i * 0.0001, 1.0005 + i * 0.0001));
     const result = evaluateStrategy("sensei-otc-hunter-15", { symbol: "EURUSD_otc", timeframe: "15s", candles: history });
     expect(result.direction).toBe("WAIT");
-    expect(result.reasons.join(" ")).toContain("не менее 45");
+    expect(result.reasons.join(" ")).toContain("нужно 45");
   });
 });
 

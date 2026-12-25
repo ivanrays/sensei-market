@@ -14,17 +14,17 @@ function risingCandles(count = 40): Candle[] {
 }
 
 describe("custom strategy candle selection", () => {
-  it("matches the builder candle modes: current fallback, latest closed, previous closed", () => {
+  it("uses the live forming candle for current mode and closed candles for historical modes", () => {
     const history = risingCandles();
     const live = { ...history[history.length - 1], timestamp: history[history.length - 1].timestamp + 60_000, isClosed: false };
     const source = [...history, live];
-    // Current mode is evaluated on confirmed data until the live candle closes.
-    expect(selectCustomStrategyCandles(source, 0)).toHaveLength(40);
+    // Current mode must use the live candle as soon as the feed provides it.
+    expect(selectCustomStrategyCandles(source, 0)).toHaveLength(41);
     // -1 means the latest closed candle, not one candle earlier.
     expect(selectCustomStrategyCandles(source, -1)).toHaveLength(40);
     // -2 means the previous closed candle.
     expect(selectCustomStrategyCandles(source, -2)).toHaveLength(39);
-    expect(selectCustomStrategyCandles(source, 0)?.at(-1)?.timestamp).toBe(history[39].timestamp);
+    expect(selectCustomStrategyCandles(source, 0)?.at(-1)?.timestamp).toBe(live.timestamp);
     expect(selectCustomStrategyCandles(source, -1)?.at(-1)?.timestamp).toBe(history[39].timestamp);
     expect(selectCustomStrategyCandles(source, -2)?.at(-1)?.timestamp).toBe(history[38].timestamp);
   });

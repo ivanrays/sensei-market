@@ -16,6 +16,7 @@ export const STRATEGIES: StrategyDefinition[] = [
   { id: "builtin-pattern", name: "Pattern Pulse (SENSEI momentum adaptation)", category: "momentum", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m"], defaultExpirySeconds: [5, 15, 30], minimumCandles: 35 },
   { id: "builtin-lab-compression", name: "Volatility Compression (SENSEI Bollinger adaptation)", category: "breakout", supportedTimeframes: ["30s", "1m", "5m"], defaultExpirySeconds: [30, 60, 300], minimumCandles: 25 },
   { id: "builtin-lab-rejection", name: "Range Rejection (SENSEI levels adaptation)", category: "levels", supportedTimeframes: ["30s", "1m", "5m"], defaultExpirySeconds: [30, 60, 300], minimumCandles: 35 },
+  { id: "sensei-otc-hunter-15", name: "SENSEI OTC HUNTER 15", category: "momentum", supportedTimeframes: ["15s"], defaultExpirySeconds: [15, 30, 45], minimumCandles: 35 },
 ];
 
 const STRATEGY_ENGINE_ALIAS: Record<string, string> = {
@@ -91,6 +92,41 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
   }
   if (candles.length < definition.minimumCandles) {
     return signal(id, context, "WAIT", 0, [`Недостаточно закрытых свечей: нужно ${definition.minimumCandles}, получено ${candles.length}.`], null);
+  }
+
+  if (id === "sensei-otc-hunter-15") {
+    if (!/OTC/i.test(context.symbol)) return signal(id, context, "WAIT", 0, ["HUNTER 15 работает только с OTC-парами."], null);
+    const fast = ema(closes, 9);
+    const slow = ema(closes, 21);
+    const sample = candles.slice(-22);
+    if (fast === null || slow === null || sample.length < 22) return signal(id, context, "WAIT", 0, ["Недостаточно данных для EMA/Stochastic."], null);
+    const stochasticK = (index: number) => {
+      const window = candles.slice(Math.max(0, index - 7), index + 1);
+      const highest = Math.max(...window.map((c) => c.high));
+      const lowest = Math.min(...window.map((c) => c.low));
+      return highest === lowest ? 50 : ((candles[index].close - lowest) / (highest - lowest)) * 100;
+    };
+    const prevK = stochasticK(candles.length - 2);
+    const currentK = stochasticK(candles.length - 1);
+    const previousD = (stochasticK(candles.length - 4) + stochasticK(candles.length - 3) + prevK) / 3;
+    const currentD = (stochasticK(candles.length - 3) + prevK + currentK) / 3;
+    const travelled = sample.slice(1).reduce((sum, c, i) => sum + Math.abs(c.close - sample[i].close), 0);
+    const net = Math.abs(sample[sample.length - 1].close - sample[0].close);
+    const efficiency = travelled > 0 ? net / travelled : 0;
+    const upCross = prevK <= previousD && currentK > currentD;
+    const downCross = prevK >= previousD && currentK < currentD;
+    const direction = efficiency >= 0.22 && fast > slow && upCross && currentK >= 25 && currentK <= 80
+      ? "CALL"
+      : efficiency >= 0.22 && fast < slow && downCross && currentK <= 75 && currentK >= 20
+        ? "PUT" : "WAIT";
+    const reasons = [
+      `EMA 9/21: ${fast > slow ? "uptrend" : fast < slow ? "downtrend" : "flat"}`,
+      `Stochastic %K: ${currentK.toFixed(1)}, %D: ${currentD.toFixed(1)}`,
+      `Previous %K: ${prevK.toFixed(1)}`,
+      `Trend efficiency: ${efficiency.toFixed(2)}`,
+      "OTC-only; signal requires EMA alignment, Stochastic crossover and non-choppy movement."
+    ];
+    return signal(id, context, direction, direction === "WAIT" ? 0 : 68, reasons, direction === "WAIT" ? null : 30);
   }
 
   if (engineId === "ema-trend") {

@@ -157,6 +157,44 @@ describe("strategy engine safety", () => {
   });
 });
 
+
+describe("SENSEI OTC HUNTER 15", () => {
+  const candle15 = (index: number, open: number, high: number, low: number, close: number, symbol = "EURUSD_otc"): Candle => ({
+    symbol, timeframe: "15s", timestamp: index * 15_000, open, high, low, close,
+    volume: 1, tickCount: 1, isClosed: true,
+  });
+
+  it("is restricted to OTC symbols and 15-second charts", () => {
+    const history = Array.from({ length: 50 }, (_, i) => candle15(i, 1 + i * 0.0001, 1.001 + i * 0.0001, 0.999 + i * 0.0001, 1.0005 + i * 0.0001));
+    const nonOtc = evaluateStrategy("sensei-otc-hunter-15", { symbol: "EURUSD", timeframe: "15s", candles: history });
+    expect(nonOtc.direction).toBe("WAIT");
+    expect(nonOtc.reasons.join(" ")).toContain("только для OTC");
+    const wrongTimeframe = evaluateStrategy("sensei-otc-hunter-15", { symbol: "EURUSD_otc", timeframe: "1m", candles: history });
+    expect(wrongTimeframe.direction).toBe("WAIT");
+    expect(wrongTimeframe.reasons.join(" ")).toContain("15 секунд");
+  });
+
+  it("rejects sideways alternating OTC candles instead of forcing an entry", () => {
+    const history: Candle[] = [];
+    let price = 1.1;
+    for (let i = 0; i < 55; i += 1) {
+      const open = price;
+      price += i % 2 === 0 ? 0.00001 : -0.00001;
+      history.push(candle15(i, open, Math.max(open, price) + 0.00002, Math.min(open, price) - 0.00002, price));
+    }
+    const result = evaluateStrategy("sensei-otc-hunter-15", { symbol: "EURUSD_otc", timeframe: "15s", candles: history });
+    expect(result.direction).toBe("WAIT");
+    expect(result.reasons.join(" ")).toContain("Фильтр боковика");
+  });
+
+  it("does not claim a signal before the required 45 closed candles", () => {
+    const history = Array.from({ length: 30 }, (_, i) => candle15(i, 1 + i * 0.0001, 1.001 + i * 0.0001, 0.999 + i * 0.0001, 1.0005 + i * 0.0001));
+    const result = evaluateStrategy("sensei-otc-hunter-15", { symbol: "EURUSD_otc", timeframe: "15s", candles: history });
+    expect(result.direction).toBe("WAIT");
+    expect(result.reasons.join(" ")).toContain("не менее 45");
+  });
+});
+
 describe("candle backtest", () => {
   it("uses only past candles and reports payout-aware results", () => {
     const history: Candle[] = [];

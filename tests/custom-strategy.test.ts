@@ -52,6 +52,33 @@ describe("custom strategy engine", () => {
 
 
 
+  it("uses a forming candle only when the strategy explicitly selects early entry mode", () => {
+    const config = {
+      timeframe: 60, expiration: 60, entryMode: "forming", logic: "score", confirmations: 1,
+      rules: [{ indicator: "ema", operator: "above", period: 9, weight: 1, timeframe: "current" }]
+    };
+    const history = risingCandles();
+    const live = { ...history[history.length - 1], timestamp: history[history.length - 1].timestamp + 60_000, open: 1.2, high: 9, low: 0.1, close: 8, isClosed: false };
+    const result = evaluateCustomStrategy("forming-mode-test", config, {
+      symbol: "EURUSD", timeframe: "1m", candles: [...history, live], now: 1_700_000_000_000
+    });
+    expect(result.dataThrough).toBe(live.timestamp);
+  });
+
+  it("rejects sideways OTC price action when the chop filter is enabled", () => {
+    const base = risingCandles(60);
+    const sideways = base.map((c, i) => ({ ...c, close: 1 + (i % 2 ? 0.0001 : -0.0001), open: 1, high: 1.001, low: 0.999 }));
+    const config = {
+      timeframe: 60, expiration: 60, avoidChop: true, logic: "score", confirmations: 1,
+      rules: [{ indicator: "ema", operator: "above", period: 9, weight: 1, timeframe: "current" }]
+    };
+    const result = evaluateCustomStrategy("otc-chop-test", config, {
+      symbol: "EURUSD_otc", timeframe: "1m", candles: sideways, now: 1_700_000_000_000
+    });
+    expect(result.direction).toBe("WAIT");
+    expect(result.reasons).toContain("OTC_CHOP_FILTER_REJECTED");
+  });
+
   it("generates OTC BUY only when price is above SMA 50 and stochastic crosses up through 20", () => {
     const candles: Candle[] = Array.from({ length: 55 }, (_, i) => {
       const close = i < 52 ? 0.2 : [0.1, 0.15, 0.4][i - 52];

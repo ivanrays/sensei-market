@@ -283,18 +283,6 @@ write("page-bridge.js", bridge);
 
 let background = read("background.js");
 
-background = replaceRequired(background,
-  `    if (isConstructor(id)) {
-      if (Number(config?.timeframe) > 0) return normalizeAnalysisPeriodSeconds(config.timeframe, 60);
-      return 60;
-    }`,
-  `    if (isConstructor(id)) {
-      const selectedPeriod = Number(auto.strategyProfiles?.[id]?.period);
-      if (Number.isFinite(selectedPeriod) && selectedPeriod > 0) return normalizeAnalysisPeriodSeconds(selectedPeriod, 60);
-      if (Number(config?.timeframe) > 0) return normalizeAnalysisPeriodSeconds(config.timeframe, 60);
-      return 60;
-    }`,
-  "background custom strategy selected timeframe subscription");
 
 background = replaceRequired(background,
   "2.1.3-account-stake-guard-20261212",

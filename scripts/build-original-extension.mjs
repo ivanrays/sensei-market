@@ -88,7 +88,7 @@ function replaceRequired(source, from, to, label) {
 let server = read("server-client.js");
 server = replaceRequired(server,
   "2.1.3-account-stake-guard-20261212",
-  "2.2.14-sensei-pro-android-20261225",
+  "2.2.15-sensei-pro-android-20261225",
   "server client core build marker must match extension");
 server = replaceRequired(server, "const API_BASE = 'https://api.pockettraderobot.online';", "const API_BASE = '" + apiBase + "';", "API origin");
 server = replaceRequired(server, "const ADMIN_URL = 'https://admin.pockettraderobot.online';", "const ADMIN_URL = '" + apiBase + "';", "admin origin");
@@ -175,7 +175,7 @@ dashboardJs = dashboardJs
   .replaceAll("Premium Pocket TRADE ROBOT", "SENSEI Premium")
   .replaceAll("Pocket TRADE ROBOT AI Analysis", "SENSEI AI Analysis (в разработке)")
   .replaceAll("Pocket TRADE ROBOT", "SENSEI")
-  .replace("2.1.3-account-stake-guard-20261212", "2.2.14-sensei-pro-android-20261225");
+  .replace("2.1.3-account-stake-guard-20261212", "2.2.15-sensei-pro-android-20261225");
 dashboardJs = replaceRequired(dashboardJs,
   "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (в разработке)', icon: 'AI', color: 'gold', description: 'Отдельная AI-стратегия: LSTM при наличии обученной модели или многосигнальный ensemble по тренду, импульсу, уровням, волатильности и тикам.', badge: 'AI · PREMIUM', ai: true, premium: true, implemented: true, engineReady: true }",
   "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (недоступно)', icon: 'AI', color: 'gold', description: 'AI-модель не входит в исходный архив и пока не подключена к серверу SENSEI. Эта стратегия отключена.', badge: 'AI · В РАЗРАБОТКЕ', ai: true, premium: true, implemented: false, engineReady: false }",
@@ -218,8 +218,29 @@ dashboardJs = replaceRequired(dashboardJs,
       };
       if (existingIndex >= 0) items[existingIndex] = { ...items[existingIndex], ...updatedItem };
       else items.unshift(updatedItem);
+      const turboConfig = {
+        name: 'SENSEI OTC HUNTER 15',
+        logic: 'all', direction: 'both', confirmations: 3, mtf: 'off', regime: 'any',
+        trendFilter: 'with', avoidChop: true, entryMode: 'forming',
+        timeframe: 15, candleOffset: 0, expiration: 30, marketType: 'otc', minPayout: 70, volatility: 'any',
+        rules: [
+          { indicator: 'ema', operator: 'trend', value: 'EMA 9', period: 9, weight: 1, timeframe: 'current' },
+          { indicator: 'ema', operator: 'trend', value: 'EMA 21', period: 21, weight: 1, timeframe: 'current' },
+          { indicator: 'stochastic', operator: 'crossUp', value: 'Stochastic 8,3,3', period: 8, weight: 1, timeframe: 'current', params: 'k=8, d=3, smooth=3' },
+          { indicator: 'adx', operator: 'above', value: '14', period: 14, weight: 1, timeframe: 'current', signalMode: 'filterOnly' }
+        ]
+      };
+      const turboIndex = items.findIndex((item) => String(item?.id || item?.strategy_id || '') === 'custom-sensei-otc-hunter-15');
+      const turboItem = {
+        ...turboConfig, id: 'custom-sensei-otc-hunter-15',
+        title: turboConfig.name,
+        description: 'OTC only / 15s candles. Trend continuation after a pullback: price aligned with EMA 9 and EMA 21, Stochastic 8,3,3 cross, ADX above 14, chop filter. Default expiry 30s; adjustable independently.',
+        serverSaved: true, custom: true, config: turboConfig
+      };
+      if (turboIndex >= 0) items[turboIndex] = { ...items[turboIndex], ...turboItem };
+      else items.unshift(turboItem);
       return items;
-    })()`,
+    })(),
   "inject OTC SMA Stochastic into the primary strategy catalog");
 
 dashboardJs = replaceRequired(dashboardJs,
@@ -287,7 +308,7 @@ let background = read("background.js");
 
 background = replaceRequired(background,
   "2.1.3-account-stake-guard-20261212",
-  "2.2.14-sensei-pro-android-20261225",
+  "2.2.15-sensei-pro-android-20261225",
   "background core build marker must match content bridge");
 background = background.replace("Dedicated read-only candle bridge. The current Caddy configuration uses\n// cache.pockettraderobot.online; the historical \"cashe\" hostname remains a fallback.", "SENSEI build disables the original third-party candle bridge.");
 background = replaceRequired(background,
@@ -360,7 +381,7 @@ content = replaceRequired(content,
   "third-party candle cache client");
 content = replaceRequired(content,
   "const PT_CONTENT_BUILD_ID = '2.1.3-account-stake-guard-20261212';",
-  "const PT_CONTENT_BUILD_ID = '2.2.14-sensei-pro-android-20261225';",
+  "const PT_CONTENT_BUILD_ID = '2.2.15-sensei-pro-android-20261225';",
   "content bridge build marker");
 content = replaceRequired(content,
   "              autoRuntime.lastEngineStatusAt = Date.now();\n              autoRuntime.signalSocketStatus = 'online';\n              autoRuntime.signalSocketStatusAt = Date.now();",
@@ -369,7 +390,7 @@ content = replaceRequired(content,
 write("content.js", content);
 
 const manifest = JSON.parse(read("manifest.json"));
-manifest.version = "2.2.14";
+manifest.version = "2.2.15";
 delete manifest.update_url;
 delete manifest.key;
 manifest.name = "SENSEI Pocket Terminal";

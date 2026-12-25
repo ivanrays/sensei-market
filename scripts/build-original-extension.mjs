@@ -196,6 +196,30 @@ dashboardJs = replaceRequired(dashboardJs,
   "  otc: {\n    name: 'OTC Fast', logic: 'score', direction: 'both', confirmations: 2, mtf: '2x', regime: 'any',\n    timeframe: 15, expiration: 30, marketType: 'otc', minPayout: 70, volatility: 'any',\n    rules: [\n      { indicator: 'ema', operator: 'crossUp', value: 'EMA 13', period: 5, weight: 2, timeframe: 'current' },\n      { indicator: 'rsi', operator: 'signal', value: '45 / 55', period: 7, weight: 1, timeframe: 'current' },\n      { indicator: 'candlePattern', operator: 'signal', value: 'impulse', period: 3, weight: 2, timeframe: 'current' }\n    ]\n  },",
   "  otc: {\n    name: 'OTC Fast', logic: 'score', direction: 'both', confirmations: 2, mtf: '2x', regime: 'any',\n    timeframe: 15, expiration: 30, marketType: 'otc', minPayout: 70, volatility: 'any',\n    rules: [\n      { indicator: 'ema', operator: 'crossUp', value: 'EMA 13', period: 5, weight: 2, timeframe: 'current' },\n      { indicator: 'rsi', operator: 'signal', value: '45 / 55', period: 7, weight: 1, timeframe: 'current' },\n      { indicator: 'candlePattern', operator: 'signal', value: 'impulse', period: 3, weight: 2, timeframe: 'current' }\n    ]\n  },\n  otcSmaStoch: {\n    name: 'OTC SMA 50 + Stochastic 20/80', logic: 'all', direction: 'both', confirmations: 2, mtf: 'off', regime: 'any',\n    timeframe: 60, candleOffset: -1, expiration: 60, marketType: 'otc', volatility: 'any',\n    rules: [\n      { indicator: 'sma', operator: 'trend', value: 'SMA 50', period: 50, weight: 1, timeframe: 'current', params: 'period=50' },\n      { indicator: 'stochastic', operator: 'levelCross', value: '20 / 80', period: 14, weight: 1, timeframe: 'current', params: 'k=14, d=3, smooth=3, buyBelow=20, sellAbove=80' }\n    ]\n  },",
   "OTC SMA50 stochastic preset");
+dashboardJs = replaceRequired(dashboardJs,
+  "    builderStrategies: (Array.isArray(incoming.builderStrategies) ? incoming.builderStrategies : [...base.builderStrategies]).map(migrateCustomStrategyExpirationItem)",
+  `    builderStrategies: (() => {
+      const items = (Array.isArray(incoming.builderStrategies) ? incoming.builderStrategies : [...base.builderStrategies]).map(migrateCustomStrategyExpirationItem);
+      if (!items.some((item) => String(item?.id || item?.strategy_id || '') === 'custom-sensei-otc-sma-stoch')) {
+        const config = {
+          name: 'OTC SMA 50 + Stochastic 20/80',
+          logic: 'all', direction: 'both', confirmations: 2, mtf: 'off', regime: 'any',
+          timeframe: 60, candleOffset: -1, expiration: 60, marketType: 'otc', volatility: 'any',
+          rules: [
+            { indicator: 'sma', operator: 'trend', value: 'SMA 50', period: 50, weight: 1, timeframe: 'current', params: 'period=50' },
+            { indicator: 'stochastic', operator: 'levelCross', value: '20 / 80', period: 14, weight: 1, timeframe: 'current', params: 'k=14, d=3, smooth=3, buyBelow=20, sellAbove=80' }
+          ]
+        };
+        items.unshift({
+          ...config, id: 'custom-sensei-otc-sma-stoch',
+          title: config.name,
+          description: 'OTC: BUY выше SMA 50 при пересечении Stochastic 20 снизу вверх; SELL ниже SMA 50 при пересечении 80 сверху вниз. Подтверждение по закрытой свече.',
+          serverSaved: true, custom: true, config
+        });
+      }
+      return items;
+    })()`,
+  "inject OTC SMA Stochastic into the primary strategy catalog");
 write("dashboard.js", dashboardJs);
 
 // Replace old vendor legal-page links in visible UI with the SENSEI notice.

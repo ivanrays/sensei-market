@@ -723,9 +723,15 @@ export class MarketRoom {
           }
           strategyCandles = selectedCandles;
         }
+        const runtimeStrategyPeriods = snapshot.strategyPeriods && typeof snapshot.strategyPeriods === "object"
+          ? snapshot.strategyPeriods as Record<string, unknown>
+          : state.strategyPeriods;
+        const runtimeCustomConfig = !builtin && custom?.config && typeof custom.config === "object"
+          ? { ...custom.config, timeframe: Number(runtimeStrategyPeriods[strategyId]) || period }
+          : custom?.config;
         const result = builtin
           ? evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() })
-          : evaluateCustomStrategy(strategyId, custom?.config, { symbol: asset, timeframe, candles: strategyCandles, now: Date.now(), payout: Number.isFinite(Number(snapshot.payout)) ? Number(snapshot.payout) : null, brokerClockOffsetSec: Number(snapshot.brokerClockOffsetSec) || 0 });
+          : evaluateCustomStrategy(strategyId, runtimeCustomConfig, { symbol: asset, timeframe, candles: strategyCandles, now: Date.now(), payout: Number.isFinite(Number(snapshot.payout)) ? Number(snapshot.payout) : null, brokerClockOffsetSec: Number(snapshot.brokerClockOffsetSec) || 0 });
         const strategyName = String(builtin?.name || custom?.name || custom?.title || strategyId);
         evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough, reasons: result.reasons });
         const configuredDuration = Number((snapshot.strategyDurations as Record<string, unknown> | undefined)?.[strategyId]);

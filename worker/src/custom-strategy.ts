@@ -521,6 +521,7 @@ function evaluateRule(rule:Rule,candles:Candle[],context:{payout?:number|null;re
     if(!state)return result("WAIT",false,"OSCILLATOR_HISTORY");const [lo,hi]=thresholds(rule.value,20,80);
     if(op==="above")return filter(state.k>numericValue(rule.value,50));if(op==="below")return filter(state.k<numericValue(rule.value,50));
     if(op==="levelCross")return result(state.previousK<=lo&&state.k>lo?"CALL":state.previousK>=hi&&state.k<hi?"PUT":"WAIT",state.previousK<=lo&&state.k>lo||state.previousK>=hi&&state.k<hi,"STOCHASTIC_LEVEL_CROSS");
+    if(op==="levelCross"){const buy=state.previousK<=lo&&state.k>lo;const sell=state.previousK>=hi&&state.k<hi;return result(buy?"CALL":sell?"PUT":"WAIT",buy||sell,buy?"STOCHASTIC_CROSSED_ABOVE_OVERSOLD":sell?"STOCHASTIC_CROSSED_BELOW_OVERBOUGHT":"STOCHASTIC_NO_LEVEL_CROSS");}
     if(op==="levelCrossUp")return result(state.previousK<=lo&&state.k>lo?"CALL":"WAIT",state.previousK<=lo&&state.k>lo,"STOCHASTIC_CROSSED_ABOVE_OVERSOLD");
     if(op==="levelCrossDown")return result(state.previousK>=hi&&state.k<hi?"PUT":"WAIT",state.previousK>=hi&&state.k<hi,"STOCHASTIC_CROSSED_BELOW_OVERBOUGHT");
     if(op==="crossUp"||op==="crossDown"){const d=crossover(state.k,state.d,state.previousK,state.previousD);return result(op==="crossDown"&&d==="CALL"?"WAIT":op==="crossUp"&&d==="PUT"?"WAIT":d);}

@@ -41,7 +41,7 @@ describe("market room session isolation", () => {
 });
 
 
-describe("Pocket Trade Robot historical tick backfill", () => {
+describe("SENSEI historical tick backfill", () => {
   function makeRoom() {
     const values = new Map<string, unknown>();
     const storage = {

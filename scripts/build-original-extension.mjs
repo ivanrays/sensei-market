@@ -250,8 +250,8 @@ dashboardJs = replaceRequired(dashboardJs,
   "read custom execution expiration from selected profile");
 
 dashboardJs = replaceRequired(dashboardJs,
-  "    `Режим счёта: ${diagnosticText(account.mode)}`,\\n    `Баланс: ${diagnosticText(account.balance)} ${diagnosticText(account.currency, '')}`.trim(),",
-  "    `Режим счёта: ${diagnosticText(account.mode)}`,\\n    `Поля авторизации счёта: ${diagnosticListText(account.modeEvidence)}`,\\n    `Поля валюты счёта: ${diagnosticListText(account.currencyEvidence)}`,\\n    `Баланс: ${diagnosticText(account.balance)} ${diagnosticText(account.currency, '')}`.trim(),",
+  "    `Режим счёта: ${diagnosticText(account.mode)}`,\n    `Баланс: ${diagnosticText(account.balance)} ${diagnosticText(account.currency, '')}`.trim(),",
+  "    `Режим счёта: ${diagnosticText(account.mode)}`,\n    `Поля авторизации счёта: ${diagnosticListText(account.modeEvidence)}`,\n    `Поля валюты счёта: ${diagnosticListText(account.currencyEvidence)}`,\n    `Баланс: ${diagnosticText(account.balance)} ${diagnosticText(account.currency, '')}`.trim(),",
   "Gold account diagnostic evidence lines");
 write("dashboard.js", dashboardJs);
 

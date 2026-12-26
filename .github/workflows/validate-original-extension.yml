@@ -3,7 +3,7 @@ name: Validate original MV3 SENSEI port
 
 on:
   push:
-    branches: [pocket-trade-robot-port, sensei-custom-strategy-engine]
+    branches: [pocket-trade-robot-port, sensei-custom-strategy-engine, sensei-account-modes-autotrading]
   pull_request:
     branches: [main, pocket-trade-robot-port]
 
@@ -37,6 +37,10 @@ jobs:
         env:
           SOURCE_DIR: source
         run: node scripts/patch-gold-balance-events.mjs
+      - name: Enable account-bound DEMO, GOLD, and REAL execution modes
+        env:
+          SOURCE_DIR: source
+        run: node scripts/patch-account-modes.mjs
       - name: Syntax and manifest checks
         run: |
           for f in server-client.js page-bridge.js background.js content.js dashboard.js; do node --check "source/$f"; done
@@ -47,13 +51,19 @@ jobs:
           grep -F "function accountEventCurrencyEvidence(event, payload, meta)" source/page-bridge.js
           grep -F "function accountGoldBalanceEvidence(event, payload, meta)" source/page-bridge.js
           grep -F "balance|wallet|gold|account" source/page-bridge.js
-          grep -F "2.2.22-sensei-gold-balance-fix-20261226" source/dashboard.js
+          grep -F "2.2.23-sensei-account-modes-20261226" source/dashboard.js
+          grep -F "getBridgeAccountMode" source/background.js
+          grep -F "accountUid: bridgeState?.account?.uid" source/background.js
+          grep -F "permit.pocketUid" source/page-bridge.js
+          grep -F "currentAccountMode" source/page-bridge.js
+          grep -F "G: 1" source/dashboard.js
+          grep -F "G: 1" source/page-bridge.js
           grep -F "Поля баланса Gold" source/dashboard.js
           grep -F "successgold_update_balance" scripts/patch-gold-balance-events.mjs
           grep -F "state.account.mode === 'GOLD'" scripts/patch-gold-balance-events.mjs
           grep -F "event === 'successupdateBalance' && !goldAccount" scripts/patch-gold-balance-events.mjs
           grep -F "Поля авторизации счёта" source/dashboard.js
-          node -e "const m=require('./source/manifest.json'); if(m.manifest_version!==3 || m.version!=='2.2.22' || m.background?.service_worker!=='background.js') process.exit(1); if(m.host_permissions.some(x=>/pockettraderobot|remote\\.pocket|cache\\.pocket/i.test(x))) process.exit(2); console.log('SENSEI PRO 2.2.22 MV3 manifest OK')"
+          node -e "const m=require('./source/manifest.json'); if(m.manifest_version!==3 || m.version!=='2.2.23' || m.background?.service_worker!=='background.js') process.exit(1); if(m.host_permissions.some(x=>/pockettraderobot|remote\\.pocket|cache\\.pocket/i.test(x))) process.exit(2); console.log('SENSEI PRO 2.2.23 MV3 manifest OK')"
           ! grep -R -E 'api\\.pockettraderobot\\.online|ws\\.pockettraderobot\\.online|remote\\.pockettraderobot\\.online|cache\\.pockettraderobot\\.online|cashe\\.pockettraderobot\\.online|u3\\.shortink\\.io/register|2ZMIhcmXbAnA1h|Pocket TRADE ROBOT' source/{server-client.js,page-bridge.js,background.js,content.js,manifest.json,dashboard.html,dashboard.js}
           ! grep -F "SENSEI AI Analysis (в разработке)" source/dashboard.js
           grep -F "SENSEI AI Analysis (недоступно)" source/dashboard.js

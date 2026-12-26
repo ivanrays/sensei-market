@@ -1,5 +1,5 @@
 import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
-import { buildSenseiEntitlement } from "./license";
+import { buildSenseiEntitlement, normalizeTradeAccountMode } from "./license";
 import { isClosedBucket } from "./candle-history";
 type Timeframe = "5s" | "15s" | "30s" | "1m" | "3m" | "5m" | "15m";
 interface NormalizedTick { symbol: string; timestamp: number; price: number; volume?: number; source: string; }
@@ -107,14 +107,19 @@ export class MarketRoom {
       const session = await this.state.storage.get<{ pocketUid: string; installationId: string; entitlement: Record<string, any>; createdAt: number }>(sessionKey);
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ ok: false, allowed: false, reason: "SESSION_EXPIRED" }, { status: 401 });
       const payload = await request.json() as Record<string, unknown>;
-      const demo = payload.isDemo === true || String(payload.accountMode ?? "").toUpperCase() === "DEMO";
+      const accountMode = normalizeTradeAccountMode(payload.accountMode, payload.isDemo);
+      const accountUid = String(payload.accountUid ?? "").trim();
       const asset = String(payload.asset ?? "").trim().slice(0, 64);
       const action = String(payload.action ?? "").trim().toUpperCase();
       const amount = Number(payload.amount);
       const duration = Number(payload.duration);
-      if (!demo) return Response.json({ ok: true, allowed: false, reason: "REAL_TRADING_DISABLED_ON_SENSEI" });
+      if (!accountMode) return Response.json({ ok: true, allowed: false, reason: "ACCOUNT_MODE_INVALID" });
+      if (!accountUid || accountUid !== session.pocketUid) return Response.json({ ok: true, allowed: false, reason: "ACCOUNT_UID_MISMATCH" });
       if (session.entitlement?.premium !== true || session.entitlement?.features?.autoTrading !== true) {
         return Response.json({ ok: true, allowed: false, reason: "AUTOTRADING_UNAVAILABLE", entitlement: session.entitlement });
+      }
+      if (accountMode !== "DEMO" && session.entitlement?.features?.realTrading !== true) {
+        return Response.json({ ok: true, allowed: false, reason: "REAL_ACCOUNT_AUTOTRADING_UNAVAILABLE", entitlement: session.entitlement });
       }
       if (!/^[A-Z]{6}(?:_otc)?$/.test(asset) || !["CALL", "PUT", "UP", "DOWN", "BUY", "SELL"].includes(action) || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000 || !Number.isFinite(duration) || duration <= 0 || duration > 86_400) {
         return Response.json({ ok: true, allowed: false, reason: "INVALID_TRADE_REQUEST" });
@@ -126,15 +131,18 @@ export class MarketRoom {
       const period = Number.isFinite(periodValue) && periodValue > 0 ? Math.min(86_400, periodValue) : null;
       if (!requestId) return Response.json({ ok: true, allowed: false, reason: "REQUEST_ID_REQUIRED" });
       const duplicateKey = `license:permit-request:${token}:${requestId}`;
-      const existing = await this.state.storage.get<{ ticket: string; expiresAt: number }>(duplicateKey);
+      const existing = await this.state.storage.get<{ ticket: string; expiresAt: number; accountMode?: string; pocketUid?: string }>(duplicateKey);
       if (existing && existing.expiresAt > Date.now()) {
+        if (existing.accountMode !== accountMode || existing.pocketUid !== session.pocketUid) {
+          return Response.json({ ok: true, allowed: false, reason: "REQUEST_ID_ACCOUNT_MODE_CONFLICT" });
+        }
         return Response.json({ ok: true, allowed: true, duplicate: true, executionTicket: existing.ticket, expiresInSeconds: Math.max(1, Math.floor((existing.expiresAt - Date.now()) / 1000)), entitlement: session.entitlement });
       }
       const ticket = `snt_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
       const expiresAt = Date.now() + 30_000;
-      const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, strategyId, source, period, asset, action, amount, duration, accountMode: "DEMO", isDemo: true, expiresAt, consumed: false };
+      const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, strategyId, source, period, asset, action, amount, duration, accountMode, isDemo: accountMode === "DEMO", expiresAt, consumed: false };
       await this.state.storage.put(`license:ticket:${ticket}`, ticketData);
-      await this.state.storage.put(duplicateKey, { ticket, expiresAt });
+      await this.state.storage.put(duplicateKey, { ticket, expiresAt, accountMode, pocketUid: session.pocketUid });
       await this.scheduleCleanupAt(expiresAt);
       return Response.json({ ok: true, allowed: true, duplicate: false, executionTicket: ticket, expiresInSeconds: 30, entitlement: session.entitlement });
     }
@@ -148,7 +156,7 @@ export class MarketRoom {
           expiresAt: number; consumed: boolean; requestId: string; pocketUid: string;
           asset: string; action: string; amount: number; duration: number;
           strategyId?: string; source?: string; period?: number | null;
-          accountMode: "DEMO"; isDemo: true;
+          accountMode: "DEMO" | "GOLD" | "REAL"; isDemo: boolean;
         }>(key);
         if (!current || current.consumed || current.expiresAt <= Date.now()) return null;
         current.consumed = true;

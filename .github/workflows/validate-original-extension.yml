@@ -73,3 +73,5 @@ jobs:
 # Revalidate exact unique account-mode anchor.
 
 # Revalidate account mode capture diagnostics.
+
+# Revalidate account evidence reset on account switch.

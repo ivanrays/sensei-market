@@ -215,6 +215,26 @@ describe("SENSEI broker trade permission lifecycle", () => {
     expect(retry.body.executionTicket).toBeUndefined();
   });
 
+  it("does not mint a second ticket after the original ticket expires", async () => {
+    const { room, storage } = createRoom();
+    const first = await requestPermit(room, "GOLD", "expired-order-retry");
+    expect(first.body.allowed).toBe(true);
+
+    const ticketKey = `license:ticket:${first.body.executionTicket}`;
+    const ticket = await storage.get<Record<string, any>>(ticketKey);
+    expect(ticket).toBeTruthy();
+    await storage.put(ticketKey, { ...ticket, expiresAt: Date.now() - 1 });
+
+    const retry = await requestPermit(room, "GOLD", "expired-order-retry");
+    expect(retry.body).toMatchObject({
+      ok: true,
+      allowed: false,
+      duplicate: true,
+      reason: "REQUEST_TICKET_UNAVAILABLE",
+    });
+    expect(retry.body.executionTicket).toBeUndefined();
+  });
+
   it("does not reuse one request ID across different account modes", async () => {
     const { room } = createRoom();
     const first = await requestPermit(room, "GOLD", "shared-request");

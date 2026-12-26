@@ -359,6 +359,10 @@ bridge = replaceRequired(bridge,
   "      currency: null,\n      sessionCaptured: false,",
   "      currency: null,\n      modeEvidence: [],\n      currencyEvidence: [],\n      sessionCaptured: false,",
   "safe Gold account evidence state");
+bridge = replaceRequired(bridge,
+  "  function clearPublicAccount() {\n    state.account.uid = null;\n    state.account.mode = null;",
+  "  function clearPublicAccount() {\n    state.account.uid = null;\n    state.account.mode = null;\n    state.account.modeEvidence = [];\n    state.account.currencyEvidence = [];",
+  "clear stale Gold evidence when account changes");
 
 bridge = replaceRequired(bridge,
   "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;",

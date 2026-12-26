@@ -30,7 +30,7 @@ for (const name of ["background.js", "content.js", "dashboard.js", "server-clien
 }
 const manifestPath = path.join(root, "manifest.json");
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-if (manifest.version !== "2.2.22") throw new Error("Unexpected manifest version " + manifest.version);
+if (manifest.version !== "2.2.20") throw new Error("Unexpected manifest version " + manifest.version);
 manifest.version = "2.2.22";
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
 const statusPath = path.join(root, "SENSEI_PORT_STATUS.txt");

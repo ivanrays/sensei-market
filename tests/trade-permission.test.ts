@@ -156,6 +156,28 @@ describe("SENSEI broker trade permission lifecycle", () => {
     expect(await badAmount.json()).toMatchObject({ allowed: false, reason: "INVALID_TRADE_REQUEST" });
   });
 
+  it("does not return an already-consumed ticket for a retried request", async () => {
+    const { room } = createRoom();
+    const first = await requestPermit(room, "GOLD", "same-order-retry");
+    expect(first.body).toMatchObject({ allowed: true, duplicate: false });
+
+    const consume = await room.fetch(new Request("https://market-room.internal/license/consume", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ticket: first.body.executionTicket }),
+    }));
+    expect(consume.status).toBe(200);
+
+    const retry = await requestPermit(room, "GOLD", "same-order-retry");
+    expect(retry.body).toMatchObject({
+      ok: true,
+      allowed: false,
+      duplicate: true,
+      reason: "REQUEST_ALREADY_CONSUMED",
+    });
+    expect(retry.body.executionTicket).toBeUndefined();
+  });
+
   it("does not reuse one request ID across different account modes", async () => {
     const { room } = createRoom();
     const first = await requestPermit(room, "GOLD", "shared-request");

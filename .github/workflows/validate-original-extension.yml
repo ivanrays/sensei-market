@@ -1,3 +1,4 @@
+# Gold evidence diagnostics build validation
 name: Validate original MV3 SENSEI port
 
 on:

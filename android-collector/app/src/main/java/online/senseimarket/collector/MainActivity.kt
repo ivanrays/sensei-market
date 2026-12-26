@@ -609,7 +609,7 @@ class MainActivity : Activity() {
       const prefix = value.slice(0, start);
       const packet = JSON.parse(value.slice(start));
       if (!Array.isArray(packet) || typeof packet[0] !== 'string') return null;
-      const match = prefix.match(/^45(\\d+)-/);
+      const match = prefix.match(/^45(\d+)-/);
       return { event: packet[0], payload: packet[1], attachments: match ? Number(match[1]) : 0 };
     } catch (_) { return null; }
   }

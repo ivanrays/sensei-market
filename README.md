@@ -17,7 +17,7 @@ The live feed remains disconnected unless a verified upstream provider supplies 
 ## Run locally
 
 ```bash
-npm ci
+npm install
 npm run dev
 ```
 

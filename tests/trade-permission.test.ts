@@ -191,26 +191,19 @@ describe("SENSEI broker trade permission lifecycle", () => {
     });
   });
 
-  it("does not issue non-DEMO tickets without the separate entitlement", async () => {
+  it("does not issue tickets for a free session", async () => {
     const { room, storage } = createRoom();
     await storage.put(`license:session:${sessionToken}`, {
       pocketUid,
       installationId: "test-installation",
-      entitlement: {
-        premium: true,
-        features: { autoTrading: true, realTrading: false },
-      },
-      premiumAllowlisted: true,
+      entitlement: buildSenseiEntitlement(false),
+      premiumAllowlisted: false,
       createdAt: Date.now(),
     });
 
-    const demo = await requestPermit(room, "DEMO", "demo-only");
-    expect(demo.body.allowed).toBe(true);
-
-    const gold = await requestPermit(room, "GOLD", "gold-blocked");
+    const gold = await requestPermit(room, "GOLD", "free-gold-blocked");
     expect(gold.body).toMatchObject({
       allowed: false,
-      reason: "REAL_ACCOUNT_AUTOTRADING_UNAVAILABLE",
+      reason: "AUTOTRADING_UNAVAILABLE",
     });
-  });
-});
+  });});

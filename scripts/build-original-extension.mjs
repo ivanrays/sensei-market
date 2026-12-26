@@ -79,9 +79,76 @@ bridge = replaceRequired(bridge,
   "    if (state.account.isDemo == null) throw new Error('Не удалось определить режим счёта DEMO/REAL. Переключите счёт в терминале и подключитесь повторно.');",
   "    const permittedMode = String(permit.accountMode || '').toUpperCase();\n    const activeMode = String(state.account.accountMode || state.account.mode || '').toUpperCase();\n    const permittedDemo = permittedMode === 'DEMO';\n    if (!['DEMO', 'GOLD', 'REAL'].includes(permittedMode) || permit.pocketUid !== String(state.account.uid) || permit.isDemo !== permittedDemo || state.account.isDemo !== permittedDemo || (activeMode && activeMode !== permittedMode)) throw new Error('SENSEI: режим или UID счёта изменился либо не совпадает с разрешением сервера. Сделка не отправлена.');",
   "account-bound DEMO/GOLD/REAL broker execution guard");
+// GOLD is a distinct Pocket account mode even though Pocket reports isDemo=0.
+bridge = replaceRequired(bridge,
+  "  function socketAccountIdentity(socket) {",
+  `  function inferAccountMode(auth, socketUrl = '', currencyRaw = null) {
+    const raw = findDeep(auth, ['accountMode','account_mode','accountType','account_type','balanceType','balance_type','walletType','wallet_type','accountName','account_name','mode']);
+    const label = String(raw ?? '').trim().toLowerCase();
+    if (/\\bgold\\b|\\bgolden\\b/.test(label)) return 'GOLD';
+    if (/demo|practice/.test(label)) return 'DEMO';
+    if (/real|live/.test(label)) return 'REAL';
+    const currency = String(currencyRaw ?? findDeep(auth, ['currency','currencyCode','currency_code','accountCurrency','account_currency']) ?? '').trim().toUpperCase();
+    if (currency === 'G' || currency === 'GOLD') return 'GOLD';
+    const demo = inferDemoMode(auth, socketUrl);
+    return demo == null ? null : demo ? 'DEMO' : 'REAL';
+  }
+
+  function socketAccountIdentity(socket) {`,
+  "explicit GOLD account-mode inference");
+bridge = replaceRequired(bridge,
+  "    const isDemo = inferDemoMode(meta.authPayload, meta.url);\n    return { uid, isDemo, mode: isDemo == null ? null : (isDemo ? 'DEMO' : 'REAL') };",
+  "    const isDemo = inferDemoMode(meta.authPayload, meta.url);\n    return { uid, isDemo, mode: inferAccountMode(meta.authPayload, meta.url, meta.lastCurrency) || (isDemo == null ? null : (isDemo ? 'DEMO' : 'REAL')) };",
+  "GOLD socket identity");
+bridge = replaceRequired(bridge,
+  "    state.account.mode = state.account.isDemo == null ? '—' : state.account.isDemo ? 'DEMO' : 'REAL';",
+  "    state.account.mode = inferAccountMode(auth, meta.url, meta.lastCurrency) || (state.account.isDemo == null ? '—' : state.account.isDemo ? 'DEMO' : 'REAL');",
+  "GOLD visible account mode");
+bridge = replaceRequired(bridge,
+  "      const mode = demo == null ? null : demo ? 'DEMO' : 'REAL';",
+  "      const mode = inferAccountMode(meta?.authPayload, meta?.url, meta?.lastCurrency) || (demo == null ? null : demo ? 'DEMO' : 'REAL');",
+  "GOLD broker socket account guard");
+bridge = replaceRequired(bridge,
+  "inferDemoMode(previousAuth, meta.url) !== inferDemoMode(payload, meta.url)",
+  "inferAccountMode(previousAuth, meta.url, meta.lastCurrency) !== inferAccountMode(payload, meta.url, meta.lastCurrency)",
+  "GOLD account switch detection");
 write("page-bridge.js", bridge);
 
 let background = read("background.js");
+background = replaceRequired(background,
+  `function isDemoBridgeState(state) {
+  const account = state?.account || {};
+  return account.isDemo === true || String(account.mode || '').toUpperCase() === 'DEMO';
+}`,
+  `function accountModeBridgeState(state) {
+  const mode = String(state?.account?.mode || '').trim().toUpperCase();
+  if (['DEMO', 'GOLD', 'REAL'].includes(mode)) return mode;
+  return state?.account?.isDemo === true ? 'DEMO' : null;
+}
+
+function isDemoBridgeState(state) {
+  return accountModeBridgeState(state) === 'DEMO';
+}`,
+  "background GOLD account-mode helper");
+background = replaceRequired(background,
+  "accountMode: isDemoBridgeState(bridgeState) ? 'DEMO' : 'REAL',",
+  "accountMode: accountModeBridgeState(bridgeState) || 'UNKNOWN',",
+  "background current account mode");
+background = replaceRequired(background,
+  "  const bridgeState = await currentBridgeState();\n  const demoTrade = isDemoPayload(payload, bridgeState);",
+  `  const bridgeState = await currentBridgeState();
+  const activeAccountMode = accountModeBridgeState(bridgeState);
+  const requestedAccountMode = String(payload.accountMode || '').trim().toUpperCase();
+  if (!activeAccountMode || (requestedAccountMode && requestedAccountMode !== activeAccountMode)) {
+    return { ok: false, allowed: false, requestId, reason: 'ACCOUNT_MODE_INVALID', error: 'Режим счёта не подтверждён или изменился. Сделка не отправлена.' };
+  }
+  const demoTrade = activeAccountMode === 'DEMO';`,
+  "background permit GOLD mode validation");
+background = replaceRequired(background,
+  "accountMode: demoTrade ? 'DEMO' : 'REAL',",
+  "accountMode: activeAccountMode,",
+  "background permit account mode");
+
 background = background.replace("Dedicated read-only candle bridge. The current Caddy configuration uses\n// cache.pockettraderobot.online; the historical \"cashe\" hostname remains a fallback.", "SENSEI build disables the original third-party candle bridge.");
 background = replaceRequired(background,
   "'https://cache.pockettraderobot.online',\n  'https://cashe.pockettraderobot.online'",
@@ -95,6 +162,10 @@ background = background.replaceAll("'wss://ws.pockettraderobot.online/ws/v1/sign
 write("background.js", background);
 
 let content = read("content.js");
+content = replaceRequired(content,
+  "if (!latestState?.connection?.connected || !account?.uid || !['DEMO','REAL'].includes(accountMode)) throw new Error('Счёт DEMO/REAL не подтверждён');",
+  "if (!latestState?.connection?.connected || !account?.uid || !['DEMO','GOLD','REAL'].includes(accountMode)) throw new Error('Счёт DEMO/GOLD/REAL не подтверждён');",
+  "GOLD trade command account mode");
 content = replaceRequired(content,
   "enabled: true,\n    baseUrl: 'https://cache.pockettraderobot.online'",
   "enabled: false,\n    baseUrl: ''",

@@ -71,3 +71,5 @@ jobs:
 # Revalidate account-capture-only Gold diagnostics injection.
 
 # Revalidate exact unique account-mode anchor.
+
+# Revalidate account mode capture diagnostics.

@@ -82,6 +82,16 @@ bridge = replaceRequired(bridge,
     if (upper === 'G' || upper === 'GOLD') return 'G';`,
 'Gold currency normalization');
 bridge = replaceRequired(bridge,
+`    if (/\\/real(?:\\/|$)|real-api/.test(context)) return 'REAL';
+    return 'UNKNOWN';`,
+`    if (/\\/real(?:\\/|$)|real-api/.test(context)) return 'REAL';
+    // The dedicated Gold route is classified above. On the ordinary authenticated
+    // cabinet route, an explicit broker isDemo=false identifies the REAL wallet.
+    if (normalizeBoolean(findDeep(auth, ['isDemo','is_demo','demo','practice'])) === false
+      && /\\/cabinet(?:\\/|$)/.test(context)) return 'REAL';
+    return 'UNKNOWN';`,
+'REAL account route classification');
+bridge = replaceRequired(bridge,
 `      const demo = inferDemoMode(meta?.authPayload, meta?.url);
       const mode = demo == null ? null : demo ? 'DEMO' : 'REAL';
       const currency = normalizeCurrencyCode(meta?.lastCurrency);`,
@@ -142,7 +152,7 @@ const manifestPath = path.join(root, 'manifest.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 if (manifest.version !== '2.2.22') throw new Error('Expected manifest 2.2.22, found ' + manifest.version);
 manifest.version = '2.2.23';
-fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\\n');
+fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 const statusPath = path.join(root, 'SENSEI_PORT_STATUS.txt');
 if (fs.existsSync(statusPath)) {
   let status = fs.readFileSync(statusPath, 'utf8').replaceAll(oldBuildId, newBuildId);

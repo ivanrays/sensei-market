@@ -139,9 +139,23 @@ dashboard = replaceRequired(dashboard,
 `  if (!/^[A-Z]{3,5}$/.test(code)) return { ok: false, code: 'currency_unknown', currency: null, minimum: null };`,
 `  if (!/^(?:G|[A-Z]{3,5})$/.test(code)) return { ok: false, code: 'currency_unknown', currency: null, minimum: null };`,
 'dashboard Gold currency validation');
+dashboard = replaceRequired(dashboard,
+`  amountMode: 'fixed',
+  amount: 1,
+  balancePercent: 1,`,
+`  amountMode: 'balancePercent',
+  amount: 1,
+  balancePercent: 1,`,
+'default stake sizing is one percent of balance');
+dashboard = replaceRequired(dashboard,
+`  const auto = { ...DEFAULT_AUTO, ...(settings.autoTrade || {}) };`,
+`  const auto = { ...DEFAULT_AUTO, ...(settings.autoTrade || {}) };
+  // Migrate the untouched legacy default to the explicitly requested 1% balance mode.
+  if (auto.amountMode === 'fixed' && Number(auto.amount) === 1 && Number(auto.balancePercent) === 1) auto.amountMode = 'balancePercent';`,
+'migrate the untouched one-unit default to 1% balance sizing');
 write('dashboard.js', dashboard);
 const oldBuildId = '2.2.22-sensei-gold-balance-fix-20261226';
-const newBuildId = '2.2.23-sensei-account-modes-20261226';
+const newBuildId = '2.2.24-sensei-one-percent-stake-20261226';
 for (const name of ['background.js', 'content.js', 'dashboard.js', 'server-client.js']) {
   const file = path.join(root, name);
   let source = fs.readFileSync(file, 'utf8');
@@ -151,7 +165,7 @@ for (const name of ['background.js', 'content.js', 'dashboard.js', 'server-clien
 const manifestPath = path.join(root, 'manifest.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 if (manifest.version !== '2.2.22') throw new Error('Expected manifest 2.2.22, found ' + manifest.version);
-manifest.version = '2.2.23';
+manifest.version = '2.2.24';
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 const statusPath = path.join(root, 'SENSEI_PORT_STATUS.txt');
 if (fs.existsSync(statusPath)) {
@@ -159,4 +173,4 @@ if (fs.existsSync(statusPath)) {
   status = status.replace('Gold balance diagnostics are read-only and execution remains DEMO-only.', 'Gold balance diagnostics are read-only; account-bound execution supports DEMO, GOLD, and REAL for Premium devices.');
   fs.writeFileSync(statusPath, status);
 }
-console.log('SENSEI account modes patched: DEMO/GOLD/REAL, UID-bound permits, Gold stake unit G; version 2.2.23.');
+console.log('SENSEI account modes patched: DEMO/GOLD/REAL, UID-bound permits, Gold stake unit G; version 2.2.24.');

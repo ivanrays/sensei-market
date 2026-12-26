@@ -135,7 +135,7 @@ export class MarketRoom {
       const duplicateKey = `license:permit-request:${token}:${requestId}`;
       const permitResult = await this.state.storage.transaction(async (txn) => {
         const now = Date.now();
-        const existing = await txn.get<{ ticket: string; expiresAt: number; accountMode?: string; pocketUid?: string }>(duplicateKey);
+        const existing = await txn.get<{ ticket: string; expiresAt: number; ticketExpiresAt?: number; accountMode?: string; pocketUid?: string }>(duplicateKey);
         if (existing && existing.expiresAt > now) {
           if (existing.accountMode !== accountMode || existing.pocketUid !== session.pocketUid) {
             return { kind: "account-conflict" as const };
@@ -147,15 +147,16 @@ export class MarketRoom {
           if (existingTicket.consumed) {
             return { kind: "already-consumed" as const };
           }
-          return { kind: "duplicate" as const, ticket: existing.ticket, expiresAt: existing.expiresAt };
+          return { kind: "duplicate" as const, ticket: existing.ticket, expiresAt: existingTicket.expiresAt };
         }
 
         const ticket = `snt_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
-        const expiresAt = now + 30_000;
-        const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, strategyId, source, period, asset, action, amount, duration, accountMode, isDemo: accountMode === "DEMO", expiresAt, consumed: false };
+        const ticketExpiresAt = now + 30_000;
+        const idempotencyExpiresAt = now + 24 * 60 * 60 * 1000;
+        const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, strategyId, source, period, asset, action, amount, duration, accountMode, isDemo: accountMode === "DEMO", expiresAt: ticketExpiresAt, consumed: false };
         await txn.put(`license:ticket:${ticket}`, ticketData);
-        await txn.put(duplicateKey, { ticket, expiresAt, accountMode, pocketUid: session.pocketUid });
-        return { kind: "issued" as const, ticket, expiresAt };
+        await txn.put(duplicateKey, { ticket, expiresAt: idempotencyExpiresAt, ticketExpiresAt, accountMode, pocketUid: session.pocketUid });
+        return { kind: "issued" as const, ticket, expiresAt: ticketExpiresAt, idempotencyExpiresAt };
       });
 
       if (permitResult.kind === "account-conflict") {
@@ -170,7 +171,7 @@ export class MarketRoom {
       if (permitResult.kind === "duplicate") {
         return Response.json({ ok: true, allowed: true, duplicate: true, executionTicket: permitResult.ticket, expiresInSeconds: Math.max(1, Math.floor((permitResult.expiresAt - Date.now()) / 1000)), entitlement: session.entitlement });
       }
-      await this.scheduleCleanupAt(permitResult.expiresAt);
+      await this.scheduleCleanupAt(permitResult.idempotencyExpiresAt);
       return Response.json({ ok: true, allowed: true, duplicate: false, executionTicket: permitResult.ticket, expiresInSeconds: 30, entitlement: session.entitlement });
     }
     if (url.pathname === "/license/consume" && request.method === "POST") {

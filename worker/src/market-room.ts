@@ -133,27 +133,45 @@ export class MarketRoom {
       const period = Number.isFinite(periodValue) && periodValue > 0 ? Math.min(86_400, periodValue) : null;
       if (!requestId) return Response.json({ ok: true, allowed: false, reason: "REQUEST_ID_REQUIRED" });
       const duplicateKey = `license:permit-request:${token}:${requestId}`;
-      const existing = await this.state.storage.get<{ ticket: string; expiresAt: number; accountMode?: string; pocketUid?: string }>(duplicateKey);
-      if (existing && existing.expiresAt > Date.now()) {
-        if (existing.accountMode !== accountMode || existing.pocketUid !== session.pocketUid) {
-          return Response.json({ ok: true, allowed: false, reason: "REQUEST_ID_ACCOUNT_MODE_CONFLICT" });
+      const permitResult = await this.state.storage.transaction(async (txn) => {
+        const now = Date.now();
+        const existing = await txn.get<{ ticket: string; expiresAt: number; accountMode?: string; pocketUid?: string }>(duplicateKey);
+        if (existing && existing.expiresAt > now) {
+          if (existing.accountMode !== accountMode || existing.pocketUid !== session.pocketUid) {
+            return { kind: "account-conflict" as const };
+          }
+          const existingTicket = await txn.get<{ consumed: boolean; expiresAt: number }>(`license:ticket:${existing.ticket}`);
+          if (!existingTicket || existingTicket.expiresAt <= now) {
+            return { kind: "ticket-unavailable" as const };
+          }
+          if (existingTicket.consumed) {
+            return { kind: "already-consumed" as const };
+          }
+          return { kind: "duplicate" as const, ticket: existing.ticket, expiresAt: existing.expiresAt };
         }
-        const existingTicket = await this.state.storage.get<{ consumed: boolean; expiresAt: number }>(`license:ticket:${existing.ticket}`);
-        if (!existingTicket || existingTicket.expiresAt <= Date.now()) {
-          return Response.json({ ok: true, allowed: false, reason: "REQUEST_TICKET_UNAVAILABLE" });
-        }
-        if (existingTicket.consumed) {
-          return Response.json({ ok: true, allowed: false, duplicate: true, reason: "REQUEST_ALREADY_CONSUMED" });
-        }
-        return Response.json({ ok: true, allowed: true, duplicate: true, executionTicket: existing.ticket, expiresInSeconds: Math.max(1, Math.floor((existing.expiresAt - Date.now()) / 1000)), entitlement: session.entitlement });
+
+        const ticket = `snt_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
+        const expiresAt = now + 30_000;
+        const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, strategyId, source, period, asset, action, amount, duration, accountMode, isDemo: accountMode === "DEMO", expiresAt, consumed: false };
+        await txn.put(`license:ticket:${ticket}`, ticketData);
+        await txn.put(duplicateKey, { ticket, expiresAt, accountMode, pocketUid: session.pocketUid });
+        return { kind: "issued" as const, ticket, expiresAt };
+      });
+
+      if (permitResult.kind === "account-conflict") {
+        return Response.json({ ok: true, allowed: false, reason: "REQUEST_ID_ACCOUNT_MODE_CONFLICT" });
       }
-      const ticket = `snt_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
-      const expiresAt = Date.now() + 30_000;
-      const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, strategyId, source, period, asset, action, amount, duration, accountMode, isDemo: accountMode === "DEMO", expiresAt, consumed: false };
-      await this.state.storage.put(`license:ticket:${ticket}`, ticketData);
-      await this.state.storage.put(duplicateKey, { ticket, expiresAt, accountMode, pocketUid: session.pocketUid });
-      await this.scheduleCleanupAt(expiresAt);
-      return Response.json({ ok: true, allowed: true, duplicate: false, executionTicket: ticket, expiresInSeconds: 30, entitlement: session.entitlement });
+      if (permitResult.kind === "ticket-unavailable") {
+        return Response.json({ ok: true, allowed: false, reason: "REQUEST_TICKET_UNAVAILABLE" });
+      }
+      if (permitResult.kind === "already-consumed") {
+        return Response.json({ ok: true, allowed: false, duplicate: true, reason: "REQUEST_ALREADY_CONSUMED" });
+      }
+      if (permitResult.kind === "duplicate") {
+        return Response.json({ ok: true, allowed: true, duplicate: true, executionTicket: permitResult.ticket, expiresInSeconds: Math.max(1, Math.floor((permitResult.expiresAt - Date.now()) / 1000)), entitlement: session.entitlement });
+      }
+      await this.scheduleCleanupAt(permitResult.expiresAt);
+      return Response.json({ ok: true, allowed: true, duplicate: false, executionTicket: permitResult.ticket, expiresInSeconds: 30, entitlement: session.entitlement });
     }
     if (url.pathname === "/license/consume" && request.method === "POST") {
       const payload = await request.json() as { ticket?: string };

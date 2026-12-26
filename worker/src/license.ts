@@ -8,7 +8,7 @@ export interface SenseiEntitlement {
     basicStrategies: boolean;
     premiumStrategies: boolean;
     autoTrading: boolean;
-    realTrading: false;
+    realTrading: boolean;
     remoteControl: false;
     strategyTester: boolean;
   };
@@ -32,7 +32,7 @@ export function hasPremiumDevicePair(
   return new Set(String(configuredPairs ?? "").split(",").map((value) => value.trim()).filter(Boolean)).has(target);
 }
 
-/** Premium automated execution is restricted to DEMO; real-account execution remains disabled. */
+/** Premium may use broker-verified automated execution on DEMO, GOLD, and REAL accounts. */
 export function buildSenseiEntitlement(premium: boolean): SenseiEntitlement {
   return {
     plan: premium ? "PREMIUM" : "FREE",
@@ -44,7 +44,7 @@ export function buildSenseiEntitlement(premium: boolean): SenseiEntitlement {
       basicStrategies: true,
       premiumStrategies: premium,
       autoTrading: premium,
-      realTrading: false,
+      realTrading: premium,
       remoteControl: false,
       strategyTester: premium,
     },
@@ -68,4 +68,13 @@ export function constantTimeEqual(left: string, right: string): boolean {
   const length = Math.max(a.length, b.length);
   for (let i = 0; i < length; i += 1) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
   return diff === 0;
+}
+
+
+/** Resolve account mode without treating GOLD as REAL or disguising it as DEMO. */
+export function normalizeTradeAccountMode(accountMode: unknown, isDemo: unknown): "DEMO" | "GOLD" | "REAL" | null {
+  const mode = String(accountMode ?? "").trim().toUpperCase();
+  if (mode !== "DEMO" && mode !== "GOLD" && mode !== "REAL") return null;
+  if (typeof isDemo !== "boolean" || isDemo !== (mode === "DEMO")) return null;
+  return mode;
 }

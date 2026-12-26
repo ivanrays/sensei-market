@@ -1,5 +1,5 @@
 import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
-import { buildSenseiEntitlement } from "./license";
+import { buildSenseiEntitlement, isTradeAccountModeConsistent, normalizeTradeAccountMode } from "./license";
 import { customStrategyEngineSupport, evaluateCustomStrategy, selectCustomStrategyCandles } from "./custom-strategy";
 import { isClosedBucket } from "./candle-history";
 type Timeframe = "5s" | "10s" | "15s" | "30s" | "1m" | "2m" | "3m" | "5m" | "10m" | "15m" | "30m" | "1h" | "4h" | "1d";
@@ -116,12 +116,22 @@ export class MarketRoom {
       const session = await this.state.storage.get<{ pocketUid: string; installationId: string; entitlement: Record<string, any>; createdAt: number }>(sessionKey);
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ ok: false, allowed: false, reason: "SESSION_EXPIRED" }, { status: 401 });
       const payload = await request.json() as Record<string, unknown>;
-      const demo = payload.isDemo === true && String(payload.accountMode ?? "").toUpperCase() === "DEMO";
+      const accountMode = normalizeTradeAccountMode(payload.accountMode);
+      const isDemo = payload.isDemo === true;
+      const accountUid = String(payload.accountUid ?? "").trim();
       const asset = String(payload.asset ?? "").trim().slice(0, 120);
       const action = String(payload.action ?? "").trim().toUpperCase();
       const amount = Number(payload.amount);
       const duration = Number(payload.duration);
-      if (!demo) return Response.json({ ok: true, allowed: false, reason: "REAL_TRADING_DISABLED_ON_SENSEI" });
+      if (!isTradeAccountModeConsistent(accountMode, isDemo)) {
+        return Response.json({ ok: true, allowed: false, reason: "ACCOUNT_MODE_MISMATCH" });
+      }
+      if (!accountUid || accountUid !== session.pocketUid) {
+        return Response.json({ ok: true, allowed: false, reason: "ACCOUNT_UID_MISMATCH" });
+      }
+      if (accountMode !== "DEMO" && session.entitlement?.features?.realTrading !== true) {
+        return Response.json({ ok: true, allowed: false, reason: "REAL_TRADING_UNAVAILABLE" });
+      }
       if (session.entitlement?.premium !== true || session.entitlement?.features?.autoTrading !== true) {
         return Response.json({ ok: true, allowed: false, reason: "AUTOTRADING_UNAVAILABLE", entitlement: session.entitlement });
       }
@@ -141,7 +151,7 @@ export class MarketRoom {
       }
       const ticket = `snt_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;
       const expiresAt = Date.now() + 30_000;
-      const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, strategyId, source, period, asset, action, amount, duration, accountMode: "DEMO", isDemo: true, expiresAt, consumed: false };
+      const ticketData = { sessionToken: token, pocketUid: session.pocketUid, installationId: session.installationId, requestId, strategyId, source, period, asset, action, amount, duration, accountMode, isDemo, expiresAt, consumed: false };
       await this.state.storage.put(`license:ticket:${ticket}`, ticketData);
       await this.state.storage.put(duplicateKey, { ticket, expiresAt });
       await this.scheduleCleanupAt(expiresAt);
@@ -157,7 +167,7 @@ export class MarketRoom {
           expiresAt: number; consumed: boolean; requestId: string; pocketUid: string;
           asset: string; action: string; amount: number; duration: number;
           strategyId?: string; source?: string; period?: number | null;
-          accountMode: "DEMO"; isDemo: true;
+          accountMode: "DEMO" | "GOLD" | "REAL"; isDemo: boolean; installationId: string;
         }>(key);
         if (!current || current.consumed || current.expiresAt <= Date.now()) return null;
         current.consumed = true;
@@ -180,6 +190,7 @@ export class MarketRoom {
         period: data.period ?? null,
         accountMode: data.accountMode,
         isDemo: data.isDemo,
+        pocketUid: data.pocketUid,
         consumedAt: Date.now()
       });
     }

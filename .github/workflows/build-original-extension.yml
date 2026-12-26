@@ -1,4 +1,4 @@
-name: Build original SENSEI extension v2.2.32 GOLD event fix
+name: Build original SENSEI extension v2.2.32 GOLD event fix 2
 
 on:
   workflow_dispatch:

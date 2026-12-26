@@ -84,7 +84,7 @@ function replaceRequired(source, from, to, label) {
   return source.replace(from, to);
 }
 
-// Retain the proven Pocket Option page bridge and extension mechanics while progressively replacing vendor branding and service dependencies.
+// Retain the proven Pocket Option page bridge; Gold balance diagnostics are read-only and execution remains DEMO-only.
 let server = read("server-client.js");
 server = replaceRequired(server,
   "2.1.3-account-stake-guard-20261212",

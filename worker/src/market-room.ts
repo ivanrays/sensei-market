@@ -519,10 +519,14 @@ export class MarketRoom {
     const period = Number(snapshot.evaluationPeriod ?? snapshot.period ?? state.period);
     const timeframeBySeconds: Record<number, Timeframe> = { 5: "5s", 15: "15s", 30: "30s", 60: "1m", 180: "3m", 300: "5m", 900: "15m" };
     const timeframe = timeframeBySeconds[period];
-    const snapshotStrategyIds = Array.isArray(snapshot.evaluationStrategyIds)
-      ? snapshot.evaluationStrategyIds
-      : (Array.isArray(snapshot.strategyIds) ? snapshot.strategyIds : state.strategyIds);
-    const selectedIds = snapshotStrategyIds.map(String);
+    // An empty per-snapshot override must not silently disable all selected strategies.
+    const evaluationIds = Array.isArray(snapshot.evaluationStrategyIds)
+      ? snapshot.evaluationStrategyIds.map(String).filter(Boolean)
+      : [];
+    const snapshotIds = Array.isArray(snapshot.strategyIds)
+      ? snapshot.strategyIds.map(String).filter(Boolean)
+      : [];
+    const selectedIds = evaluationIds.length ? evaluationIds : (snapshotIds.length ? snapshotIds : state.strategyIds);
     const strategyIds = [...new Set(selectedIds)].filter((id) => state.strategyIds.includes(id)).slice(0, 12);
     const knownIds = strategyIds.filter((id) => STRATEGIES.some((item) => item.id === id));
     const missingStrategyIds = strategyIds.filter((id) => !STRATEGIES.some((item) => item.id === id));

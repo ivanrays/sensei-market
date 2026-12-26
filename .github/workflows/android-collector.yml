@@ -32,7 +32,12 @@ jobs:
           source = Path("android-collector/app/src/main/java/online/senseimarket/collector/MainActivity.kt").read_text()
           start = source.index('private const val BRIDGE_SCRIPT = """') + len('private const val BRIDGE_SCRIPT = """')
           end = source.index('"""', start)
-          Path("/tmp/sensei-bridge-check.js").write_text(source[start:end])
+          bridge = source[start:end]
+          forbidden = ["authPayload", "scannerSocket", "ensureScanner", "scanNext", "changeSymbol", "subfor", "NativeWebSocket.prototype.send"]
+          found = [item for item in forbidden if item in bridge]
+          if found:
+              raise SystemExit("Unsafe broker-auth or active scanner logic found: " + ", ".join(found))
+          Path("/tmp/sensei-bridge-check.js").write_text(bridge)
           PY
           node --check /tmp/sensei-bridge-check.js
       - name: Assemble debug APK

@@ -32,7 +32,7 @@
         <button class="revoke" id="revokeButton" type="button" disabled>Отозвать Premium</button>
       </div>
     </form>
-    <p class="hint">Ключ не сохраняется в хранилище браузера. Он остаётся только в памяти этой страницы и очищается после выдачи/отзыва. Не отправляй его никому.</p>
+    <p class="hint">Ключ не сохраняется в хранилище браузера. Он остаётся только в памяти этой страницы и очищается после выдачи/отзыва. Не отправляй его никому. Если сервер отвечает 401, проверь, что SENSEI_ADMIN_TOKEN задан именно в Production Worker и содержит не менее 24 символов.</p>
     <pre class="result" id="result" role="status" aria-live="polite"></pre>
   </section>
 </main>
@@ -41,6 +41,7 @@
   const select=document.getElementById('deviceSelect'),result=document.getElementById('result');
   const lookup=document.getElementById('lookupButton'),grant=document.getElementById('grantButton'),revoke=document.getElementById('revokeButton');
   function show(message,ok){result.className='result '+(ok?'ok':'err');result.textContent=message}
+  function apiError(response,data){if(response.status===401)return '401 Unauthorized: ключ не совпадает с SENSEI_ADMIN_TOKEN или секрет не настроен в Production Worker. Проверь секрет через Wrangler; не вставляй его в публичные чаты.';return data.error||('HTTP '+response.status)}
   function busy(value){lookup.disabled=value;grant.disabled=value||!select.value;revoke.disabled=value||!select.value}
   async function loadDevices(){
     result.className='result';result.textContent='';
@@ -49,7 +50,7 @@
     try{
       const response=await fetch('/api/internal/premium/devices?pocketUid='+encodeURIComponent(uid.value.trim()),{headers:{authorization:'Bearer '+token.value}});
       const data=await response.json().catch(()=>({error:'Некорректный ответ сервера'}));
-      if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+      if(!response.ok)throw new Error(apiError(response,data));
       select.replaceChildren();
       for(const device of data.devices||[]){
         const option=document.createElement('option');option.value=device.installationId;
@@ -69,7 +70,7 @@
     try{
       const response=await fetch('/api/internal/premium/device',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token.value},body:JSON.stringify({pocketUid:uid.value.trim(),installationId:select.value,action})});
       const data=await response.json().catch(()=>({error:'Некорректный ответ сервера'}));
-      if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+      if(!response.ok)throw new Error(apiError(response,data));
       show((action==='grant'?'Premium выдан.':'Premium отозван.')+' Обновление действующей сессии произойдёт при следующем heartbeat.\n'+JSON.stringify(data,null,2),true);
       token.value='';
     }catch(error){show('Не удалось выполнить запрос: '+String(error.message||error),false);token.value=''}

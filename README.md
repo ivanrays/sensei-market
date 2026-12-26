@@ -1,10 +1,18 @@
 # SENSEI MARKET
 
-Mobile-first market-analysis web app and real-time candle service.
+Mobile-first SENSEI market-analysis application, strategy engine, candle service and Worker API.
 
-## Current status
+## Current verified scope
 
-The app, chart, candle aggregation, strategy engine, history API and live WebSocket delivery are implemented. The live feed is **not active until a verified upstream provider sends fresh normalized ticks**. The UI must remain disconnected rather than display fabricated or delayed prices as live.
+- React/Vite dashboard and chart.
+- Native SENSEI strategy engine and historical OHLC backtest.
+- Cloudflare Worker API with Durable Object market room.
+- Tick ingestion, candle aggregation, history and WebSocket market delivery.
+- Device-bound Premium sessions and server-side trade permission tickets.
+
+**Important:** this repository does not currently contain a complete installable SENSEI browser extension or its Pocket Option page/broker bridge. Server permission tickets are not proof that a broker order was submitted or accepted. Do not treat GOLD or REAL auto-execution as working until a native SENSEI client is implemented and end-to-end verified against the broker. DEMO, GOLD and REAL are represented as separate account modes in the server permission layer; GOLD/REAL are not silently converted to DEMO.
+
+The live feed remains disconnected unless a verified upstream provider supplies fresh normalized ticks. The UI must never label synthetic, replayed or delayed prices as LIVE.
 
 ## Run locally
 
@@ -13,23 +21,25 @@ npm install
 npm run dev
 ```
 
-Production build:
+Production checks:
 
 ```bash
 npm run build
-npm run preview
+npm run test
+npm run types:worker
 ```
 
 ## Architecture
 
 - `src/`: mobile-first React application and chart.
-- `worker/`: Cloudflare Worker API and Durable Object market room.
 - `src/core/market/`: tick validation, UTC candle aggregation, indicators and market types.
-- `src/core/strategies/`: independently testable strategy engine and historical simulation.
+- `src/core/strategies/`: native SENSEI strategies and historical simulation.
+- `worker/`: Cloudflare Worker API and Durable Object market room.
+- `tests/`: unit tests for market, strategy, identity and permission logic.
 
-## Live data contract
+## Market data contract
 
-The Worker accepts normalized ticks at `POST /api/internal/ticks` with a server-side Bearer token. The request body is one tick or an array of up to 250 ticks:
+The Worker accepts normalized ticks at `POST /api/internal/ticks` using a server-side Bearer token. The request body is one tick or an array of up to 250 ticks:
 
 ```json
 {
@@ -41,7 +51,7 @@ The Worker accepts normalized ticks at `POST /api/internal/ticks` with a server-
 }
 ```
 
-Ticks must have a valid Pocket Option symbol, positive finite price, millisecond timestamp no more than 60 seconds old, and a non-empty source label. The token must remain in the upstream server environment and must never be embedded in the browser.
+The token must remain in the upstream server environment and must never be embedded in browser code. Ticks are validated for symbol, positive finite price, timestamp freshness and source.
 
 The public app reads:
 - `GET /api/health`
@@ -49,58 +59,48 @@ The public app reads:
 - `GET /api/market/:symbol/candles?timeframe=1m&limit=500`
 - `GET /api/stream?symbol=EURUSD_otc` (WebSocket)
 
-The Worker aggregates accepted ticks into 5s, 15s, 1m, 3m, 5m and 15m candles and broadcasts them to connected clients.
+Supported candle intervals: 5s, 15s, 30s, 1m, 3m, 5m and 15m. Chart timeframe and trade expiry are independent concepts.
 
-## Non-negotiable data integrity
+## Trade permission security
+
+- Premium is granted only through server-side device binding/allowlisting.
+- A Pocket UID alone is not proof of device ownership.
+- Trade permission requires a valid session, exact account UID, a recognized account mode, Premium auto-trading entitlement, valid order fields and a unique request ID.
+- DEMO, GOLD and REAL remain distinct. GOLD and REAL require the separate non-DEMO entitlement.
+- Permission tickets are short-lived and single-use. They do not execute broker orders by themselves.
+- Preserve broker/account identity checks and broker confirmation. Never bypass these protections to force an order.
+
+Configure `SENSEI_PREMIUM_DEVICE_PAIRS` as a Cloudflare Worker secret, using comma-separated exact `POCKET_UID:INSTALLATION_ID` pairs. Never place this value in client code.
+
+## Remaining work before an installable auto-trading release
+
+1. Implement a native SENSEI Manifest V3 extension source tree; do not download or repackage another developer's extension.
+2. Implement account detection and broker bridge integration with explicit DEMO/GOLD/REAL identity handling.
+3. Connect the native SENSEI signal engine to verified market data and strategy evaluation.
+4. Implement stake selection using the same configured mode/value on DEMO, GOLD and REAL, while respecting broker minimums and account constraints.
+5. Add integration tests for permission, order dispatch, broker acknowledgement, duplicate prevention, timeout and reconnect paths.
+6. Verify in a supported browser using DEMO first. Do not publish a release or claim live execution works until broker acknowledgements are observed end to end.
+
+## Data integrity
 
 - No generated, synthetic, replayed or delayed prices may be labelled LIVE.
-- No Pocket Option passwords, browser sessions, cookies or auth frames are collected or stored by SENSEI.
-- No browser bridge, extension injection or manual session transfer is part of the production architecture.
+- No passwords, cookies, browser sessions or authentication frames are collected or stored by the market service.
 - A disconnected feed must be shown as disconnected.
 - Store source and timestamps; reject stale and out-of-order ticks.
-- Chart timeframe and trade expiry are independent settings.
 - Do not publish win-rate or accuracy claims without reproducible out-of-sample testing.
 
-## Feed provider gate
+## Owner administration
 
-The ingestion endpoint is a transport boundary, not a market-data source. A production upstream provider still has to be identified and verified for freshness, stability, redistribution and commercial-use permission. Until then, real-time OTC quotes are unavailable; the application must not pretend otherwise.
+The owner-only Premium device administration endpoints require a Cloudflare Worker secret named `SENSEI_ADMIN_TOKEN`. The secret must be at least 24 characters and is checked as a Bearer token. If it is absent or does not match, these endpoints intentionally return HTTP 401 `Unauthorized`.
 
-## Pocket TRADE ROBOT compatibility port (in progress)
+Configure it from an authenticated Wrangler session (use a locally generated secret; never paste it into the repository, browser extension, chat, or frontend):
 
-This branch is the first SENSEI-owned backend compatibility milestone for the authorized Pocket TRADE ROBOT source port.
+```bash
+npx wrangler secret put SENSEI_ADMIN_TOKEN
+```
 
-### Implemented in this branch
+Owner-only endpoints:
+- `POST /api/internal/premium/device` — grant or revoke one exact `pocketUid` + `installationId` pair.
+- `GET /api/internal/premium/devices?pocketUid=...` — list registered installations for that Pocket UID.
 
-- `POST /api/v1/device/bootstrap`: creates a SENSEI device session.
-- `POST /api/v1/device/heartbeat`: validates the session and returns its server-owned entitlement and saved custom strategies.
-- Premium is granted only from Worker-side allowlists: `SENSEI_PREMIUM_POCKET_UIDS` or `SENSEI_PREMIUM_INSTALLATION_IDS`. Client-supplied `premium` / `plan` values are ignored.
-- `POST /api/v1/trading/permit`: issues short-lived, single-use tickets only for DEMO requests from a server-entitled Premium session.
-- `POST /api/v1/trading/consume`: atomically consumes a trade ticket once.
-- `POST /api/v1/trading/report`: stores account-linked execution reports.
-- `POST /api/v1/ws/ticket`: deliberately returns `501 SIGNAL_ENGINE_NOT_PORTED`; the original Robot signal protocol is not implemented yet.
-- `POST /api/v1/strategies/custom` and `DELETE /api/v1/strategies/custom/:id`: save and delete Premium custom strategies, scoped to Pocket UID.
-- `GET /api/v1/strategy-tester/config` and `POST /api/v1/strategy-tester/run`: expose a bounded Premium Strategy Tester matrix using the SENSEI built-in strategy engine and submitted closed OHLC history. The current port supports six SENSEI strategies, up to 5 assets, 800 candles per asset/timeframe, and OHLC approximations only.
-
-### Deliberate limits / not yet ported
-
-- Automated execution is disabled (`autoTrading: false`, `realTrading: false`) until the original signal-engine protocol is ported and validated. No DEMO execution tickets are issued in this stage.
-- The current market WebSocket broadcasts normalized market ticks. It is **not compatible** with the original robot's signal-engine WebSocket protocol (`hello`, `subscribed`, `market_ack`, `engine_status`, signal delivery and snapshot acknowledgements). The compatibility ticket endpoint now fails closed with HTTP 501 rather than issuing a misleading ticket.
-- The original vendor Strategy Tester catalog and its proprietary engine are not yet ported. The current tester uses SENSEI built-in strategies and an OHLC approximation; custom strategy execution is not yet included. Remote control, referrals, release management, notifications, and account deletion are also not yet ported.
-- The original MV3 extension files have not yet been imported into this repository or configured to use the SENSEI endpoints. The existing Android WebView wrapper is not a substitute for a real Manifest V3 service worker.
-
-### Server-side Premium allowlist
-
-Configure this as a **Cloudflare Worker secret** (not a browser variable):
-
-- `SENSEI_PREMIUM_DEVICE_PAIRS` — comma-separated exact pairs in `POCKET_UID:INSTALLATION_ID` form. In the Cloudflare dashboard, open the `sensei-market` Worker → Settings → Variables and Secrets → Add secret.
-
-A Pocket UID by itself is not proof of device ownership, so Premium is no longer granted by UID-only or installation-only matches. Keep the pair list server-side; never embed it in extension code. Add only the intended pair and redeploy the Worker.
-
-### Remaining port sequence
-
-1. Build a reproducible import step for the original MV3 source archive and preserve its UI / runtime structure.
-2. Add a SENSEI server profile to the original API client, update the strict WebSocket host check and Manifest host permissions, and remove vendor API / remote host fallbacks.
-3. Port the original signal-engine WebSocket protocol and connect it to validated market candles.
-4. Port the full strategy catalogue, custom-strategy engine and Strategy Tester contracts.
-5. Port notifications, account/session lifecycle, referral and release endpoints as required.
-6. Run CI, test the extension in a real MV3-capable browser, and only then package a release.
+Both require `Authorization: Bearer <SENSEI_ADMIN_TOKEN>`. The public device bootstrap endpoint does not accept a client-supplied Premium flag. Never expose the admin secret in the app or browser.

@@ -83,6 +83,9 @@ bridge = replaceRequired(bridge,
 bridge = replaceRequired(bridge,
   "  function socketAccountIdentity(socket) {",
   `  function inferAccountMode(auth, socketUrl = '', currencyRaw = null) {
+    const context = String(location.pathname || '') + ' ' + String(socketUrl || '');
+    // Gold has a dedicated Pocket cabinet. isDemo=0 alone is not enough to call it REAL.
+    if (/\/cabinet\/g-trading(?:\/|$)/i.test(context)) return 'GOLD';
     const raw = findDeep(auth, ['accountMode','account_mode','accountType','account_type','balanceType','balance_type','walletType','wallet_type','accountName','account_name','mode']);
     const label = String(raw ?? '').trim().toLowerCase();
     if (/\\bgold\\b|\\bgolden\\b/.test(label)) return 'GOLD';
@@ -112,6 +115,31 @@ bridge = replaceRequired(bridge,
   "inferDemoMode(previousAuth, meta.url) !== inferDemoMode(payload, meta.url)",
   "inferAccountMode(previousAuth, meta.url, meta.lastCurrency) !== inferAccountMode(payload, meta.url, meta.lastCurrency)",
   "GOLD account switch detection");
+bridge = replaceRequired(bridge,
+  "    if (symbolMap.has(upper)) return symbolMap.get(upper);\n    if (KNOWN_CURRENCY_CODES.has(upper)) return upper;",
+  "    if (symbolMap.has(upper)) return symbolMap.get(upper);\n    if (upper === 'G') return 'G';\n    if (KNOWN_CURRENCY_CODES.has(upper)) return upper;",
+  "Gold account currency normalization");
+bridge = replaceRequired(bridge,
+  "  const floor = ({ RUB: 100, USD: 1 })[code];",
+  "  const floor = ({ RUB: 100, USD: 1, G: 1 })[code];",
+  "Gold account minimum stake");
+bridge = replaceRequired(bridge,
+  "  if (!/^[A-Z]{3,5}$/.test(code)) return { ok: false, code: 'currency_unknown', currency: null, minimum: null };",
+  "  if (!/^(?:[A-Z]{3,5}|G)$/.test(code)) return { ok: false, code: 'currency_unknown', currency: null, minimum: null };",
+  "Gold account currency validation");
+bridge = replaceRequired(bridge,
+  "    'auth', 'successauth', 'auth/success', 'successupdateBalance', 'updateAssets',",
+  "    'auth', 'successauth', 'auth/success', 'successupdateBalance', 'successgold_update_balance', 'updateGoldOpenedDeals', 'updateGoldClosedDeals', 'updateAssets',",
+  "Gold broker events");
+bridge = replaceRequired(bridge,
+  "    if (!['successupdateBalance', 'updateStream', 'chafor', 'updateHistoryNewFast', 'successopenOrder', 'failopenOrder', 'updateAssets'].includes(event)) return;",
+  "    if (!['successupdateBalance', 'successgold_update_balance', 'updateGoldOpenedDeals', 'updateGoldClosedDeals', 'updateStream', 'chafor', 'updateHistoryNewFast', 'successopenOrder', 'failopenOrder', 'updateAssets'].includes(event)) return;",
+  "Gold diagnostic event samples");
+bridge = replaceRequired(bridge,
+  "    if (event === 'successupdateBalance') {\n      const balance = extractBalance(payload);\n      const currency = accountEventCurrency(event, payload, meta);\n      if (meta) {\n        if (balance != null) {\n          meta.lastBalance = balance;\n          meta.lastBalanceAt = nowIso();\n        }\n        if (currency) meta.lastCurrency = currency;\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket) {\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n        if (currency) state.account.currency = normalizeCurrencyCode(currency) || currency;\n      }\n    }",
+  "    if (event === 'successgold_update_balance') {\n      const balance = extractBalance(payload);\n      if (meta && balance != null) {\n        meta.lastBalance = balance;\n        meta.lastBalanceAt = nowIso();\n        meta.lastCurrency = 'G';\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket) {\n        state.account.mode = 'GOLD';\n        state.account.isDemo = false;\n        state.account.currency = 'G';\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n      }\n    }\n\n    if (event === 'successupdateBalance') {\n      const goldAccount = state.account.mode === 'GOLD'\n        || inferAccountMode(meta?.authPayload, meta?.url, meta?.lastCurrency) === 'GOLD';\n      const balance = extractBalance(payload);\n      const currency = accountEventCurrency(event, payload, meta);\n      // The generic wallet reports zero on the Gold cabinet. Do not overwrite\n      // successgold_update_balance with that unrelated zero.\n      if (meta && !goldAccount) {\n        if (balance != null) {\n          meta.lastBalance = balance;\n          meta.lastBalanceAt = nowIso();\n        }\n        if (currency) meta.lastCurrency = currency;\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket && !goldAccount) {\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n        if (currency) state.account.currency = normalizeCurrencyCode(currency) || currency;\n      }\n    }",
+  "Gold balance event and generic-zero protection");
+
 write("page-bridge.js", bridge);
 
 let background = read("background.js");
@@ -170,6 +198,14 @@ content = replaceRequired(content,
   "enabled: true,\n    baseUrl: 'https://cache.pockettraderobot.online'",
   "enabled: false,\n    baseUrl: ''",
   "third-party candle cache client");
+content = replaceRequired(content,
+  "  const floor = ({ RUB: 100, USD: 1 })[code];",
+  "  const floor = ({ RUB: 100, USD: 1, G: 1 })[code];",
+  "Gold account minimum stake");
+content = replaceRequired(content,
+  "  if (!/^[A-Z]{3,5}$/.test(code)) return { ok: false, code: 'currency_unknown', currency: null, minimum: null };",
+  "  if (!/^(?:[A-Z]{3,5}|G)$/.test(code)) return { ok: false, code: 'currency_unknown', currency: null, minimum: null };",
+  "Gold account currency validation");
 write("content.js", content);
 
 const manifest = JSON.parse(read("manifest.json"));

@@ -2,7 +2,7 @@ import { atr, bollinger, ema, rsi } from "../market/indicators";
 import type { Candle, StrategyDefinition, StrategySignal, Timeframe } from "../market/types";
 
 export const STRATEGIES: StrategyDefinition[] = [
-  { id: "ema-trend", name: "EMA Trend", category: "trend", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 120], minimumCandles: 30 },
+  { id: "ema-trend", name: "EMA Trend", category: "trend", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [15, 30, 60], minimumCandles: 22 },
   { id: "rsi-reversal", name: "RSI Reversal", category: "reversal", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [15, 30, 60], minimumCandles: 20 },
   { id: "bollinger-breakout", name: "Bollinger Breakout", category: "breakout", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 180], minimumCandles: 25 },
   { id: "macd-momentum", name: "MACD Momentum", category: "momentum", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 180], minimumCandles: 35 },

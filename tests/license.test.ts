@@ -52,5 +52,15 @@ describe("SENSEI Premium device binding", () => {
     expect(normalizeTradeAccountMode("REAL", true)).toBeNull();
     expect(normalizeTradeAccountMode("DEMO", false)).toBeNull();
     expect(normalizeTradeAccountMode("UNKNOWN", false)).toBeNull();
+    // Pocket Option account metadata can encode isDemo as numeric/string flags.
+    expect(normalizeTradeAccountMode("DEMO", 1)).toBe("DEMO");
+    expect(normalizeTradeAccountMode("DEMO", "1")).toBe("DEMO");
+    expect(normalizeTradeAccountMode("GOLD", 0)).toBe("GOLD");
+    expect(normalizeTradeAccountMode("GOLD", "0")).toBe("GOLD");
+    expect(normalizeTradeAccountMode("REAL", 0)).toBe("REAL");
+    expect(normalizeTradeAccountMode("REAL", "false")).toBe("REAL");
+    expect(normalizeTradeAccountMode("GOLD", 1)).toBeNull();
+    expect(normalizeTradeAccountMode("DEMO", 0)).toBeNull();
+    expect(normalizeTradeAccountMode("GOLD", "unknown")).toBeNull();
   });
 });

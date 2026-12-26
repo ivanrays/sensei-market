@@ -590,223 +590,87 @@ class MainActivity : Activity() {
         private val ASSET_SYMBOL = Regex("^[A-Z0-9]{1,20}(?:_otc|_OTC)?$")
         private const val BRIDGE_SCRIPT = """
 (() => {
-  if (window.__SENSEI_PTR_MARKET_BRIDGE__) return;
-  window.__SENSEI_PTR_MARKET_BRIDGE__ = true;
+  if (window.__SENSEI_PASSIVE_MARKET_OBSERVER__) return;
+  window.__SENSEI_PASSIVE_MARKET_OBSERVER__ = true;
   const NativeWebSocket = window.WebSocket;
   if (!NativeWebSocket) return;
-  const ALLOWED = new Set(['updateAssets','updateStream','updateHistoryNewFast','updateHistoryNew']);
-  const assetNames = new Map();
-  const socketStates = new WeakMap();
-  let mainSocket = null, scannerSocket = null, scannerReady = false;
-  let scannerAuthSent = false, scannerNamespaceSent = false, scannerTimer = null, scanTimer = null;
-  let scanIndex = 0, scanAssets = [], pendingAsset = null, mainUrl = '', authPayload = null;
-  let subscribedSocket = null, subscribedAssets = new Set(), subforQueue = [], subforTimer = null;
-  const HISTORY_PERIOD = 60, HISTORY_TIMEOUT_MS = 4200;
-  function diag(kind, detail) { try { window.SenseiNative && window.SenseiNative.onSocketDiagnostic(kind, String(detail || '')); } catch (_) {} }
-  function parsePacket(text) {
-    if (typeof text !== 'string') return null;
-    const start = text.indexOf('['); if (start < 0) return null;
-    try { const prefix = text.slice(0, start), packet = JSON.parse(text.slice(start)); if (!Array.isArray(packet) || typeof packet[0] !== 'string') return null; const match = prefix.match(/^45(\d+)-/); return { event: packet[0], payload: packet[1], packet, attachments: match ? Number(match[1]) : 0 }; } catch (_) { return null; }
+  const ALLOWED = new Set(['updateAssets', 'updateStream', 'updateHistoryNewFast', 'updateHistoryNew']);
+  const socketState = new WeakMap();
+
+  function diag(kind, detail) {
+    try { window.SenseiNative?.onSocketDiagnostic(kind, String(detail || '')); } catch (_) {}
   }
-  function normalizeSymbol(value) { const s = String(value || '').replace(/^#/, '').trim().toUpperCase(); if (/^[A-Z]{6}_OTC$/.test(s)) return s.slice(0, 6) + '_otc'; return /^[A-Z]{6}$/.test(s) ? s : ''; }
-  function rememberAssets(value, depth = 0) {
-    if (depth > 12 || value == null) return;
-    if (Array.isArray(value)) {
-      if (value.length >= 2 && Number.isInteger(Number(value[0])) && typeof value[1] === 'string') { const s = normalizeSymbol(value[1]); if (s) assetNames.set(Number(value[0]), s); }
-      value.forEach(v => rememberAssets(v, depth + 1)); return;
-    }
-    if (typeof value === 'object') {
-      const id = Number(value.id ?? value.assetId ?? value.asset_id), s = normalizeSymbol(value.symbol ?? value.name ?? value.asset ?? value.ticker);
-      if (Number.isInteger(id) && id >= 0 && s) assetNames.set(id, s);
-      Object.values(value).forEach(v => rememberAssets(v, depth + 1));
-    }
+
+  function parsePacket(value) {
+    if (typeof value !== 'string') return null;
+    const start = value.indexOf('[');
+    if (start < 0) return null;
+    try {
+      const prefix = value.slice(0, start);
+      const packet = JSON.parse(value.slice(start));
+      if (!Array.isArray(packet) || typeof packet[0] !== 'string') return null;
+      const match = prefix.match(/^45(\\d+)-/);
+      return { event: packet[0], payload: packet[1], attachments: match ? Number(match[1]) : 0 };
+    } catch (_) { return null; }
   }
-  function queueMarketSubscriptions() {
-    if (!mainSocket || mainSocket.readyState !== NativeWebSocket.OPEN) return;
-    if (subscribedSocket !== mainSocket) {
-      subscribedSocket = mainSocket;
-      subscribedAssets = new Set();
-      subforQueue = [];
+
+  function toBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
     }
-    for (const symbol of scanAssets) {
-      if (subscribedAssets.has(symbol)) continue;
-      subscribedAssets.add(symbol);
-      subforQueue.push(symbol);
-    }
-    const pump = () => {
-      subforTimer = null;
-      if (!mainSocket || mainSocket !== subscribedSocket || mainSocket.readyState !== NativeWebSocket.OPEN || !subforQueue.length) return;
-      const symbol = subforQueue.shift();
-      if (!sendPacket(mainSocket, 'subfor', symbol)) {
-        subscribedAssets.delete(symbol);
-        subforQueue.unshift(symbol);
+    return btoa(binary);
+  }
+
+  function WrappedWebSocket(url, protocols) {
+    const socket = protocols === undefined
+      ? new NativeWebSocket(url)
+      : new NativeWebSocket(url, protocols);
+    const state = { pendingBinary: null, binaryQueue: Promise.resolve() };
+    socketState.set(socket, state);
+    diag('ws-created', (() => {
+      try { return new URL(String(url), location.href).host; } catch (_) { return 'unknown host'; }
+    })());
+
+    socket.addEventListener('open', () => diag('ws-open', 'market socket connected'));
+    socket.addEventListener('error', () => diag('ws-error', 'market socket error'));
+    socket.addEventListener('close', () => diag('ws-close', 'market socket closed'));
+    socket.addEventListener('message', event => {
+      diag(typeof event.data === 'string' ? 'ws-message' : 'ws-binary', 'observed frame');
+      if (typeof event.data === 'string') {
+        const frame = parsePacket(event.data);
+        if (!frame || !ALLOWED.has(frame.event)) return;
+        try {
+          window.SenseiNative?.onMarketEvent(frame.event, JSON.stringify(frame.payload ?? null));
+          if (frame.attachments > 0) {
+            state.pendingBinary = { eventName: frame.event, payload: JSON.stringify(frame.payload ?? null) };
+          }
+        } catch (_) { diag('market-forward-error', frame.event); }
         return;
       }
-      subforTimer = setTimeout(pump, 65);
-    };
-    if (subforQueue.length && !subforTimer) subforTimer = setTimeout(pump, 0);
+
+      const pending = state.pendingBinary;
+      if (!pending) return;
+      state.pendingBinary = null;
+      const toBuffer = event.data instanceof ArrayBuffer
+        ? Promise.resolve(event.data)
+        : event.data instanceof Blob
+          ? event.data.arrayBuffer()
+          : Promise.reject(new Error('unsupported binary frame'));
+      state.binaryQueue = state.binaryQueue.then(async () => {
+        const base64 = toBase64(await toBuffer);
+        window.SenseiNative?.onBinaryMarketEvent(pending.eventName, pending.payload, base64);
+      }).catch(() => diag('binary-market-forward-error', pending.eventName));
+    });
+    return socket;
   }
-  function collectSymbols() {
-    scanAssets = [...new Set(assetNames.values())].filter(s => s.endsWith('_otc')).sort();
-    if (scanIndex >= scanAssets.length) scanIndex = 0;
-    diag('ptr-assets', 'OTC assets=' + scanAssets.length);
-    queueMarketSubscriptions();
-    if (scannerReady && !pendingAsset) scanNext();
-  }
-  function findSymbol(v, depth = 0) {
-    if (depth > 8 || v == null) return '';
-    if (Array.isArray(v)) { if (v.length >= 3 && typeof v[0] === 'string') { const direct = normalizeSymbol(v[0]); if (direct) return direct; } for (const item of v) { const found = findSymbol(item, depth + 1); if (found) return found; } return ''; }
-    if (typeof v === 'object') {
-      const own = normalizeSymbol(v.asset ?? v.symbol ?? v.ticker);
-      if (own) return own;
-      for (const item of Object.values(v)) { const found = findSymbol(item, depth + 1); if (found) return found; }
-    }
-    return '';
-  }
-  function forwardEvent(name, payload, fallback = '') {
-    if (!ALLOWED.has(name)) return;
-    const data = fallback && (name === 'updateHistoryNewFast' || name === 'updateHistoryNew') && !findSymbol(payload) ? { asset: fallback, history: payload } : payload;
-    try { window.SenseiNative && window.SenseiNative.onMarketEvent(name, JSON.stringify(data)); } catch (_) {}
-  }
-  function sendPacket(socket, event, payload) {
-    if (!socket || socket.readyState !== NativeWebSocket.OPEN) return false;
-    try { socket.send(payload === undefined ? '42' + JSON.stringify([event]) : '42' + JSON.stringify([event, payload])); return true; } catch (_) { return false; }
-  }
-  function stopScanner() {
-    if (scanTimer) clearTimeout(scanTimer); scanTimer = null;
-    if (scannerTimer) clearTimeout(scannerTimer); scannerTimer = null;
-    if (scannerSocket && scannerSocket.readyState < 2) { try { scannerSocket.close(1000, 'SENSEI scanner restart'); } catch (_) {} }
-    scannerSocket = null; scannerReady = false; scannerAuthSent = false; scannerNamespaceSent = false; pendingAsset = null;
-  }
-  function scheduleScannerReconnect(delay = 1500) {
-    if (scannerTimer) return;
-    scannerTimer = setTimeout(() => { scannerTimer = null; ensureScanner(); }, delay);
-  }
-  function scannerPacket(raw) {
-    if (raw === '2') { try { scannerSocket && scannerSocket.send('3'); } catch (_) {} return; }
-    if (typeof raw !== 'string') return;
-    if (raw.startsWith('0') && !scannerNamespaceSent) { scannerNamespaceSent = true; try { scannerSocket.send('40'); } catch (_) {} return; }
-    if ((raw === '40' || raw.startsWith('40{')) && !scannerAuthSent) {
-      if (!authPayload) return;
-      const copy = JSON.parse(JSON.stringify(authPayload)); copy.isFastHistory = true; scannerAuthSent = true;
-      try { scannerSocket.send('42' + JSON.stringify(['auth', copy])); } catch (_) { scannerAuthSent = false; }
-      return;
-    }
-    const frame = parsePacket(raw); if (!frame) return;
-    const hadPendingRequest = Boolean(pendingAsset);
-    if (scannerAuthSent && !scannerReady && frame.event !== 'auth') {
-      scannerReady = true;
-      diag('ptr-scanner-ready', 'history socket authenticated');
-      collectSymbols();
-    }
-    if (frame.event === 'updateAssets') { rememberAssets(frame.payload); collectSymbols(); return; }
-    if (frame.event === 'updateHistoryNewFast' || frame.event === 'updateHistoryNew' || frame.event === 'updateStream') {
-      const responseSymbol = findSymbol(frame.payload);
-      const asset = hadPendingRequest ? (pendingAsset || '') : '';
-      forwardEvent(frame.event, frame.payload, responseSymbol ? '' : asset);
-      if (asset && (!responseSymbol || responseSymbol === asset)) { diag('ptr-history', asset + ' ' + frame.event); pendingAsset = null; if (scanTimer) clearTimeout(scanTimer); scanTimer = null; setTimeout(scanNext, 70); }
-    }
-  }
-  function ensureScanner() {
-    if (!mainUrl || !authPayload || (scannerSocket && scannerSocket.readyState < 2)) return;
-    stopScanner();
-    try {
-      const socket = new NativeWebSocket(mainUrl); scannerSocket = socket;
-      const scannerState = { pendingBinary: null, binaryQueue: Promise.resolve() };
-      socket.addEventListener('message', e => {
-        if (typeof e.data !== 'string') { handleBinary(scannerState, e.data); return; }
-        const frame = parsePacket(e.data);
-        if (frame && frame.attachments > 0) {
-          scannerState.pendingBinary = { name: frame.event, payload: frame.payload, fallbackAsset: findSymbol(frame.payload) || pendingAsset || '', scanner: true };
-          return;
-        }
-        scannerPacket(e.data);
-      });
-      socket.addEventListener('close', () => { if (scannerSocket !== socket) return; scannerSocket = null; scannerReady = false; pendingAsset = null; diag('ptr-scanner-close', 'history socket closed'); scheduleScannerReconnect(); });
-      socket.addEventListener('error', () => diag('ptr-scanner-error', 'history socket error'));
-      diag('ptr-scanner-open', 'dedicated history socket opening');
-    } catch (e) { diag('ptr-scanner-create-error', e && e.message); scheduleScannerReconnect(2500); }
-  }
-  function scanNext() {
-    if (!scannerReady || !scannerSocket || scannerSocket.readyState !== NativeWebSocket.OPEN || pendingAsset || !scanAssets.length) return;
-    if (scanIndex >= scanAssets.length) scanIndex = 0;
-    const symbol = scanAssets[scanIndex++]; pendingAsset = symbol;
-    if (!sendPacket(scannerSocket, 'changeSymbol', { asset: symbol, period: HISTORY_PERIOD })) { pendingAsset = null; scheduleScannerReconnect(); return; }
-    diag('ptr-history-request', symbol);
-    scanTimer = setTimeout(() => { if (pendingAsset !== symbol) return; diag('ptr-history-timeout', symbol); pendingAsset = null; scanTimer = null; setTimeout(scanNext, 700); }, HISTORY_TIMEOUT_MS);
-  }
-  function handleBinary(state, data) {
-    const pending = state.pendingBinary; if (!pending) return; state.pendingBinary = null;
-    const convert = data instanceof ArrayBuffer ? Promise.resolve(data) : data instanceof Blob ? data.arrayBuffer() : Promise.reject(new Error('unsupported binary'));
-    state.binaryQueue = state.binaryQueue.then(() => convert).then(buffer => {
-      const bytes = new Uint8Array(buffer); let binary = '';
-      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-      const metadata = JSON.stringify({ __senseiAsset: pending.fallbackAsset || '', original: pending.payload });
-      try { window.SenseiNative && window.SenseiNative.onBinaryMarketEvent(pending.name, metadata, btoa(binary)); } catch (_) {}
-      if (pending.name === 'updateAssets') { try { rememberAssets(JSON.parse(new TextDecoder().decode(bytes))); collectSymbols(); } catch (_) {} }
-      if (pending.scanner && (pending.name === 'updateHistoryNewFast' || pending.name === 'updateHistoryNew' || pending.name === 'updateStream')
-          && pendingAsset === pending.fallbackAsset) {
-        pendingAsset = null;
-        if (scanTimer) clearTimeout(scanTimer);
-        scanTimer = null;
-        setTimeout(scanNext, 70);
-      }
-      diag('binary-attachment', pending.name + ' ' + bytes.length + ' bytes');
-    }).catch(() => diag('binary-attachment-error', pending.name));
-  }
-  function decodeMainFrame(state, socket, text) {
-    if (text === '2') { try { socket.send('3'); } catch (_) {} return; }
-    const frame = parsePacket(text); if (!frame) return;
-    if (frame.event === 'auth' && frame.payload && typeof frame.payload === 'object') {
-      state.authPayload = frame.payload; authPayload = frame.payload; mainUrl = state.url;
-      if (mainSocket === socket) ensureScanner();
-      diag('ptr-auth-captured', 'auth payload retained locally only'); return;
-    }
-    if (!ALLOWED.has(frame.event)) return;
-    if (frame.event === 'updateAssets') { rememberAssets(frame.payload); collectSymbols(); }
-    if (frame.event === 'updateStream' || frame.event === 'updateAssets') {
-      if (mainSocket !== socket) {
-        mainSocket = socket;
-        subscribedSocket = null;
-        subscribedAssets = new Set();
-        subforQueue = [];
-      }
-      if (state.authPayload) { authPayload = state.authPayload; mainUrl = state.url; ensureScanner(); }
-      queueMarketSubscriptions();
-    }
-    forwardEvent(frame.event, frame.payload, '');
-    if (frame.attachments > 0) state.pendingBinary = { name: frame.event, payload: frame.payload, fallbackAsset: pendingAsset || '' };
-  }
-  const nativeSend = NativeWebSocket.prototype.send;
-  NativeWebSocket.prototype.send = function(data) {
-    const state = socketStates.get(this);
-    if (state && typeof data === 'string') {
-      const frame = parsePacket(data);
-      if (frame && frame.event === 'auth' && frame.payload && typeof frame.payload === 'object') {
-        state.authPayload = frame.payload;
-        authPayload = frame.payload;
-        mainUrl = state.url;
-        diag('ptr-auth-captured', 'auth payload retained locally only');
-        if (mainSocket === this) ensureScanner();
-      }
-    }
-    return nativeSend.call(this, data);
-  };
-  function WrappedWebSocket(url, protocols) {
-    const ws = protocols === undefined ? new NativeWebSocket(url) : new NativeWebSocket(url, protocols);
-    let absolute = ''; try { absolute = new URL(String(url), location.href).href; } catch (_) { absolute = String(url || ''); }
-    const state = { url: absolute, pendingBinary: null, binaryQueue: Promise.resolve(), authPayload: null };
-    socketStates.set(ws, state);
-    diag('ws-created', (() => { try { return new URL(absolute).host; } catch (_) { return absolute; } })());
-    ws.addEventListener('open', () => diag('ws-open', absolute));
-    ws.addEventListener('error', () => diag('ws-error', absolute));
-    ws.addEventListener('close', () => { if (mainSocket === ws) { mainSocket = null; stopScanner(); } });
-    ws.addEventListener('message', e => { diag(typeof e.data === 'string' ? 'ws-message' : 'ws-binary', absolute); if (typeof e.data === 'string') decodeMainFrame(state, ws, e.data); else handleBinary(state, e.data); });
-    return ws;
-  }
-  WrappedWebSocket.prototype = NativeWebSocket.prototype; Object.setPrototypeOf(WrappedWebSocket, NativeWebSocket); window.WebSocket = WrappedWebSocket;
-  diag('ptr-bridge-installed', 'Pocket Trade Robot scanner port');
+
+  WrappedWebSocket.prototype = NativeWebSocket.prototype;
+  Object.setPrototypeOf(WrappedWebSocket, NativeWebSocket);
+  window.WebSocket = WrappedWebSocket;
+  diag('passive-observer-ready', 'no auth capture, replay, or extra broker socket');
 })();
-        """
+"""""
     }
 }

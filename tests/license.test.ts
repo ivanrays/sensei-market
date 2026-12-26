@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSenseiEntitlement, hasPremiumDevicePair, isValidPremiumIdentity, constantTimeEqual } from "../worker/src/license";
+import { buildSenseiEntitlement, hasPremiumDevicePair, isValidPremiumIdentity, constantTimeEqual, normalizeTradeAccountMode, isTradeAccountModeConsistent, isTradeAccountUidConsistent } from "../worker/src/license";
 
 describe("SENSEI Premium device binding", () => {
   it("requires the exact UID and installation pair", () => {
@@ -19,12 +19,12 @@ describe("SENSEI Premium device binding", () => {
     expect(hasPremiumDevicePair("uid-1", "", "uid-1:")).toBe(false);
   });
 
-  it("enables Premium automated execution while keeping real trading disabled", () => {
+  it("enables Premium automated execution for broker account modes", () => {
     const premium = buildSenseiEntitlement(true);
     expect(premium.plan).toBe("PREMIUM");
     expect(premium.features.strategyTester).toBe(true);
     expect(premium.features.autoTrading).toBe(true);
-    expect(premium.features.realTrading).toBe(false);
+    expect(premium.features.realTrading).toBe(true);
     expect(premium.features.remoteControl).toBe(false);
     const free = buildSenseiEntitlement(false);
     expect(free.plan).toBe("FREE");
@@ -47,5 +47,27 @@ describe("SENSEI Premium administration safeguards", () => {
     expect(constantTimeEqual("secret-token-123", "secret-token-124")).toBe(false);
     expect(constantTimeEqual("short", "a much longer secret")).toBe(false);
     expect(constantTimeEqual("", "")).toBe(true);
+  });
+});
+
+
+describe("trade account mode validation", () => {
+  it("recognizes DEMO, GOLD, and REAL as distinct modes", () => {
+    expect(normalizeTradeAccountMode("DEMO")).toBe("DEMO");
+    expect(normalizeTradeAccountMode("gold")).toBe("GOLD");
+    expect(normalizeTradeAccountMode("REAL")).toBe("REAL");
+    expect(normalizeTradeAccountMode("UNKNOWN")).toBeNull();
+  });
+  it("requires isDemo to agree with the exact selected mode", () => {
+    expect(isTradeAccountModeConsistent("DEMO", true)).toBe(true);
+    expect(isTradeAccountModeConsistent("GOLD", false)).toBe(true);
+    expect(isTradeAccountModeConsistent("REAL", false)).toBe(true);
+    expect(isTradeAccountModeConsistent("GOLD", true)).toBe(false);
+    expect(isTradeAccountModeConsistent("REAL", true)).toBe(false);
+    expect(isTradeAccountModeConsistent("DEMO", false)).toBe(false);
+    expect(isTradeAccountModeConsistent("UNKNOWN", false)).toBe(false);
+    expect(isTradeAccountUidConsistent("69505075", "69505075")).toBe(true);
+    expect(isTradeAccountUidConsistent("69505075", "other")).toBe(false);
+    expect(isTradeAccountUidConsistent("", "69505075")).toBe(false);
   });
 });

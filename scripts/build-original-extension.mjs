@@ -85,7 +85,7 @@ bridge = replaceRequired(bridge,
   `  function inferAccountMode(auth, socketUrl = '', currencyRaw = null) {
     const context = String(location.pathname || '') + ' ' + String(socketUrl || '');
     // Gold has a dedicated Pocket cabinet. isDemo=0 alone is not enough to call it REAL.
-    if (/\/cabinet\/g-trading(?:\/|$)/i.test(context)) return 'GOLD';
+    if (context.toLowerCase().includes('/cabinet/g-trading')) return 'GOLD';
     const raw = findDeep(auth, ['accountMode','account_mode','accountType','account_type','balanceType','balance_type','walletType','wallet_type','accountName','account_name','mode']);
     const label = String(raw ?? '').trim().toLowerCase();
     if (/\\bgold\\b|\\bgolden\\b/.test(label)) return 'GOLD';

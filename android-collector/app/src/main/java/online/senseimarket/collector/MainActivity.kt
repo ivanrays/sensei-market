@@ -671,6 +671,6 @@ class MainActivity : Activity() {
   window.WebSocket = WrappedWebSocket;
   diag('passive-observer-ready', 'no auth capture, replay, or extra broker socket');
 })();
-"""""
+        """
     }
 }

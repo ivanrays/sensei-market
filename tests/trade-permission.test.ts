@@ -1,0 +1,192 @@
+import { describe, expect, it } from "vitest";
+import { MarketRoom } from "../worker/src/market-room";
+import { buildSenseiEntitlement } from "../worker/src/license";
+
+class MemoryStorage {
+  private values = new Map<string, any>();
+
+  async get<T>(key: string): Promise<T | undefined> {
+    return this.values.get(key) as T | undefined;
+  }
+
+  async put<T>(key: string, value: T): Promise<void> {
+    this.values.set(key, value);
+  }
+
+  async delete(key: string): Promise<boolean> {
+    return this.values.delete(key);
+  }
+
+  async list<T>({ prefix = "" }: { prefix?: string } = {}): Promise<Map<string, T>> {
+    return new Map([...this.values.entries()].filter(([key]) => key.startsWith(prefix))) as Map<string, T>;
+  }
+
+  async transaction<T>(callback: (txn: this) => Promise<T>): Promise<T> {
+    return callback(this);
+  }
+
+  async getAlarm(): Promise<number | null> {
+    return null;
+  }
+
+  async setAlarm(_timestamp: number): Promise<void> {}
+}
+
+const sessionToken = "test-session-token";
+const pocketUid = "69505075";
+
+function createRoom() {
+  const storage = new MemoryStorage();
+  storage.put(`license:session:${sessionToken}`, {
+    pocketUid,
+    installationId: "test-installation",
+    entitlement: buildSenseiEntitlement(true),
+    createdAt: Date.now(),
+  });
+  const room = new MarketRoom({ storage } as unknown as DurableObjectState);
+  return { room, storage };
+}
+
+async function requestPermit(
+  room: MarketRoom,
+  accountMode: "DEMO" | "GOLD" | "REAL",
+  requestId = `request-${accountMode}`,
+) {
+  const response = await room.fetch(new Request("https://market-room.internal/license/permit", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${sessionToken}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      accountMode,
+      isDemo: accountMode === "DEMO",
+      accountUid: pocketUid,
+      asset: "EURUSD_otc",
+      action: "CALL",
+      amount: 2,
+      duration: 15,
+      period: 5,
+      strategyId: "ema-trend",
+      requestId,
+    }),
+  }));
+  return { response, body: await response.json() as Record<string, any> };
+}
+
+describe("SENSEI broker trade permission lifecycle", () => {
+  it.each([
+    ["DEMO", true],
+    ["GOLD", false],
+    ["REAL", false],
+  ] as const)("issues and consumes a distinct %s ticket", async (accountMode, isDemo) => {
+    const { room } = createRoom();
+    const { body: permit } = await requestPermit(room, accountMode);
+
+    expect(permit).toMatchObject({ ok: true, allowed: true, duplicate: false });
+    expect(typeof permit.executionTicket).toBe("string");
+
+    const consume = await room.fetch(new Request("https://market-room.internal/license/consume", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ticket: permit.executionTicket }),
+    }));
+    expect(consume.status).toBe(200);
+    expect(await consume.json()).toMatchObject({
+      ok: true,
+      pocketUid,
+      asset: "EURUSD_otc",
+      action: "call",
+      amount: 2,
+      duration: 15,
+      strategyId: "ema-trend",
+      period: 5,
+      accountMode,
+      isDemo,
+    });
+
+    const replay = await room.fetch(new Request("https://market-room.internal/license/consume", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ticket: permit.executionTicket }),
+    }));
+    expect(replay.status).toBe(403);
+  });
+
+  it("rejects a GOLD request that falsely claims to be DEMO", async () => {
+    const { room } = createRoom();
+    const response = await room.fetch(new Request("https://market-room.internal/license/permit", {
+      method: "POST",
+      headers: { authorization: `Bearer ${sessionToken}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        accountMode: "GOLD",
+        isDemo: true,
+        accountUid: pocketUid,
+        asset: "EURUSD_otc",
+        action: "CALL",
+        amount: 2,
+        duration: 15,
+        requestId: "spoofed-gold",
+      }),
+    }));
+    expect(await response.json()).toMatchObject({ ok: true, allowed: false, reason: "ACCOUNT_MODE_INVALID" });
+  });
+
+  it("rejects a different Pocket UID and malformed order values", async () => {
+    const { room } = createRoom();
+    const wrongUid = await room.fetch(new Request("https://market-room.internal/license/permit", {
+      method: "POST",
+      headers: { authorization: `Bearer ${sessionToken}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        accountMode: "GOLD", isDemo: false, accountUid: "another-user",
+        asset: "EURUSD_otc", action: "CALL", amount: 2, duration: 15, requestId: "wrong-uid",
+      }),
+    }));
+    expect(await wrongUid.json()).toMatchObject({ allowed: false, reason: "ACCOUNT_UID_MISMATCH" });
+
+    const badAmount = await room.fetch(new Request("https://market-room.internal/license/permit", {
+      method: "POST",
+      headers: { authorization: `Bearer ${sessionToken}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        accountMode: "REAL", isDemo: false, accountUid: pocketUid,
+        asset: "EURUSD_otc", action: "CALL", amount: -1, duration: 15, requestId: "bad-amount",
+      }),
+    }));
+    expect(await badAmount.json()).toMatchObject({ allowed: false, reason: "INVALID_TRADE_REQUEST" });
+  });
+
+  it("does not reuse one request ID across different account modes", async () => {
+    const { room } = createRoom();
+    const first = await requestPermit(room, "GOLD", "shared-request");
+    expect(first.body.allowed).toBe(true);
+
+    const second = await requestPermit(room, "REAL", "shared-request");
+    expect(second.body).toMatchObject({
+      ok: true,
+      allowed: false,
+      reason: "REQUEST_ID_ACCOUNT_MODE_CONFLICT",
+    });
+  });
+
+  it("does not issue non-DEMO tickets without the separate entitlement", async () => {
+    const { room, storage } = createRoom();
+    await storage.put(`license:session:${sessionToken}`, {
+      pocketUid,
+      installationId: "test-installation",
+      entitlement: {
+        premium: true,
+        features: { autoTrading: true, realTrading: false },
+      },
+      createdAt: Date.now(),
+    });
+
+    const demo = await requestPermit(room, "DEMO", "demo-only");
+    expect(demo.body.allowed).toBe(true);
+
+    const gold = await requestPermit(room, "GOLD", "gold-blocked");
+    expect(gold.body).toMatchObject({
+      allowed: false,
+      reason: "REAL_ACCOUNT_AUTOTRADING_UNAVAILABLE",
+    });
+  });
+});

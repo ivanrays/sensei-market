@@ -65,3 +65,5 @@ jobs:
           path: ${{ runner.temp }}/SENSEI-ORIGINAL-EXTENSION-TEST.zip
           if-no-files-found: error
           retention-days: 14
+
+# Re-run after account evidence source matching adjustment.

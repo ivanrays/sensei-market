@@ -170,6 +170,7 @@ export class MarketRoom {
       return Response.json({
         ok: true,
         requestId: data.requestId,
+        pocketUid: data.pocketUid,
         asset: data.asset,
         action: data.action === "PUT" || data.action === "DOWN" || data.action === "SELL" ? "put" : "call",
         amount: data.amount,

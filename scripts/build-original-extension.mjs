@@ -175,6 +175,7 @@ write("content.js", content);
 const manifest = JSON.parse(read("manifest.json"));
 delete manifest.update_url;
 delete manifest.key;
+manifest.version = "2.2.32";
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";
 manifest.description = "SENSEI terminal for Pocket Option";
@@ -187,6 +188,15 @@ manifest.host_permissions = [
   "wss://" + apiHost + "/*"
 ];
 write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+
+// Keep the package's manifest, page bridge, content script and service worker
+// on one monotonic build so Android browsers do not treat it as a downgrade.
+for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js"]) {
+  let source = read(name).replaceAll("2.1.3", "2.2.32");
+  source = source.replaceAll("2.2.32-account-stake-guard-20261212", "2.2.32-gold-real-mode-20261226");
+  source = source.replaceAll("2.2.32-account-stake-guard", "2.2.32-gold-real-mode-20261226");
+  write(name, source);
+}
 
 const remaining = [];
 for (const name of ["server-client.js", "page-bridge.js", "background.js", "content.js", "manifest.json"]) {
@@ -213,6 +223,7 @@ const status = [
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
   "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
   "Automated execution is enabled for Premium DEMO, GOLD, and REAL accounts after server-issued one-time permits, exact Pocket UID matching, and active account-mode consistency checks.",
+  "Build version: 2.2.32; account mode is inferred from explicit Pocket account metadata, never from a balance amount alone.",
   "This archive is for integration testing only, not public distribution.",
   "Original legal/disclosure copy remains in the UI and requires review/replacement before redistribution."
 ].join("\n") + "\n";

@@ -37,6 +37,10 @@ jobs:
           SOURCE_DIR: source
           SENSEI_API_BASE: ${{ inputs.api_base || 'https://sensei-market.ivanrayspocket.workers.dev' }}
         run: node scripts/build-original-extension.mjs
+      - name: Expand Gold balance event diagnostics
+        env:
+          SOURCE_DIR: source
+        run: node scripts/patch-gold-balance-events.mjs
       - name: Validate extension package
         run: |
           node --check source/server-client.js

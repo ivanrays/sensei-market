@@ -75,6 +75,18 @@ export function constantTimeEqual(left: string, right: string): boolean {
 export function normalizeTradeAccountMode(accountMode: unknown, isDemo: unknown): "DEMO" | "GOLD" | "REAL" | null {
   const mode = String(accountMode ?? "").trim().toUpperCase();
   if (mode !== "DEMO" && mode !== "GOLD" && mode !== "REAL") return null;
-  if (typeof isDemo !== "boolean" || isDemo !== (mode === "DEMO")) return null;
+
+  // Pocket Option account metadata may expose isDemo as a boolean or as
+  // the numeric/string flag 1/0. Normalize only these explicit values;
+  // unknown or contradictory values remain rejected.
+  let demoFlag: boolean | null = null;
+  if (typeof isDemo === "boolean") demoFlag = isDemo;
+  else if (isDemo === 1 || isDemo === "1") demoFlag = true;
+  else if (isDemo === 0 || isDemo === "0") demoFlag = false;
+  else if (typeof isDemo === "string" && /^(true|false)$/i.test(isDemo.trim())) {
+    demoFlag = isDemo.trim().toLowerCase() === "true";
+  }
+
+  if (demoFlag === null || demoFlag !== (mode === "DEMO")) return null;
   return mode;
 }

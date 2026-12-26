@@ -101,8 +101,13 @@ export class MarketRoom {
     if (url.pathname === "/license/permit" && request.method === "POST") {
       const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       const sessionKey = `license:session:${token}`;
-      const session = await this.state.storage.get<{ pocketUid: string; installationId: string; entitlement: Record<string, any>; createdAt: number }>(sessionKey);
+      const session = await this.state.storage.get<{ pocketUid: string; installationId: string; entitlement: Record<string, any>; premiumAllowlisted?: boolean; createdAt: number }>(sessionKey);
       if (!session || Date.now() - session.createdAt > 30 * 24 * 60 * 60 * 1000) return Response.json({ ok: false, allowed: false, reason: "SESSION_EXPIRED" }, { status: 401 });
+      // Re-check revocable device grants for every permission request. A session
+      // must not keep Premium trading rights after an owner revokes its device.
+      const storedPremium = await this.state.storage.get<boolean>(`license:premium:${session.pocketUid}:${session.installationId}`);
+      session.entitlement = buildSenseiEntitlement(session.premiumAllowlisted === true || storedPremium === true) as unknown as Record<string, any>;
+      await this.state.storage.put(sessionKey, session);
       const payload = await request.json() as Record<string, unknown>;
       const accountMode = normalizeTradeAccountMode(payload.accountMode, payload.isDemo);
       const accountUid = String(payload.accountUid ?? "").trim();

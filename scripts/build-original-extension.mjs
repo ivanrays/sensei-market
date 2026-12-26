@@ -88,7 +88,7 @@ function replaceRequired(source, from, to, label) {
 let server = read("server-client.js");
 server = replaceRequired(server,
   "2.1.3-account-stake-guard-20261212",
-  "2.2.17-sensei-gold-mode-20261226",
+  "2.2.18-sensei-gold-evidence-20261226",
   "server client core build marker must match extension");
 server = replaceRequired(server, "const API_BASE = 'https://api.pockettraderobot.online';", "const API_BASE = '" + apiBase + "';", "API origin");
 server = replaceRequired(server, "const ADMIN_URL = 'https://admin.pockettraderobot.online';", "const ADMIN_URL = '" + apiBase + "';", "admin origin");
@@ -175,7 +175,7 @@ dashboardJs = dashboardJs
   .replaceAll("Premium Pocket TRADE ROBOT", "SENSEI Premium")
   .replaceAll("Pocket TRADE ROBOT AI Analysis", "SENSEI AI Analysis (в разработке)")
   .replaceAll("Pocket TRADE ROBOT", "SENSEI")
-  .replace("2.1.3-account-stake-guard-20261212", "2.2.17-sensei-gold-mode-20261226");
+  .replace("2.1.3-account-stake-guard-20261212", "2.2.18-sensei-gold-evidence-20261226");
 dashboardJs = replaceRequired(dashboardJs,
   "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (в разработке)', icon: 'AI', color: 'gold', description: 'Отдельная AI-стратегия: LSTM при наличии обученной модели или многосигнальный ensemble по тренду, импульсу, уровням, волатильности и тикам.', badge: 'AI · PREMIUM', ai: true, premium: true, implemented: true, engineReady: true }",
   "{ id: 'builtin-ai', title: 'SENSEI AI Analysis (недоступно)', icon: 'AI', color: 'gold', description: 'AI-модель не входит в исходный архив и пока не подключена к серверу SENSEI. Эта стратегия отключена.', badge: 'AI · В РАЗРАБОТКЕ', ai: true, premium: true, implemented: false, engineReady: false }",
@@ -249,6 +249,10 @@ dashboardJs = replaceRequired(dashboardJs,
   `      return autoStrategyExecutionProfile(id, snapshot).duration;`,
   "read custom execution expiration from selected profile");
 
+dashboardJs = replaceRequired(dashboardJs,
+  "    `Режим счёта: ${diagnosticText(account.mode)}`,\\n    `Баланс: ${diagnosticText(account.balance)} ${diagnosticText(account.currency, '')}`.trim(),",
+  "    `Режим счёта: ${diagnosticText(account.mode)}`,\\n    `Поля авторизации счёта: ${diagnosticListText(account.modeEvidence)}`,\\n    `Поля валюты счёта: ${diagnosticListText(account.currencyEvidence)}`,\\n    `Баланс: ${diagnosticText(account.balance)} ${diagnosticText(account.currency, '')}`.trim(),",
+  "Gold account diagnostic evidence lines");
 write("dashboard.js", dashboardJs);
 
 // Replace old vendor legal-page links in visible UI with the SENSEI notice.
@@ -301,8 +305,69 @@ const newModeClassifier = oldModeClassifier + `
     if (/try-demo|demo-quick|\\/demo(?:\\/|$)|demo-api/.test(context)) return 'DEMO';
     if (/\\/real(?:\\/|$)|real-api/.test(context)) return 'REAL';
     return 'UNKNOWN';
+  }
+
+  // Safe allow-listed evidence only; never export the auth/session payload.
+  function accountModeEvidence(auth) {
+    const keys = ['accountType','account_type','mode','balanceType','accountMode','account_mode','accountName','account_name','walletType','wallet_type','isDemo','is_demo','demo','practice'];
+    return [...new Set(keys.flatMap((key) => {
+      const value = findDeep(auth, [key]);
+      if (value == null || !['string','number','boolean'].includes(typeof value)) return [];
+      const safe = String(value).trim().slice(0, 40);
+      return safe ? [key + '=' + safe] : [];
+    }))].slice(0, 14);
+  }
+  function accountCurrencyEvidence(auth) {
+    const keys = ['currency','currencyCode','currency_code','currencyName','currencySymbol','currency_symbol','accountCurrency','account_currency','walletCurrency','balanceCurrency'];
+    return [...new Set(keys.flatMap((key) => {
+      const value = findDeep(auth, [key]);
+      if (value == null || !['string','number'].includes(typeof value)) return [];
+      const safe = String(value).trim().slice(0, 12);
+      return /^(?:[A-Z]{1,5}|[$€£₽¥])$/i.test(safe) ? [key + '=' + safe] : [];
+    }))].slice(0, 8);
+  }
+  function accountEventCurrencyEvidence(event, payload, meta) {
+    if (!meta || meta.internalScanner || !meta.authPayload) return [];
+    const name = String(event || '').toLowerCase();
+    if (!/^(successauth|auth\\/success|successupdatebalance|updatecharts|updateopeneddeals|updatecloseddeals|successopenorder|successcloseorder)$/i.test(name)) return [];
+    const uid = String(findDeep(meta.authPayload, ['uid','userId','user_id','id']) ?? '');
+    const mode = inferDemoMode(meta.authPayload, meta.url);
+    if (!uid || mode == null) return [];
+    const keys = ['currency','currencyCode','currency_code','accountCurrency','account_currency','walletCurrency','currencySymbol'];
+    const found = new Set(), seen = new Set();
+    function walk(value, depth = 0) {
+      if (!value || typeof value !== 'object' || depth > 8 || seen.has(value) || seen.size > 400) return;
+      seen.add(value);
+      if (Array.isArray(value)) { for (const item of value.slice(0, 300)) walk(item, depth + 1); return; }
+      const rowUid = value.uid ?? value.userId ?? value.user_id;
+      const rowMode = value.isDemo ?? value.is_demo;
+      const matches = (rowUid == null || String(rowUid) === uid) && rowMode != null &&
+        [0,1,false,true,'0','1'].includes(rowMode) && Boolean(Number(rowMode)) === mode;
+      if (matches) for (const key of keys) {
+        const raw = value[key];
+        if (raw == null || !['string','number'].includes(typeof raw)) continue;
+        const safe = String(raw).trim().slice(0, 12);
+        if (/^(?:[A-Z]{1,5}|[$€£₽¥])$/i.test(safe)) found.add(key + '=' + safe);
+      }
+      for (const child of Object.values(value)) walk(child, depth + 1);
+    }
+    walk(payload);
+    return [...found].slice(0, 8);
   }`;
 bridge = replaceRequired(bridge, oldModeClassifier, newModeClassifier, "explicit DEMO/REAL/GOLD/UNKNOWN account classifier");
+bridge = replaceRequired(bridge,
+  "      currency: null,\\n      sessionCaptured: false,",
+  "      currency: null,\\n      modeEvidence: [],\\n      currencyEvidence: [],\\n      sessionCaptured: false,",
+  "safe Gold account evidence state");
+bridge = replaceRequired(bridge,
+  "    state.account.mode = inferAccountMode(auth, meta.url);\\n    state.account.platform =",
+  "    state.account.mode = inferAccountMode(auth, meta.url);\\n    state.account.modeEvidence = accountModeEvidence(auth);\\n    state.account.currencyEvidence = accountCurrencyEvidence(auth);\\n    state.account.platform =",
+  "populate safe account mode evidence");
+bridge = replaceRequired(bridge,
+  "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;",
+  "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\\n    const currencyEvidence = direction === 'in' ? accountEventCurrencyEvidence(event, payload, meta) : [];\\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;\\n    if (currencyEvidence.length && manualConnectionRequested && socket === activeTradingSocket) {\\n      state.account.currencyEvidence = [...new Set([...(state.account.currencyEvidence || []), ...currencyEvidence])].slice(-8);\\n    }",
+  "capture broker currency evidence without raw payloads");
+write("page-bridge.js", bridge);
 bridge = replaceRequired(bridge,
   "return { uid, isDemo, mode: isDemo == null ? null : (isDemo ? 'DEMO' : 'REAL') };",
   "return { uid, isDemo, mode: inferAccountMode(meta.authPayload, meta.url) };",
@@ -327,7 +392,7 @@ let background = read("background.js");
 
 background = replaceRequired(background,
   "2.1.3-account-stake-guard-20261212",
-  "2.2.17-sensei-gold-mode-20261226",
+  "2.2.18-sensei-gold-evidence-20261226",
   "background core build marker must match content bridge");
 background = background.replace("Dedicated read-only candle bridge. The current Caddy configuration uses\n// cache.pockettraderobot.online; the historical \"cashe\" hostname remains a fallback.", "SENSEI build disables the original third-party candle bridge.");
 background = replaceRequired(background,
@@ -400,7 +465,7 @@ content = replaceRequired(content,
   "third-party candle cache client");
 content = replaceRequired(content,
   "const PT_CONTENT_BUILD_ID = '2.1.3-account-stake-guard-20261212';",
-  "const PT_CONTENT_BUILD_ID = '2.2.17-sensei-gold-mode-20261226';",
+  "const PT_CONTENT_BUILD_ID = '2.2.18-sensei-gold-evidence-20261226';",
   "content bridge build marker");
 content = replaceRequired(content,
   "              autoRuntime.lastEngineStatusAt = Date.now();\n              autoRuntime.signalSocketStatus = 'online';\n              autoRuntime.signalSocketStatusAt = Date.now();",
@@ -409,7 +474,7 @@ content = replaceRequired(content,
 write("content.js", content);
 
 const manifest = JSON.parse(read("manifest.json"));
-manifest.version = "2.2.17";
+manifest.version = "2.2.18";
 delete manifest.update_url;
 delete manifest.key;
 manifest.name = "SENSEI Pocket Terminal";

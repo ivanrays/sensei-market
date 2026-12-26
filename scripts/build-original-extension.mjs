@@ -381,7 +381,7 @@ const newModeClassifier = oldModeClassifier + `
     }
     walk(payload);
     return { mode: [...modes].slice(0, 8).map((v) => 'goldEvent:' + v), currency: [...currencies].slice(0, 6).map((v) => 'goldEvent:' + v) };
-  }
+  }`;
 bridge = replaceRequired(bridge, oldModeClassifier, newModeClassifier, "explicit DEMO/REAL/GOLD/UNKNOWN account classifier");
 bridge = replaceRequired(bridge,
   "      currency: null,\n      sessionCaptured: false,",

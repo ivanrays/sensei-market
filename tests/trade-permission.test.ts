@@ -200,6 +200,7 @@ describe("SENSEI broker trade permission lifecycle", () => {
         premium: true,
         features: { autoTrading: true, realTrading: false },
       },
+      premiumAllowlisted: true,
       createdAt: Date.now(),
     });
 

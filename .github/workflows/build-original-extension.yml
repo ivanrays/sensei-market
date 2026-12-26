@@ -5,6 +5,7 @@ on:
     branches: [pocket-trade-robot-port, sensei-custom-strategy-engine]
     paths:
       - 'scripts/build-original-extension.mjs'
+      - 'scripts/patch-gold-balance-events.mjs'
       - '.github/workflows/build-original-extension.yml'
   workflow_dispatch:
     inputs:

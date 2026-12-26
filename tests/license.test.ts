@@ -4,6 +4,7 @@ import {
   constantTimeEqual,
   hasPremiumDevicePair,
   isValidPremiumIdentity,
+  normalizeTradeAccountMode,
 } from "../worker/src/license";
 
 describe("SENSEI Premium device binding", () => {
@@ -37,12 +38,19 @@ describe("SENSEI Premium device binding", () => {
     expect(constantTimeEqual("short", "longer")).toBe(false);
   });
 
-  it("never enables real-account execution or remote control", () => {
-    for (const premium of [false, true]) {
-      const entitlement = buildSenseiEntitlement(premium);
-      expect(entitlement.features.realTrading).toBe(false);
-      expect(entitlement.features.remoteControl).toBe(false);
-      expect(entitlement.premium).toBe(premium);
-    }
+  it("enables premium autotrading entitlement for broker-verified real account modes", () => {
+    expect(buildSenseiEntitlement(false).features.realTrading).toBe(false);
+    expect(buildSenseiEntitlement(true).features.realTrading).toBe(true);
+    expect(buildSenseiEntitlement(true).features.remoteControl).toBe(false);
+  });
+
+  it("keeps DEMO, GOLD, and REAL distinct and rejects mode spoofing", () => {
+    expect(normalizeTradeAccountMode("DEMO", true)).toBe("DEMO");
+    expect(normalizeTradeAccountMode("GOLD", false)).toBe("GOLD");
+    expect(normalizeTradeAccountMode("REAL", false)).toBe("REAL");
+    expect(normalizeTradeAccountMode("GOLD", true)).toBeNull();
+    expect(normalizeTradeAccountMode("REAL", true)).toBeNull();
+    expect(normalizeTradeAccountMode("DEMO", false)).toBeNull();
+    expect(normalizeTradeAccountMode("UNKNOWN", false)).toBeNull();
   });
 });

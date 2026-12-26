@@ -81,3 +81,9 @@ export function isTradeAccountModeConsistent(mode: unknown, isDemo: unknown): bo
   const normalized = normalizeTradeAccountMode(mode);
   return normalized !== null && (normalized === "DEMO") === (isDemo === true);
 }
+
+export function isTradeAccountUidConsistent(accountUid: unknown, sessionUid: unknown): boolean {
+  const account = String(accountUid ?? "").trim();
+  const session = String(sessionUid ?? "").trim();
+  return account.length > 0 && session.length > 0 && account === session;
+}

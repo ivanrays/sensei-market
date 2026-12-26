@@ -251,7 +251,7 @@ dashboardJs = replaceRequired(dashboardJs,
 
 dashboardJs = replaceRequired(dashboardJs,
   "    `Режим счёта: ${diagnosticText(account.mode)}`,\n    `Баланс: ${diagnosticText(account.balance)} ${diagnosticText(account.currency, '')}`.trim(),",
-  "    `Режим счёта: ${diagnosticText(account.mode)}`,\n    `Поля авторизации счёта: ${diagnosticListText(account.modeEvidence)}`,\n    `Поля валюты счёта: ${diagnosticListText(account.currencyEvidence)}`,\n    `Баланс: ${diagnosticText(account.balance)} ${diagnosticText(account.currency, '')}`.trim(),",
+  "    `Режим счёта: ${diagnosticText(account.mode)}`,\n    `Поля авторизации счёта: ${diagnosticListText(account.modeEvidence)}`,\n    `Поля валюты счёта: ${diagnosticListText(account.currencyEvidence)}`,\n    `Поля баланса Gold: ${diagnosticListText(account.balanceEvidence)}`,\n    `Баланс: ${diagnosticText(account.balance)} ${diagnosticText(account.currency, '')}`.trim(),",
   "Gold account diagnostic evidence lines");
 write("dashboard.js", dashboardJs);
 
@@ -391,7 +391,7 @@ bridge = replaceRequired(bridge,
   "add authenticated Gold balance-field diagnostics");
 bridge = replaceRequired(bridge,
   "      currency: null,\n      sessionCaptured: false,",
-  "      currency: null,\n      modeEvidence: [],\n      currencyEvidence: [],\n      sessionCaptured: false,",
+  "      currency: null,\n      modeEvidence: [],\n      currencyEvidence: [],\n      balanceEvidence: [],\n      sessionCaptured: false,",
   "safe Gold account evidence state");
 bridge = replaceRequired(bridge,
   "  function clearPublicAccount() {\n    state.account.uid = null;\n    state.account.mode = null;",
@@ -400,7 +400,7 @@ bridge = replaceRequired(bridge,
 
 bridge = replaceRequired(bridge,
   "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;",
-  "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\n    const currencyEvidence = direction === 'in' ? accountEventCurrencyEvidence(event, payload, meta) : [];\n    const goldEvidence = direction === 'in' ? accountGoldEventEvidence(event, payload, meta) : { mode: [], currency: [] };\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;\n    if (manualConnectionRequested && socket === activeTradingSocket) {\n      if (currencyEvidence.length || goldEvidence.currency.length) state.account.currencyEvidence = [...new Set([...(state.account.currencyEvidence || []), ...currencyEvidence, ...goldEvidence.currency])].slice(-8);\n      if (goldEvidence.mode.length) state.account.modeEvidence = [...new Set([...(state.account.modeEvidence || []), ...goldEvidence.mode])].slice(-14);\n    }",
+  "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\n    const currencyEvidence = direction === 'in' ? accountEventCurrencyEvidence(event, payload, meta) : [];\n    const goldEvidence = direction === 'in' ? accountGoldEventEvidence(event, payload, meta) : { mode: [], currency: [] };\n    const balanceEvidence = direction === 'in' ? accountGoldBalanceEvidence(event, payload, meta) : [];\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;\n    if (manualConnectionRequested && socket === activeTradingSocket) {\n      if (currencyEvidence.length || goldEvidence.currency.length) state.account.currencyEvidence = [...new Set([...(state.account.currencyEvidence || []), ...currencyEvidence, ...goldEvidence.currency])].slice(-8);\n      if (goldEvidence.mode.length) state.account.modeEvidence = [...new Set([...(state.account.modeEvidence || []), ...goldEvidence.mode])].slice(-14);\n      if (balanceEvidence.length) state.account.balanceEvidence = [...new Set([...(state.account.balanceEvidence || []), ...balanceEvidence])].slice(-12);\n    }",
   "capture broker currency evidence without raw payloads");
 write("page-bridge.js", bridge);
 bridge = replaceRequired(bridge,

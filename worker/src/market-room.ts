@@ -591,6 +591,8 @@ export class MarketRoom {
       signals += 1;
     }
     socket.send(JSON.stringify({ type: "engine_status", snapshotId, asset, snapshotKey, subscriptionRevision: snapshotRevision,
+      timeframe, strategyMode, strategyIds: knownIds, candidateCount: candidates.length,
+      candidateDetails: candidates.map((item) => ({ strategyId: item.strategyId, direction: item.result.direction, score: item.result.score, duration: item.duration, dataThrough: item.result.dataThrough })),
       evaluations, signals, evaluated: evaluations.length, missingStrategyIds, candleCount: candles.length,
       dataThrough: latestCandle?.timestamp ?? null, dataAgeMs, staleData, bootstrapProbe: snapshot.bootstrapProbe === true }));
   }

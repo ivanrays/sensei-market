@@ -138,6 +138,13 @@ export class MarketRoom {
         if (existing.accountMode !== accountMode || existing.pocketUid !== session.pocketUid) {
           return Response.json({ ok: true, allowed: false, reason: "REQUEST_ID_ACCOUNT_MODE_CONFLICT" });
         }
+        const existingTicket = await this.state.storage.get<{ consumed: boolean; expiresAt: number }>(`license:ticket:${existing.ticket}`);
+        if (!existingTicket || existingTicket.expiresAt <= Date.now()) {
+          return Response.json({ ok: true, allowed: false, reason: "REQUEST_TICKET_UNAVAILABLE" });
+        }
+        if (existingTicket.consumed) {
+          return Response.json({ ok: true, allowed: false, duplicate: true, reason: "REQUEST_ALREADY_CONSUMED" });
+        }
         return Response.json({ ok: true, allowed: true, duplicate: true, executionTicket: existing.ticket, expiresInSeconds: Math.max(1, Math.floor((existing.expiresAt - Date.now()) / 1000)), entitlement: session.entitlement });
       }
       const ticket = `snt_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`;

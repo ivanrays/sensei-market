@@ -41,6 +41,7 @@ function createRoom() {
     pocketUid,
     installationId: "test-installation",
     entitlement: buildSenseiEntitlement(true),
+    premiumAllowlisted: true,
     createdAt: Date.now(),
   });
   const room = new MarketRoom({ storage } as unknown as DurableObjectState);
@@ -165,6 +166,28 @@ describe("SENSEI broker trade permission lifecycle", () => {
       ok: true,
       allowed: false,
       reason: "REQUEST_ID_ACCOUNT_MODE_CONFLICT",
+    });
+  });
+
+  it("applies Premium device revocation immediately to an existing session", async () => {
+    const { room, storage } = createRoom();
+    await storage.put(`license:session:${sessionToken}`, {
+      pocketUid,
+      installationId: "test-installation",
+      entitlement: buildSenseiEntitlement(true),
+      premiumAllowlisted: false,
+      createdAt: Date.now(),
+    });
+    await storage.put(`license:premium:${pocketUid}:test-installation`, true);
+
+    const beforeRevoke = await requestPermit(room, "GOLD", "before-revoke");
+    expect(beforeRevoke.body.allowed).toBe(true);
+
+    await storage.delete(`license:premium:${pocketUid}:test-installation`);
+    const afterRevoke = await requestPermit(room, "GOLD", "after-revoke");
+    expect(afterRevoke.body).toMatchObject({
+      allowed: false,
+      reason: "AUTOTRADING_UNAVAILABLE",
     });
   });
 

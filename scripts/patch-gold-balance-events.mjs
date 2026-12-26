@@ -1,0 +1,40 @@
+import fs from "node:fs";
+import path from "node:path";
+
+const root = path.resolve(process.env.SOURCE_DIR || "source");
+const bridgePath = path.join(root, "page-bridge.js");
+let bridge = fs.readFileSync(bridgePath, "utf8");
+const replacements = [
+  ["if (event !== 'successupdateBalance' || !meta || meta.internalScanner || !meta.authPayload) return [];",
+   "if (!/balance|wallet|gold|account/i.test(String(event || '')) || !meta || meta.internalScanner || !meta.authPayload) return [];"],
+  ["const allowed = /^(balance|currentBalance|accountBalance|funds|amount|money|cash|value|demoBalance|realBalance|goldBalance|gold_balance|walletBalance|wallet_balance)$/i;",
+   "const allowed = /^(balance|currentBalance|accountBalance|funds|amount|money|cash|value|demoBalance|realBalance|goldBalance|gold_balance|walletBalance|wallet_balance|gold|wallet|equity|available|totalBalance|total_balance)$/i;"],
+  ["found.add(path.slice(-3).join('.') + '=' + numeric);",
+   "found.add(String(event || 'event').slice(0, 36) + ':' + path.slice(-3).join('.') + '=' + numeric);"]
+];
+for (const [from, to] of replacements) {
+  if (!bridge.includes(from)) throw new Error("Gold balance diagnostic patch anchor missing: " + from);
+  bridge = bridge.replace(from, to);
+}
+fs.writeFileSync(bridgePath, bridge);
+
+const oldId = "2.2.20-sensei-gold-balance-diag-20261226";
+const newId = "2.2.21-sensei-gold-balance-events-20261226";
+for (const name of ["background.js", "content.js", "dashboard.js", "server-client.js"]) {
+  const file = path.join(root, name);
+  let source = fs.readFileSync(file, "utf8");
+  if (!source.includes(oldId)) throw new Error("Expected build marker missing in " + name);
+  fs.writeFileSync(file, source.replaceAll(oldId, newId).replaceAll("2.2.20", "2.2.21"));
+}
+const manifestPath = path.join(root, "manifest.json");
+const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+if (manifest.version !== "2.2.20") throw new Error("Unexpected manifest version " + manifest.version);
+manifest.version = "2.2.21";
+fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+const statusPath = path.join(root, "SENSEI_PORT_STATUS.txt");
+if (fs.existsSync(statusPath)) {
+  const status = fs.readFileSync(statusPath, "utf8");
+  fs.writeFileSync(statusPath, status.replaceAll(oldId, newId).replaceAll("2.2.20", "2.2.21")
+    .replace("Gold balance diagnostics are read-only and execution remains DEMO-only.", "Gold balance diagnostics scan authenticated Gold balance/wallet/account events read-only; execution remains DEMO-only."));
+}
+console.log("Applied SENSEI 2.2.21 Gold balance-event diagnostics.");

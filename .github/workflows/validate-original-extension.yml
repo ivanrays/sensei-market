@@ -69,3 +69,5 @@ jobs:
 # Re-run after account evidence source matching adjustment.
 
 # Revalidate account-capture-only Gold diagnostics injection.
+
+# Revalidate exact unique account-mode anchor.

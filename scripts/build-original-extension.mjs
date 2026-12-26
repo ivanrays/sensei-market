@@ -76,7 +76,7 @@ bridge = replaceRequired(bridge,
   "fetch('" + apiBase + "/api/v1/trading/consume',",
   "MAIN-world execution consume");
 bridge = replaceRequired(bridge,
-  "    if (state.account.isDemo == null) throw new Error('Не удалось определить режим счёта DEMO/GOLD/REAL. Переключите счёт в терминале и подключитесь повторно.');",
+  "    if (state.account.isDemo == null) throw new Error('Не удалось определить режим счёта DEMO/REAL. Переключите счёт в терминале и подключитесь повторно.');",
   "    const permittedMode = String(permit.accountMode || '').toUpperCase();\n    const activeMode = String(state.account.accountMode || state.account.mode || '').toUpperCase();\n    const permittedDemo = permittedMode === 'DEMO';\n    if (!['DEMO', 'GOLD', 'REAL'].includes(permittedMode) || permit.pocketUid !== String(state.account.uid) || permit.isDemo !== permittedDemo || state.account.isDemo !== permittedDemo || (activeMode && activeMode !== permittedMode)) throw new Error('SENSEI: режим или UID счёта изменился либо не совпадает с разрешением сервера. Сделка не отправлена.');",
   "account-bound DEMO/GOLD/REAL broker execution guard");
 write("page-bridge.js", bridge);

@@ -80,7 +80,7 @@ jobs:
             { name: "WebSocket ticket requires bearer session", method: "POST", path: "/api/v1/ws/ticket", body: {}, status: 401 },
             { name: "trading permit requires bearer session", method: "POST", path: "/api/v1/trading/permit", body: {}, status: 401 },
             { name: "unknown execution ticket is rejected", method: "POST", path: "/api/v1/trading/consume", body: { ticket: "snt_smoke_test_nonexistent_20261221" }, status: 403 },
-            { name: "unknown market symbol returns a disconnected status", method: "GET", path: "/api/market/INVALID", status: 200 },
+            { name: "invalid market symbol is rejected", method: "GET", path: "/api/market/INVALID", status: 400 },
             { name: "invalid candle timeframe is rejected", method: "GET", path: "/api/market/EURUSD/candles?timeframe=invalid", status: 400 },
           ];
           let failed = 0;

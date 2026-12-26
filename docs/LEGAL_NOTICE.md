@@ -1,31 +1,29 @@
-# SENSEI Pocket Terminal — disclosure draft
+# SENSEI — legal and risk notice
 
-> **Draft for integration testing only.** This notice is not legal advice and has not been reviewed by a lawyer. Do not distribute the extension publicly or collect real-user data until the operator has reviewed and completed this notice for the actual deployed infrastructure.
+> **Development draft.** This notice is not legal advice and has not been reviewed by a lawyer. SENSEI is currently a market-analysis dashboard and backend project. The repository does not currently contain a complete installable browser extension or a verified Pocket Option order-execution integration.
 
-## Terms of use {#terms}
+## Product status
 
-SENSEI Pocket Terminal is an independent third-party browser extension for use with Pocket Option. It is not affiliated with, endorsed by, or operated by Pocket Option or the developers of the original Pocket TRADE ROBOT software. The interface and selected client-side source are derived from a source archive supplied to the SENSEI project with the user's stated permission.
+SENSEI is an independent software project and is not affiliated with, endorsed by, or operated by Pocket Option. Product and service names are used only to identify the platform with which the project is intended to interoperate.
 
-The test build is provided for technical integration testing. It does not provide a promise of profit, trading accuracy, uninterrupted availability, or suitability for any particular user. Trading can result in loss of funds. The test build keeps automated execution disabled.
+The current codebase contains market-data handling, charting, strategy evaluation, account-mode permission checks, and server-side execution-ticket lifecycle logic. A permission ticket is **not** a broker order and does not mean that a trade has been sent, accepted, opened, or settled.
 
-## Privacy and data {#privacy}
+No release may be described as supporting automatic broker execution until a native SENSEI client, an authorized and documented integration path, and end-to-end broker acknowledgements have been implemented and independently tested.
 
-The extension may process data visible in the open trading terminal, including the Pocket Option account UID, account mode (DEMO/REAL), balance, currency, selected assets, chart prices/candles, trade parameters and execution results. The SENSEI server bootstrap currently receives the Pocket UID, installation ID, extension version, platform, mode, balance, currency, last-trade timestamp and click identifier when supplied by the client.
+## Broker integration and platform terms
 
-The SENSEI Worker stores a server-side device session associated with the Pocket UID and installation ID. Session records are designed to expire after 30 days. Premium access is determined on the server from an exact UID/installation pair; a client-supplied Premium flag is not trusted.
+Pocket Option's public offer describes trading operations as being performed through its Trading Terminal and states that it may cancel or revise results for operations made using unauthorized bot software or vulnerabilities in its websites. Anyone considering an automated integration must review the current broker agreement and obtain any required authorization before enabling it. SENSEI must not bypass authentication, access controls, anti-abuse systems, or other platform safeguards.
 
-The original third-party candle-cache bridge and its embedded key are disabled in the SENSEI test build. The extension's original signal-engine protocol is not yet ported. Do not use this test build for live trading.
+## Privacy and data
 
-Before public release, the operator must add the actual legal entity/contact details, confirm all data recipients and hosting regions, set retention/deletion rules for every endpoint, document analytics/logging and subprocessors, and provide a working account-data deletion process.
+The current project documentation requires that SENSEI must not collect or store Pocket Option passwords, SSIDs, cookies, browser sessions, authentication frames, or trade credentials.
 
-## Risk warning {#risk}
+Any future client must disclose exactly what account metadata and market data it processes, why it is needed, where it is sent, how long it is retained, and how users can request deletion. Do not ship a client until those data flows and retention rules are implemented and reviewed.
 
-Binary options and other short-expiry trading are high risk. Price movements can be unpredictable, and a signal or historical pattern does not guarantee a future outcome. Never trade money you cannot afford to lose. Test only with a demo account until all functionality and safety controls have been independently validated.
+## Trading risk
 
-## Affiliate disclosure {#affiliate}
+Short-expiry and binary-style trading are high risk. Price movements can be unpredictable. Strategy scores, historical results, and signals are not probabilities of winning and do not guarantee future outcomes. Never trade money you cannot afford to lose. Automated execution can magnify losses through repeated or duplicate orders.
 
-The SENSEI test build disables the original developer's affiliate registration URL and does not embed that developer's campaign code. If SENSEI later introduces an affiliate link or receives compensation from a broker or partner, that relationship must be disclosed clearly beside the link before users choose to follow it.
+## Release gate
 
----
-
-**Release gate:** This is a draft. Replace it with reviewed, deployment-specific terms, privacy policy, risk notice and affiliate disclosure before public distribution.
+Before public distribution, the project owner must complete a deployment-specific privacy policy, terms of use, risk warning, data-retention and deletion process, security review, and legal review. Do not describe the current repository as a finished auto-trading extension.

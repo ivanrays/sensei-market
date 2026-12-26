@@ -88,3 +88,19 @@ Configure `SENSEI_PREMIUM_DEVICE_PAIRS` as a Cloudflare Worker secret, using com
 - A disconnected feed must be shown as disconnected.
 - Store source and timestamps; reject stale and out-of-order ticks.
 - Do not publish win-rate or accuracy claims without reproducible out-of-sample testing.
+
+## Owner administration
+
+The owner-only Premium device administration endpoints require a Cloudflare Worker secret named `SENSEI_ADMIN_TOKEN`. The secret must be at least 24 characters and is checked as a Bearer token. If it is absent or does not match, these endpoints intentionally return HTTP 401 `Unauthorized`.
+
+Configure it from an authenticated Wrangler session (use a locally generated secret; never paste it into the repository, browser extension, chat, or frontend):
+
+```bash
+npx wrangler secret put SENSEI_ADMIN_TOKEN
+```
+
+Owner-only endpoints:
+- `POST /api/internal/premium/device` — grant or revoke one exact `pocketUid` + `installationId` pair.
+- `GET /api/internal/premium/devices?pocketUid=...` — list registered installations for that Pocket UID.
+
+Both require `Authorization: Bearer <SENSEI_ADMIN_TOKEN>`. The public device bootstrap endpoint does not accept a client-supplied Premium flag. Never expose the admin secret in the app or browser.

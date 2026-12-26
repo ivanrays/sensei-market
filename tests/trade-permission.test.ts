@@ -21,8 +21,18 @@ class MemoryStorage {
     return new Map([...this.values.entries()].filter(([key]) => key.startsWith(prefix))) as Map<string, T>;
   }
 
+  private transactionTail: Promise<void> = Promise.resolve();
+
   async transaction<T>(callback: (txn: this) => Promise<T>): Promise<T> {
-    return callback(this);
+    const previous = this.transactionTail;
+    let release!: () => void;
+    this.transactionTail = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try {
+      return await callback(this);
+    } finally {
+      release();
+    }
   }
 
   async getAlarm(): Promise<number | null> {
@@ -154,6 +164,55 @@ describe("SENSEI broker trade permission lifecycle", () => {
       }),
     }));
     expect(await badAmount.json()).toMatchObject({ allowed: false, reason: "INVALID_TRADE_REQUEST" });
+  });
+
+  it("atomically deduplicates simultaneous requests with the same request ID", async () => {
+    const { room } = createRoom();
+    const [first, second] = await Promise.all([
+      requestPermit(room, "GOLD", "concurrent-order"),
+      requestPermit(room, "GOLD", "concurrent-order"),
+    ]);
+
+    expect(first.body.allowed).toBe(true);
+    expect(second.body.allowed).toBe(true);
+    expect([first.body.duplicate, second.body.duplicate].sort()).toEqual([false, true]);
+    expect(first.body.executionTicket).toBe(second.body.executionTicket);
+
+    const consume = await room.fetch(new Request("https://market-room.internal/license/consume", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ticket: first.body.executionTicket }),
+    }));
+    expect(consume.status).toBe(200);
+
+    const replay = await room.fetch(new Request("https://market-room.internal/license/consume", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ticket: second.body.executionTicket }),
+    }));
+    expect(replay.status).toBe(403);
+  });
+
+  it("does not return an already-consumed ticket for a retried request", async () => {
+    const { room } = createRoom();
+    const first = await requestPermit(room, "GOLD", "same-order-retry");
+    expect(first.body).toMatchObject({ allowed: true, duplicate: false });
+
+    const consume = await room.fetch(new Request("https://market-room.internal/license/consume", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ticket: first.body.executionTicket }),
+    }));
+    expect(consume.status).toBe(200);
+
+    const retry = await requestPermit(room, "GOLD", "same-order-retry");
+    expect(retry.body).toMatchObject({
+      ok: true,
+      allowed: false,
+      duplicate: true,
+      reason: "REQUEST_ALREADY_CONSUMED",
+    });
+    expect(retry.body.executionTicket).toBeUndefined();
   });
 
   it("does not reuse one request ID across different account modes", async () => {

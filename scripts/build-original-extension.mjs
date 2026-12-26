@@ -359,11 +359,10 @@ bridge = replaceRequired(bridge,
   "      currency: null,\n      sessionCaptured: false,",
   "      currency: null,\n      modeEvidence: [],\n      currencyEvidence: [],\n      sessionCaptured: false,",
   "safe Gold account evidence state");
-{
-  const modeAssignment = /state\.account\.mode\s*=/;
-  if (!modeAssignment.test(bridge)) throw new Error("Source contract changed; cannot safely patch: account mode assignment");
-  bridge = bridge.replace(modeAssignment, (match) => match + "\n    state.account.modeEvidence = accountModeEvidence(auth);\n    state.account.currencyEvidence = accountCurrencyEvidence(auth);");
-}
+bridge = replaceRequired(bridge,
+  "    state.account.uid = findDeep(auth, ['uid', 'userId', 'user_id', 'id']) ?? null;\n    state.account.isDemo = inferDemoMode(auth, meta.url);\n    state.account.mode = inferAccountMode(auth, meta.url);",
+  "    state.account.uid = findDeep(auth, ['uid', 'userId', 'user_id', 'id']) ?? null;\n    state.account.isDemo = inferDemoMode(auth, meta.url);\n    state.account.mode = inferAccountMode(auth, meta.url);\n    state.account.modeEvidence = accountModeEvidence(auth);\n    state.account.currencyEvidence = accountCurrencyEvidence(auth);",
+  "populate safe account mode evidence");
 bridge = replaceRequired(bridge,
   "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;",
   "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\n    const currencyEvidence = direction === 'in' ? accountEventCurrencyEvidence(event, payload, meta) : [];\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;\n    if (currencyEvidence.length && manualConnectionRequested && socket === activeTradingSocket) {\n      state.account.currencyEvidence = [...new Set([...(state.account.currencyEvidence || []), ...currencyEvidence])].slice(-8);\n    }",

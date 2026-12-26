@@ -1,5 +1,5 @@
 import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
-import { buildSenseiEntitlement, isTradeAccountModeConsistent, normalizeTradeAccountMode } from "./license";
+import { buildSenseiEntitlement, isTradeAccountModeConsistent, isTradeAccountUidConsistent, normalizeTradeAccountMode } from "./license";
 import { customStrategyEngineSupport, evaluateCustomStrategy, selectCustomStrategyCandles } from "./custom-strategy";
 import { isClosedBucket } from "./candle-history";
 type Timeframe = "5s" | "10s" | "15s" | "30s" | "1m" | "2m" | "3m" | "5m" | "10m" | "15m" | "30m" | "1h" | "4h" | "1d";
@@ -126,7 +126,7 @@ export class MarketRoom {
       if (!isTradeAccountModeConsistent(accountMode, isDemo)) {
         return Response.json({ ok: true, allowed: false, reason: "ACCOUNT_MODE_MISMATCH" });
       }
-      if (!accountUid || accountUid !== session.pocketUid) {
+      if (!isTradeAccountUidConsistent(accountUid, session.pocketUid)) {
         return Response.json({ ok: true, allowed: false, reason: "ACCOUNT_UID_MISMATCH" });
       }
       if (accountMode !== "DEMO" && session.entitlement?.features?.realTrading !== true) {
@@ -144,7 +144,7 @@ export class MarketRoom {
       const periodValue = Number(payload.period ?? payload.analysisPeriod);
       const period = Number.isFinite(periodValue) && periodValue > 0 ? Math.min(86_400, periodValue) : null;
       if (!requestId) return Response.json({ ok: true, allowed: false, reason: "REQUEST_ID_REQUIRED" });
-      const duplicateKey = `license:permit-request:${token}:${requestId}`;
+      const duplicateKey = `license:permit-request:${token}:${accountMode}:${requestId}`;
       const existing = await this.state.storage.get<{ ticket: string; expiresAt: number }>(duplicateKey);
       if (existing && existing.expiresAt > Date.now()) {
         return Response.json({ ok: true, allowed: true, duplicate: true, executionTicket: existing.ticket, expiresInSeconds: Math.max(1, Math.floor((existing.expiresAt - Date.now()) / 1000)), entitlement: session.entitlement });

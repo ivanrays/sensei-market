@@ -2,10 +2,11 @@ name: Build original SENSEI extension
 
 on:
   push:
-    branches: [pocket-trade-robot-port, sensei-custom-strategy-engine]
+    branches: [pocket-trade-robot-port, sensei-custom-strategy-engine, sensei-account-modes-autotrading]
     paths:
       - 'scripts/build-original-extension.mjs'
       - 'scripts/patch-gold-balance-events.mjs'
+      - 'scripts/patch-account-modes.mjs'
       - '.github/workflows/build-original-extension.yml'
   workflow_dispatch:
     inputs:
@@ -42,6 +43,10 @@ jobs:
         env:
           SOURCE_DIR: source
         run: node scripts/patch-gold-balance-events.mjs
+      - name: Enable account-bound DEMO, GOLD, and REAL execution modes
+        env:
+          SOURCE_DIR: source
+        run: node scripts/patch-account-modes.mjs
       - name: Validate extension package
         run: |
           node --check source/server-client.js

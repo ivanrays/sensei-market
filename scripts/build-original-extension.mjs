@@ -353,7 +353,35 @@ const newModeClassifier = oldModeClassifier + `
     }
     walk(payload);
     return [...found].slice(0, 8);
-  }`;
+  }
+
+  // GOLD diagnostics collect only allow-listed scalar fields; event names alone never classify an account.
+  function accountGoldEventEvidence(event, payload, meta) {
+    if (!meta || meta.internalScanner || !meta.authPayload) return { mode: [], currency: [] };
+    const name = String(event || '');
+    if (!/gold|get-state-gold/i.test(name)) return { mode: [], currency: [] };
+    const uid = String(findDeep(meta.authPayload, ['uid','userId','user_id','id']) ?? '');
+    if (!uid) return { mode: [], currency: [] };
+    const modeKeys = new Set(['accountType','account_type','mode','balanceType','accountMode','account_mode','accountName','account_name','walletType','wallet_type','isDemo','is_demo','demo','practice']);
+    const currencyKeys = new Set(['currency','currencyCode','currency_code','currencyName','currencySymbol','currency_symbol','accountCurrency','account_currency','walletCurrency','balanceCurrency']);
+    const modes = new Set(), currencies = new Set(), seen = new Set();
+    function walk(value, depth = 0) {
+      if (!value || typeof value !== 'object' || depth > 8 || seen.has(value) || seen.size > 500) return;
+      seen.add(value);
+      if (Array.isArray(value)) { for (const item of value.slice(0, 250)) walk(item, depth + 1); return; }
+      const rowUid = value.uid ?? value.userId ?? value.user_id;
+      if (rowUid == null || String(rowUid) === uid) for (const [key, raw] of Object.entries(value)) {
+        if (raw == null || !['string','number','boolean'].includes(typeof raw)) continue;
+        const safe = String(raw).trim().slice(0, 40);
+        if (!safe) continue;
+        if (modeKeys.has(key)) modes.add(key + '=' + safe);
+        if (currencyKeys.has(key) && /^(?:[A-Z]{1,5}|[$€£₽¥])$/i.test(safe)) currencies.add(key + '=' + safe);
+      }
+      for (const child of Object.values(value)) walk(child, depth + 1);
+    }
+    walk(payload);
+    return { mode: [...modes].slice(0, 8).map((v) => 'goldEvent:' + v), currency: [...currencies].slice(0, 6).map((v) => 'goldEvent:' + v) };
+  }
 bridge = replaceRequired(bridge, oldModeClassifier, newModeClassifier, "explicit DEMO/REAL/GOLD/UNKNOWN account classifier");
 bridge = replaceRequired(bridge,
   "      currency: null,\n      sessionCaptured: false,",
@@ -366,7 +394,7 @@ bridge = replaceRequired(bridge,
 
 bridge = replaceRequired(bridge,
   "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;",
-  "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\n    const currencyEvidence = direction === 'in' ? accountEventCurrencyEvidence(event, payload, meta) : [];\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;\n    if (currencyEvidence.length && manualConnectionRequested && socket === activeTradingSocket) {\n      state.account.currencyEvidence = [...new Set([...(state.account.currencyEvidence || []), ...currencyEvidence])].slice(-8);\n    }",
+  "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\n    const currencyEvidence = direction === 'in' ? accountEventCurrencyEvidence(event, payload, meta) : [];\n    const goldEvidence = direction === 'in' ? accountGoldEventEvidence(event, payload, meta) : { mode: [], currency: [] };\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;\n    if (manualConnectionRequested && socket === activeTradingSocket) {\n      if (currencyEvidence.length || goldEvidence.currency.length) state.account.currencyEvidence = [...new Set([...(state.account.currencyEvidence || []), ...currencyEvidence, ...goldEvidence.currency])].slice(-8);\n      if (goldEvidence.mode.length) state.account.modeEvidence = [...new Set([...(state.account.modeEvidence || []), ...goldEvidence.mode])].slice(-14);\n    }",
   "capture broker currency evidence without raw payloads");
 write("page-bridge.js", bridge);
 bridge = replaceRequired(bridge,

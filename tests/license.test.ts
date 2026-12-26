@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSenseiEntitlement, hasPremiumDevicePair, isValidPremiumIdentity, constantTimeEqual, normalizeTradeAccountMode, isTradeAccountModeConsistent } from "../worker/src/license";
+import { buildSenseiEntitlement, hasPremiumDevicePair, isValidPremiumIdentity, constantTimeEqual, normalizeTradeAccountMode, isTradeAccountModeConsistent, isTradeAccountUidConsistent } from "../worker/src/license";
 
 describe("SENSEI Premium device binding", () => {
   it("requires the exact UID and installation pair", () => {
@@ -66,5 +66,8 @@ describe("trade account mode validation", () => {
     expect(isTradeAccountModeConsistent("REAL", true)).toBe(false);
     expect(isTradeAccountModeConsistent("DEMO", false)).toBe(false);
     expect(isTradeAccountModeConsistent("UNKNOWN", false)).toBe(false);
+    expect(isTradeAccountUidConsistent("69505075", "69505075")).toBe(true);
+    expect(isTradeAccountUidConsistent("69505075", "other")).toBe(false);
+    expect(isTradeAccountUidConsistent("", "69505075")).toBe(false);
   });
 });

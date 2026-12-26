@@ -356,16 +356,16 @@ const newModeClassifier = oldModeClassifier + `
   }`;
 bridge = replaceRequired(bridge, oldModeClassifier, newModeClassifier, "explicit DEMO/REAL/GOLD/UNKNOWN account classifier");
 bridge = replaceRequired(bridge,
-  "      currency: null,\\n      sessionCaptured: false,",
-  "      currency: null,\\n      modeEvidence: [],\\n      currencyEvidence: [],\\n      sessionCaptured: false,",
+  "      currency: null,\n      sessionCaptured: false,",
+  "      currency: null,\n      modeEvidence: [],\n      currencyEvidence: [],\n      sessionCaptured: false,",
   "safe Gold account evidence state");
 bridge = replaceRequired(bridge,
-  "    state.account.mode = inferAccountMode(auth, meta.url);\\n    state.account.platform =",
-  "    state.account.mode = inferAccountMode(auth, meta.url);\\n    state.account.modeEvidence = accountModeEvidence(auth);\\n    state.account.currencyEvidence = accountCurrencyEvidence(auth);\\n    state.account.platform =",
+  "    state.account.mode = inferAccountMode(auth, meta.url);\n    state.account.platform =",
+  "    state.account.mode = inferAccountMode(auth, meta.url);\n    state.account.modeEvidence = accountModeEvidence(auth);\n    state.account.currencyEvidence = accountCurrencyEvidence(auth);\n    state.account.platform =",
   "populate safe account mode evidence");
 bridge = replaceRequired(bridge,
-  "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;",
-  "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\\n    const currencyEvidence = direction === 'in' ? accountEventCurrencyEvidence(event, payload, meta) : [];\\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;\\n    if (currencyEvidence.length && manualConnectionRequested && socket === activeTradingSocket) {\\n      state.account.currencyEvidence = [...new Set([...(state.account.currencyEvidence || []), ...currencyEvidence])].slice(-8);\\n    }",
+  "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;",
+  "    const observedCurrency = direction === 'in' ? accountEventCurrency(event, payload, meta) : null;\n    const currencyEvidence = direction === 'in' ? accountEventCurrencyEvidence(event, payload, meta) : [];\n    if (observedCurrency && meta) meta.lastCurrency = observedCurrency;\n    if (currencyEvidence.length && manualConnectionRequested && socket === activeTradingSocket) {\n      state.account.currencyEvidence = [...new Set([...(state.account.currencyEvidence || []), ...currencyEvidence])].slice(-8);\n    }",
   "capture broker currency evidence without raw payloads");
 write("page-bridge.js", bridge);
 bridge = replaceRequired(bridge,

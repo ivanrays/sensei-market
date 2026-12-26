@@ -143,6 +143,34 @@ content = replaceRequired(content,
 `    if (!latestState?.connection?.connected || !account?.uid || !['DEMO','REAL'].includes(accountMode)) throw new Error('Счёт DEMO/REAL не подтверждён');`,
 `    if (!latestState?.connection?.connected || !account?.uid || !['DEMO','GOLD','REAL'].includes(accountMode)) throw new Error('Счёт DEMO/GOLD/REAL не подтверждён');`,
 'content execution account mode allowlist');
+
+content = replaceRequired(content,
+`  function pruneSettlementPendingTrades() {
+    // Delayed settlement is a safety lock, not a timer. Releasing it without a
+    // broker result can create an extra base branch. The lock is removed only by
+    // a matched close event or by an explicit autotrade session reset.
+  }`,
+`  function pruneSettlementPendingTrades() {
+    // A timed-out execution can leave a phantom slot forever if Pocket never
+    // sends its close event. Release it only after the configured expiry AND a
+    // newer, authoritative full broker-open snapshot confirms zero open deals.
+    // Recovery branches still require an actual outcome, so keep their lock.
+    const trades = latestState?.trades || {};
+    const snapshotAt = timestampMs(trades.lastOpenSnapshotAt);
+    const snapshotCount = Number(trades.lastOpenSnapshotCount);
+    if (!snapshotAt || !Number.isFinite(snapshotCount) || snapshotCount !== 0) return;
+    const auto = settings.autoTrade || {};
+    const recoveryNeedsOutcome = auto.recoveryMode === 'steps' && Number(auto.recoverySteps) > 0;
+    if (recoveryNeedsOutcome) return;
+    const now = Date.now();
+    for (const [requestId, item] of autoRuntime.settlementPendingTrades.entries()) {
+      const releaseAt = Number(item?.releaseAt || 0);
+      if (!releaseAt || now < releaseAt || snapshotAt < releaseAt) continue;
+      autoRuntime.settlementPendingTrades.delete(requestId);
+    }
+  }`,
+'stale settlement lock release after fresh empty broker snapshot');
+
 write('content.js', content);
 let dashboard = read('dashboard.js');
 dashboard = replaceRequired(dashboard,
@@ -169,7 +197,7 @@ dashboard = replaceRequired(dashboard,
 'migrate the untouched one-unit default to 1% balance sizing');
 write('dashboard.js', dashboard);
 const oldBuildId = '2.2.22-sensei-gold-balance-fix-20261226';
-const newBuildId = '2.2.25-sensei-gold-execution-fix-20261226';
+const newBuildId = '2.2.26-sensei-stale-slot-reconcile-20261226';
 for (const name of ['background.js', 'content.js', 'dashboard.js', 'server-client.js']) {
   const file = path.join(root, name);
   let source = fs.readFileSync(file, 'utf8');
@@ -179,7 +207,7 @@ for (const name of ['background.js', 'content.js', 'dashboard.js', 'server-clien
 const manifestPath = path.join(root, 'manifest.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 if (manifest.version !== '2.2.22') throw new Error('Expected manifest 2.2.22, found ' + manifest.version);
-manifest.version = '2.2.25';
+manifest.version = '2.2.26';
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 const statusPath = path.join(root, 'SENSEI_PORT_STATUS.txt');
 if (fs.existsSync(statusPath)) {
@@ -187,4 +215,4 @@ if (fs.existsSync(statusPath)) {
   status = status.replace('Gold balance diagnostics are read-only and execution remains DEMO-only.', 'Gold balance diagnostics are read-only; account-bound execution supports DEMO, GOLD, and REAL for Premium devices.');
   fs.writeFileSync(statusPath, status);
 }
-console.log('SENSEI account modes patched: DEMO/GOLD/REAL, UID-bound permits, Gold stake unit G; version 2.2.25.');
+console.log('SENSEI account modes patched: DEMO/GOLD/REAL, UID-bound permits, Gold stake unit G; version 2.2.26.');

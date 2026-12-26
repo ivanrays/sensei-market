@@ -8,7 +8,7 @@ on:
   push:
     branches: [main, sensei-native-cleanup]
   pull_request:
-    branches: [main]
+    branches: [main, sensei-native-cleanup]
 
 jobs:
   build:

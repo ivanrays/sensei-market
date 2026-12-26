@@ -60,7 +60,7 @@ jobs:
           grep -F "G: 1" source/page-bridge.js
           grep -F "G: 1" source/content.js
           grep -F "Счёт DEMO/GOLD/REAL не подтверждён" source/content.js
-          grep -F "fresh, authoritative full broker-open snapshot confirms zero open deals" source/content.js
+          grep -F "newer, authoritative full broker-open snapshot confirms zero open deals" source/content.js
           grep -F "amountMode: 'balancePercent'" source/dashboard.js
           grep -F "auto.amountMode = 'balancePercent'" source/dashboard.js
           grep -F "Поля баланса Gold" source/dashboard.js

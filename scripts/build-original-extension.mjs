@@ -395,7 +395,7 @@ bridge = replaceRequired(bridge,
   "safe Gold account evidence state");
 bridge = replaceRequired(bridge,
   "  function clearPublicAccount() {\n    state.account.uid = null;\n    state.account.mode = null;",
-  "  function clearPublicAccount() {\n    state.account.uid = null;\n    state.account.mode = null;\n    state.account.modeEvidence = [];\n    state.account.currencyEvidence = [];",
+  "  function clearPublicAccount() {\n    state.account.uid = null;\n    state.account.mode = null;\n    state.account.modeEvidence = [];\n    state.account.currencyEvidence = [];\\n    state.account.balanceEvidence = [];",
   "clear stale Gold evidence when account changes");
 
 bridge = replaceRequired(bridge,

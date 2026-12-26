@@ -274,6 +274,10 @@ for (const name of ["content.js", "dashboard.html"]) {
 }
 
 let bridge = read("page-bridge.js");
+// Emit only static account-classification source lines from the downloaded bridge for safe broker-mode research.
+const accountSourceLines = bridge.split("\n").map((line, index) => ({ line, index: index + 1 }))
+  .filter(({ line }) => /state\.account|account\.isDemo|accountMode|isDemo|balanceCurrency|accountType/i.test(line));
+console.log("SENSEI_ACCOUNT_SOURCE_AUDIT=" + JSON.stringify(accountSourceLines));
 bridge = replaceRequired(bridge,
   "fetch('https://api.pockettraderobot.online/api/v1/trading/consume',",
   "fetch('" + apiBase + "/api/v1/trading/consume',",

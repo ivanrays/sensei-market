@@ -163,7 +163,7 @@ export class MarketRoom {
         return Response.json({ ok: true, allowed: false, reason: "REQUEST_ID_ACCOUNT_MODE_CONFLICT" });
       }
       if (permitResult.kind === "ticket-unavailable") {
-        return Response.json({ ok: true, allowed: false, reason: "REQUEST_TICKET_UNAVAILABLE" });
+        return Response.json({ ok: true, allowed: false, duplicate: true, reason: "REQUEST_TICKET_UNAVAILABLE" });
       }
       if (permitResult.kind === "already-consumed") {
         return Response.json({ ok: true, allowed: false, duplicate: true, reason: "REQUEST_ALREADY_CONSUMED" });

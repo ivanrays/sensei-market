@@ -13,12 +13,9 @@ function publicStrategyCatalog(): Array<Record<string, unknown>> {
     ...STRATEGIES.map((item) => ({
       id: item.id, title: item.name, name: item.name, category: item.category,
       available: true, implemented: true, engineReady: true,
-      compatibilityMode: item.id.startsWith("builtin-") ? "sensei-approximation" : "native-sensei",
-      description: item.id.startsWith("builtin-")
-        ? "SENSEI-compatible implementation. Original vendor strategy algorithm was not included in the supplied extension archive; this is an explicitly labeled SENSEI adaptation."
-        : "Native SENSEI strategy engine.",
+      compatibilityMode: "native-sensei",
+      description: "Нативная стратегия собственного движка SENSEI.",
     })),
-    { id: "builtin-ai", title: "Pocket TRADE ROBOT AI Analysis", name: "Pocket TRADE ROBOT AI Analysis", category: "hybrid", ai: true, premium: true, available: false, implemented: false, engineReady: false, compatibilityNote: "ORIGINAL_AI_ENGINE_NOT_INCLUDED", description: "Original vendor AI engine/model was not included in the supplied archive and is not available in this SENSEI port." },
   ];
 }
 function candleKey(symbol: string, timeframe: Timeframe, time: number): string {

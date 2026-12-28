@@ -12,6 +12,12 @@ describe("SENSEI broker execution identity guard", () => {
     expect(builder).toContain("String(permit.pocketUid ?? '').trim() !== String(state.account.uid ?? '').trim()");
   });
 
+  it("includes the authenticated Pocket UID in the server permit request", () => {
+    expect(builder).toContain("const accountUid = String(bridgeState?.account?.uid ?? '').trim()");
+    expect(builder).toContain("reason: 'ACCOUNT_UID_MISSING'");
+    expect(builder).toContain("    accountUid,\n    accountMode: activeAccountMode,\n    isDemo: demoTrade,");
+  });
+
   it("keeps the account mode and demo-state checks enabled", () => {
     expect(builder).toContain("!['DEMO', 'GOLD', 'REAL'].includes(permittedMode)");
     expect(builder).toContain("permit.isDemo !== permittedDemo");

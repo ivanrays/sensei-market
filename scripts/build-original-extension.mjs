@@ -294,6 +294,16 @@ content = replaceRequired(content,
   "Gold account currency validation");
 write("content.js", content);
 
+// Rebrand the actual runtime UI and translations. Keep broker names, URLs,
+// protocol identifiers, and internal storage keys unchanged.
+for (const name of ["content.js", "dashboard.html", "dashboard.js", "i18n.js", "i18n-bundled.js", "vpn-required.html", "vpn-required.js"]) {
+  let ui = read(name);
+  ui = ui.replaceAll("Pocket TRADE ROBOT", "SENSEI");
+  ui = ui.replaceAll("Pocket Trade Robot", "SENSEI");
+  ui = ui.replaceAll("Pocket trade robot", "SENSEI");
+  write(name, ui);
+}
+
 const manifest = JSON.parse(read("manifest.json"));
 delete manifest.update_url;
 delete manifest.key;
@@ -313,10 +323,14 @@ write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 
 // Keep the package's manifest, page bridge, content script and service worker
 // on one monotonic build so Android browsers do not treat it as a downgrade.
-for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js"]) {
-  let source = read(name).replaceAll("2.1.3", "2.2.34");
-  source = source.replaceAll("2.2.32-account-stake-guard-20261212", "2.2.34-signal-delivery-ack-20261228");
-  source = source.replaceAll("2.2.32-account-stake-guard", "2.2.34-signal-delivery-ack-20261228");
+const SENSEI_BUILD_ID = "2.2.34-signal-delivery-ack-20261228";
+for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.js"]) {
+  let source = read(name);
+  source = source.replaceAll("2.1.3-account-stake-guard-20261212", SENSEI_BUILD_ID);
+  source = source.replaceAll("2.2.34-account-stake-guard-20261212", SENSEI_BUILD_ID);
+  source = source.replaceAll("2.2.33-sensei-execution-buildsync-20261226", SENSEI_BUILD_ID);
+  source = source.replaceAll("2.2.32-account-stake-guard-20261212", SENSEI_BUILD_ID);
+  source = source.replaceAll("2.2.32-account-stake-guard", SENSEI_BUILD_ID);
   write(name, source);
 }
 
@@ -337,7 +351,7 @@ if (remaining.length) throw new Error("Vendor network host remains in runtime fi
 
 const status = [
   "SENSEI ORIGINAL EXTENSION PORT — TEST BUILD",
-  "Original supplied MV3 source and UI preserved; server network profile redirected to SENSEI.",
+  "SENSEI-branded runtime UI; original trading and broker safeguards retained.",
   "SENSEI API: " + apiBase,
   "Signal WebSocket: " + wsBase,
   "Third-party cache bridge disabled; market data must use the Pocket Option page bridge until a SENSEI candle service is implemented.",
@@ -347,7 +361,7 @@ const status = [
   "Automated execution is enabled for Premium DEMO, GOLD, and REAL accounts after server-issued one-time permits, exact Pocket UID matching, and active account-mode consistency checks.",
   "Build version: 2.2.34; account mode is inferred from explicit Pocket account metadata, never from a balance amount alone.",
   "This archive is for integration testing only, not public distribution.",
-  "Original legal/disclosure copy remains in the UI and requires review/replacement before redistribution."
+  "Legal, risk, and affiliate disclosures are retained and displayed under the SENSEI brand."
 ].join("\n") + "\n";
 fs.writeFileSync(path.join(root, "SENSEI_PORT_STATUS.txt"), status);
 console.log("Patched original extension. API=" + apiBase + " files=" + fs.readdirSync(root).length);

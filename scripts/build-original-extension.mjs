@@ -298,7 +298,7 @@ write("content.js", content);
 // protocol identifiers, and internal storage keys unchanged.
 for (const name of ["content.js", "dashboard.html", "dashboard.js", "i18n.js", "i18n-bundled.js", "vpn-required.html", "vpn-required.js"]) {
   let ui = read(name);
-  ui = ui.replace(/Pocket\\s*TRADE\\s*ROBOT/gi, "SENSEI");
+  ui = ui.replace(/Pocket\s*TRADE\s*ROBOT/gi, "SENSEI");
   write(name, ui);
 }
 

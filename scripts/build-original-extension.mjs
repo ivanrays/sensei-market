@@ -269,10 +269,10 @@ content = replaceRequired(content,
           }
           default:
             sendResponse({ ok: false, error: 'UNKNOWN_MESSAGE' });`,
-  `              }
+  `                }
+              }
             });
             return;
-          }
           default:
             sendResponse({ ok: false, error: 'UNKNOWN_MESSAGE' });`,
   "diagnostics block closing contract");

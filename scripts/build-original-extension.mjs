@@ -315,7 +315,7 @@ write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 // Keep the package's manifest, page bridge, content script and service worker
 // on one monotonic build so Android browsers do not treat it as a downgrade.
 for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js"]) {
-  let source = read(name).replaceAll("2.1.3", "2.2.32");
+  let source = read(name).replaceAll("2.1.3", "2.2.34");
   source = source.replaceAll("2.2.32-account-stake-guard-20261212", "2.2.34-signal-delivery-ack-20261228");
   source = source.replaceAll("2.2.32-account-stake-guard", "2.2.34-signal-delivery-ack-20261228");
   write(name, source);

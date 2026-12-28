@@ -15,6 +15,8 @@ describe("SENSEI broker execution identity guard", () => {
   it("includes the authenticated Pocket UID in the server permit request", () => {
     expect(builder).toContain("const accountUid = String(bridgeState?.account?.uid ?? '').trim()");
     expect(builder).toContain("reason: 'ACCOUNT_UID_MISSING'");
+    expect(builder).toContain("activeAccountMode === 'REAL' && access.realTradingAllowed !== true");
+    expect(builder).toContain("prevent GOLD from being routed to official DEMO/REAL wallets");
     expect(builder).toContain("executionDeadlineMs: executionSignal?.executionDeadlineMs ?? null");
     expect(builder).toContain("bounded server signal deadline on permit request");
     expect(builder).toContain("bounded server signal deadline on broker execution");

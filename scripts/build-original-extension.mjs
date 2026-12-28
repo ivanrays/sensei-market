@@ -370,8 +370,8 @@ const mobileCss = [
   ".senseiRemoteChart i{display:block;width:10%;border-radius:4px 4px 0 0;background:linear-gradient(180deg,#25d6ff,#8e52ff)}",
   ".senseiRemoteChart i:nth-child(1){height:35%}.senseiRemoteChart i:nth-child(2){height:65%}.senseiRemoteChart i:nth-child(3){height:48%}.senseiRemoteChart i:nth-child(4){height:82%}.senseiRemoteChart i:nth-child(5){height:60%}.senseiRemoteChart i:nth-child(6){height:92%}.senseiRemoteChart i:nth-child(7){height:72%}.senseiRemoteChart i:nth-child(8){height:100%}",
   "}"
-].join("\\n");
-write("dashboard.css", read("dashboard.css") + "\\n" + mobileCss);
+].join(String.fromCharCode(10));
+write("dashboard.css", read("dashboard.css") + String.fromCharCode(10) + mobileCss);
 
 // Draw a simple SENSEI monogram PNG with Node built-ins; no vendor artwork remains.
 function crc32(buffer) {

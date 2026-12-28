@@ -294,8 +294,8 @@ content = replaceRequired(content,
   "Gold account currency validation");
 write("content.js", content);
 
-// Rebrand the actual runtime UI and translations. Keep broker names, URLs,
-// protocol identifiers, and internal storage keys unchanged.
+// Rebrand visible runtime copy in all supported locales, including mixed-case legacy labels.
+// Keep broker names, service URLs, protocol identifiers, and internal storage keys unchanged.
 for (const name of ["content.js", "dashboard.html", "dashboard.js", "i18n.js", "i18n-bundled.js", "vpn-required.html", "vpn-required.js"]) {
   let ui = read(name);
   ui = ui.replace(/Pocket\s*TRADE\s*ROBOT/gi, "SENSEI");

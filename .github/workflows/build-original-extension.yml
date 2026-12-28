@@ -25,9 +25,8 @@ jobs:
         uses: actions/checkout@v4
       - name: Download the supplied original extension archive
         run: |
-          curl --fail --location --retry 3 \
-            https://raw.githubusercontent.com/ivanrays/sensei-ai-ultimate/main/robot-source.zip \
-            --output /tmp/robot-source.zip
+          git clone --depth 1 https://github.com/ivanrays/sensei-ai-ultimate.git /tmp/sensei-ai-ultimate
+          cp /tmp/sensei-ai-ultimate/robot-source.zip /tmp/robot-source.zip
           mkdir -p source
           unzip -q /tmp/robot-source.zip -d source
           test -f source/manifest.json

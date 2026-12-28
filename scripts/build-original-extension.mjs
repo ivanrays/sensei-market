@@ -306,7 +306,7 @@ for (const name of ["dashboard.js", "pocket-partners-client.js"]) {
 
 for (const name of ["_locales/ru/messages.json", "_locales/en/messages.json", "_locales/es/messages.json", "_locales/hi/messages.json", "_locales/ar/messages.json"]) {
   let locale = read(name);
-  locale = locale.replace(/REAL\\s*\\/\\s*DEMO/gi, "GOLD/REAL/DEMO");
+  locale = locale.replace(/REAL\s*\/\s*DEMO/gi, "GOLD/REAL/DEMO");
   write(name, locale);
 }
 

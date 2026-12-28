@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 
 const root = path.resolve(process.env.SOURCE_DIR || "source");
 const apiRaw = String(process.env.SENSEI_API_BASE || "").trim();
@@ -294,6 +295,38 @@ content = replaceRequired(content,
   "Gold account currency validation");
 write("content.js", content);
 
+// GOLD is a broker-specific wallet code. Keep the same validated code and
+// minimum in the dashboard and partner execution client as in the page bridge.
+for (const name of ["dashboard.js", "pocket-partners-client.js"]) {
+  let source = read(name);
+  source = replaceRequired(source,
+    "  const floor = ({ RUB: 100, USD: 1 })[code];",
+    "  const floor = ({ RUB: 100, USD: 1, G: 1 })[code];",
+    name + " GOLD minimum");
+  source = replaceRequired(source,
+    "  if (!/^[A-Z]{3,5}$/.test(code)) return { ok: false, code: 'currency_unknown', currency: null, minimum: null };",
+    "  if (!/^(?:[A-Z]{3,5}|G)$/.test(code)) return { ok: false, code: 'currency_unknown', currency: null, minimum: null };",
+    name + " GOLD currency validation");
+  write(name, source);
+}
+
+
+// Replace HTML-fragment branding that plain text matching cannot recognize.
+let dashboardHtml = read("dashboard.html");
+dashboardHtml = replaceRequired(dashboardHtml,
+  '<div class="brand">\n<div class="logo"><span></span><i></i></div>\n<div><h1>Pocket <em>TRADE</em></h1><p>ROBOT · Pocket Option</p></div>\n</div>',
+  '<div class="brand">\n<div class="logo senseiLogo"><span></span><i></i></div>\n<div><h1>SENSEI</h1><p>MARKET TERMINAL</p></div>\n</div>',
+  "dashboard primary SENSEI brand");
+dashboardHtml = replaceRequired(dashboardHtml,
+  '<div class="miniBrand"><i></i> Pocket <em>TRADE ROBOT</em></div>',
+  '<div class="miniBrand"><i></i> SENSEI',
+  "dashboard compact SENSEI brand");
+dashboardHtml = replaceRequired(dashboardHtml,
+  '<div class="remoteHeroMedia"><img src="remote-control-card.png" alt="Remote Control preview"><div class="remoteHeroMediaBadge"><span>PHONE</span><b>→</b><span>PC</span></div></div>',
+  '<div class="remoteHeroMedia senseiRemoteVisual" aria-label="SENSEI Remote Control"><div class="senseiRemoteWordmark">SENSEI</div><div class="senseiRemoteTag">REMOTE CONTROL</div><div class="senseiRemoteChart"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>',
+  "remove legacy remote-control artwork");
+write("dashboard.html", dashboardHtml);
+
 // Rebrand visible runtime copy in all supported locales, including mixed-case legacy labels.
 // Keep broker names, service URLs, protocol identifiers, and internal storage keys unchanged.
 for (const name of ["content.js", "dashboard.html", "dashboard.js", "i18n.js", "i18n-bundled.js", "vpn-required.html", "vpn-required.js"]) {
@@ -305,7 +338,7 @@ for (const name of ["content.js", "dashboard.html", "dashboard.js", "i18n.js", "
 const manifest = JSON.parse(read("manifest.json"));
 delete manifest.update_url;
 delete manifest.key;
-manifest.version = "2.2.34";
+manifest.version = "2.2.35";
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";
 manifest.description = "SENSEI terminal for Pocket Option";
@@ -321,7 +354,7 @@ write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 
 // Keep the package's manifest, page bridge, content script and service worker
 // on one monotonic build so Android browsers do not treat it as a downgrade.
-const SENSEI_BUILD_ID = "2.2.34-signal-delivery-ack-20261228";
+const SENSEI_BUILD_ID = "2.2.35-sensei-mobile-gold-currency-20261228";
 for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.js"]) {
   let source = read(name);
   source = source.replaceAll("2.1.3-account-stake-guard-20261212", SENSEI_BUILD_ID);
@@ -357,7 +390,7 @@ const status = [
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
   "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
   "Automated execution is enabled for Premium DEMO, GOLD, and REAL accounts after server-issued one-time permits, exact Pocket UID matching, and active account-mode consistency checks.",
-  "Build version: 2.2.34; account mode is inferred from explicit Pocket account metadata, never from a balance amount alone.",
+  "Build version: 2.2.35; GOLD wallet code G is accepted only as the broker-specific Gold wallet currency; account mode remains separately verified.",
   "This archive is for integration testing only, not public distribution.",
   "Legal, risk, and affiliate disclosures are retained and displayed under the SENSEI brand."
 ].join("\n") + "\n";

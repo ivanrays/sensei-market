@@ -313,6 +313,7 @@ for (const name of ["dashboard.js", "pocket-partners-client.js"]) {
 
 // Replace HTML-fragment branding that plain text matching cannot recognize.
 let dashboardHtml = read("dashboard.html");
+dashboardHtml = dashboardHtml.replace('<link rel="shortcut icon" href="favicon.ico"/>', '');
 dashboardHtml = replaceRequired(dashboardHtml,
   '<div class="brand">\n<div class="logo"><span></span><i></i></div>\n<div><h1>Pocket <em>TRADE</em></h1><p>ROBOT · Pocket Option</p></div>\n</div>',
   '<div class="brand">\n<div class="logo senseiLogo"><span></span><i></i></div>\n<div><h1>SENSEI</h1><p>MARKET TERMINAL</p></div>\n</div>',
@@ -386,7 +387,7 @@ function pngChunk(type, data) {
   return Buffer.concat([size, body, sum]);
 }
 function senseiPng(size) {
-  const glyph = ["11111","10000","10000","11111","00001","00001","11111"];
+  const glyph = ["01111","10000","10000","01110","00001","00001","11110"];
   const scale = Math.max(1, Math.floor(size / 16)), left = Math.floor((size - 5*scale)/2), top = Math.floor((size - 7*scale)/2);
   const rows = [];
   for (let y=0; y<size; y++) {
@@ -403,10 +404,14 @@ function senseiPng(size) {
   return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),pngChunk("IHDR",header),pngChunk("IDAT",zlib.deflateSync(Buffer.concat(rows))),pngChunk("IEND",Buffer.alloc(0))]);
 }
 for (const size of [16,32,48,128,256]) fs.writeFileSync(path.join(root,"icon"+size+".png"),senseiPng(size));
-for (const name of ["remote-control-card.png","CWS_ITEM_SUMMARY_EN.txt","CWS_ITEM_SUMMARY_RU.txt","CWS_REVIEW_NOTES_2.0.50.txt"]) {
+for (const name of ["remote-control-card.png","favicon.ico"]) {
   const target=path.join(root,name); if(fs.existsSync(target)) fs.rmSync(target,{force:true});
 }
 const oldBranding=path.join(root,"branding"); if(fs.existsSync(oldBranding)) fs.rmSync(oldBranding,{recursive:true,force:true});
+for (const name of fs.readdirSync(root)) {
+  if (/^CWS_/i.test(name)) fs.rmSync(path.join(root,name),{recursive:true,force:true});
+}
+const metadataDir=path.join(root,"_metadata"); if(fs.existsSync(metadataDir)) fs.rmSync(metadataDir,{recursive:true,force:true});
 
 const manifest = JSON.parse(read("manifest.json"));
 manifest.web_accessible_resources = (manifest.web_accessible_resources || []).map(group => ({ ...group, resources: (group.resources || []).filter(name => name !== "remote-control-card.png") }));

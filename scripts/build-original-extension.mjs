@@ -266,11 +266,9 @@ content = replaceRequired(content,
   `              }
             });
             return;
-          }
           default:
             sendResponse({ ok: false, error: 'UNKNOWN_MESSAGE' });`,
-  `                }
-              }
+  `              }
             });
             return;
           }

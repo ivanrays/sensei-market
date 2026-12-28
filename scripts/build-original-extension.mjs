@@ -274,7 +274,25 @@ content = replaceRequired(content,
               diagnostics: {
                 ...(latestState || {}),
                 backgroundSignalDelivery: backgroundSignalDelivery?.diagnostics || { ok: false, error: backgroundSignalDelivery?.error || 'diagnostics_unavailable' },
-                autoExecutionDiagnostics: {`,
+                autoExecutionDiagnostics: {
+                  activeTradeSlots: [...autoRuntime.activeTrades.entries()].map(([requestId, item]) => ({
+                    requestId, asset: item?.asset || null, action: item?.action || null,
+                    amount: item?.amount ?? null, duration: item?.duration ?? null,
+                    unconfirmed: item?.unconfirmed === true, dealId: item?.dealId || null,
+                    openedAt: item?.openedAt || null, releaseAt: item?.releaseAt || null,
+                    ageMs: Math.max(0, Date.now() - Number(item?.openedAt || Date.now()))
+                  })),
+                  settlementPendingSlots: [...autoRuntime.settlementPendingTrades.entries()].map(([requestId, item]) => ({
+                    requestId, asset: item?.asset || null, action: item?.action || null,
+                    amount: item?.amount ?? null, duration: item?.duration ?? null,
+                    unconfirmed: item?.unconfirmed === true, dealId: item?.dealId || null,
+                    openedAt: item?.openedAt || null, pendingSince: item?.pendingSince || null
+                  })),
+                  inFlightAssets: [...autoRuntime.inFlightAssets],
+                  brokerOpenSnapshot: {
+                    at: latestState?.trades?.lastOpenSnapshotAt || null,
+                    count: Number(latestState?.trades?.lastOpenSnapshotCount) || 0
+                  },`,
   "signal delivery diagnostics export");
 content = replaceRequired(content,
   `              }
@@ -308,7 +326,26 @@ content = replaceRequired(content,
   "Gold account currency validation");
 write("content.js", content);
 
-// GOLD is a broker-specific wallet code. Keep the same validated code and
+// Surface signal delivery and unresolved broker-confirmation locks in the compact
+// diagnostic header, so a phone-only user does not need to inspect the large JSON.
+let dashboard = read("dashboard.js");
+dashboard = replaceRequired(dashboard,
+  "    `Получено сигналов клиентом: ${diagnosticText(diagnostic.state?.autoExecutionDiagnostics?.decisions?.received, '0')}`,",
+  [
+    "    `Получено сигналов клиентом: ${diagnosticText(diagnostic.state?.autoExecutionDiagnostics?.decisions?.received, '0')}`,",
+    "    `Сигналов принято фоновым ядром: ${diagnosticText(diagnostic.state?.backgroundSignalDelivery?.backgroundSignalMessagesReceived, '0')}`,",
+    "    `Попыток доставки во вкладку: ${diagnosticText(diagnostic.state?.backgroundSignalDelivery?.clientSignalDeliveryAttempts, '0')}`,",
+    "    `Подтверждений вкладки: ${diagnosticText(diagnostic.state?.backgroundSignalDelivery?.clientSignalDeliveryAcks, '0')}`,",
+    "    `Ошибок доставки во вкладку: ${diagnosticText(diagnostic.state?.backgroundSignalDelivery?.clientSignalDeliveryFailures, '0')}`,",
+    "    `Последняя ошибка доставки: ${diagnosticText(diagnostic.state?.backgroundSignalDelivery?.lastClientSignalDeliveryError)}`,",
+    "    `Активных локальных заявок: ${diagnosticText(diagnostic.state?.autoExecutionDiagnostics?.activeTradeSlots?.length, '0')}`,",
+    "    `Заявок в ожидании сверки: ${diagnosticText(diagnostic.state?.autoExecutionDiagnostics?.settlementPendingSlots?.length, '0')}`,",
+    "    `Активов в процессе исполнения: ${diagnosticText(diagnostic.state?.autoExecutionDiagnostics?.inFlightAssets?.length, '0')}`,"
+  ].join(String.fromCharCode(10)),
+  "compact signal and unresolved-slot diagnostics");
+write("dashboard.js", dashboard);
+
+ // GOLD is a broker-specific wallet code. Keep the same validated code and
 // minimum in the dashboard and partner execution client as in the page bridge.
 for (const name of ["dashboard.js", "pocket-partners-client.js"]) {
   let source = read(name);
@@ -446,7 +483,7 @@ const manifest = JSON.parse(read("manifest.json"));
 manifest.web_accessible_resources = (manifest.web_accessible_resources || []).map(group => ({ ...group, resources: (group.resources || []).filter(name => name !== "remote-control-card.png") }));
 delete manifest.update_url;
 delete manifest.key;
-manifest.version = "2.2.38";
+manifest.version = "2.2.39";
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";
 manifest.description = "SENSEI terminal for Pocket Option";
@@ -462,7 +499,7 @@ write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 
 // Keep the package's manifest, page bridge, content script and service worker
 // on one monotonic build so Android browsers do not treat it as a downgrade.
-const SENSEI_BUILD_ID = "2.2.38-sensei-gold-wallet-permit-20261228";
+const SENSEI_BUILD_ID = "2.2.39-sensei-order-reconciliation-diagnostics-20261228";
 for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.js"]) {
   let source = read(name);
   source = source.replaceAll("2.1.3-account-stake-guard-20261212", SENSEI_BUILD_ID);
@@ -498,7 +535,7 @@ const status = [
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
   "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
   "Automated execution is enabled for Premium DEMO, GOLD, and REAL accounts after server-issued one-time permits, exact Pocket UID matching, and active account-mode consistency checks.",
-  "Build version: 2.2.38; GOLD wallet code G is accepted only as the broker-specific Gold wallet currency; account mode remains separately verified.",
+  "Build version: 2.2.39; GOLD wallet code G is accepted only as the broker-specific Gold wallet currency; account mode remains separately verified. Order reconciliation and signal delivery diagnostics are expanded.",
   "This archive is for integration testing only, not public distribution.",
   "Legal, risk, and affiliate disclosures are retained and displayed under the SENSEI brand."
 ].join("\n") + "\n";

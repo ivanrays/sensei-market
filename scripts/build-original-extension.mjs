@@ -59,18 +59,11 @@ server = server.replaceAll("remote.pockettraderobot.online", apiHost);
 write("server-client.js", server);
 
 // Replace old vendor legal-page links in visible UI with the SENSEI notice.
-for (const name of ["content.js", "dashboard.html"]) {
+for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.html", "dashboard.css", "dashboard.js", "i18n.js", "i18n-bundled.js", "vpn-required.html", "vpn-required.js", "_locales/ru/messages.json", "_locales/en/messages.json", "_locales/es/messages.json", "_locales/hi/messages.json", "_locales/ar/messages.json"]) {
   let ui = read(name);
-  ui = ui.replaceAll("https://api.pockettraderobot.online/privacy/pocket-trade-robot-pc", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy");
-  ui = ui.replaceAll("https://api.pockettraderobot.online/terms", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms");
-  ui = ui.replaceAll("https://api.pockettraderobot.online/risk", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#risk");
-  ui = ui.replaceAll("https://api.pockettraderobot.online/affiliate-disclosure", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate");
-  ui = ui.replaceAll("https://api.pockettraderobot.online/en/privacy/pocket-trade-robot-pc", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy");
-  ui = ui.replaceAll("https://api.pockettraderobot.online/en/terms", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms");
-  ui = ui.replaceAll("https://api.pockettraderobot.online/en/affiliate-disclosure", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate");
+  ui = ui.replace(/Pocket[\\s_-]*TRADE[\\s_-]*ROBOT/gi, "SENSEI");
   write(name, ui);
 }
-
 let bridge = read("page-bridge.js");
 bridge = replaceRequired(bridge,
   "fetch('https://api.pockettraderobot.online/api/v1/trading/consume',",

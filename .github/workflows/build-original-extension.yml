@@ -1,4 +1,4 @@
-name: Build original SENSEI extension v2.2.36 account-bound permit fix
+name: Build original SENSEI extension v2.2.37 UID permit and bounded signal execution
 
 on:
   workflow_dispatch:
@@ -44,7 +44,7 @@ jobs:
           node --check source/page-bridge.js
           node --check source/dashboard.js
           node --check source/pocket-partners-client.js
-          node -e "const fs=require('fs'); const m=require('./source/manifest.json'); const p=fs.readFileSync('source/page-bridge.js','utf8'); const b=fs.readFileSync('source/background.js','utf8'); if(m.manifest_version!==3 || m.version!=='2.2.36' || !m.background?.service_worker || !p.includes('inferAccountMode') || !p.includes('account-bound DEMO/GOLD/REAL') && !p.includes('режим или UID счёта изменился') || !b.includes('accountModeBridgeState')) { console.error('SENSEI GOLD/REAL build contract failed', {version:m.version, inferAccountMode:p.includes('inferAccountMode'), accountModeBridgeState:b.includes('accountModeBridgeState')}); process.exit(1); } const d=fs.readFileSync('source/dashboard.js','utf8'), css=fs.readFileSync('source/dashboard.css','utf8'), html=fs.readFileSync('source/dashboard.html','utf8'); if(!d.includes('G: 1') || !css.includes('min-width:0!important') || !html.includes('<h1>SENSEI</h1>')) { console.error('SENSEI GOLD/mobile/brand validation failed'); process.exit(2); }"
+          node -e "const fs=require('fs'); const m=require('./source/manifest.json'); const p=fs.readFileSync('source/page-bridge.js','utf8'); const b=fs.readFileSync('source/background.js','utf8'); if(m.manifest_version!==3 || m.version!=='2.2.37' || !m.background?.service_worker || !p.includes('inferAccountMode') || !p.includes('account-bound DEMO/GOLD/REAL') && !p.includes('режим или UID счёта изменился') || !b.includes('accountModeBridgeState')) { console.error('SENSEI GOLD/REAL build contract failed', {version:m.version, inferAccountMode:p.includes('inferAccountMode'), accountModeBridgeState:b.includes('accountModeBridgeState')}); process.exit(1); } const d=fs.readFileSync('source/dashboard.js','utf8'), css=fs.readFileSync('source/dashboard.css','utf8'), html=fs.readFileSync('source/dashboard.html','utf8'); if(!d.includes('G: 1') || !css.includes('min-width:0!important') || !html.includes('<h1>SENSEI</h1>')) { console.error('SENSEI GOLD/mobile/brand validation failed'); process.exit(2); }"
           cd source && zip -qr ../SENSEI-ORIGINAL-EXTENSION-TEST.zip .
       - name: Upload installable MV3 test archive
         uses: actions/upload-artifact@v4

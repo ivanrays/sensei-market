@@ -253,7 +253,7 @@ if (slotFunctionStart < 0 || slotFunctionEnd <= slotFunctionStart) {
   throw new Error("Source contract changed; cannot safely patch: expired settlement slot reconciliation");
 }
 const originalSlotFunction = content.slice(slotFunctionStart, slotFunctionEnd);
-const reconciledSlotFunction = \`  function openRobotTradeSlotCount(auto = settings.autoTrade || {}) {
+const reconciledSlotFunction = `  function openRobotTradeSlotCount(auto = settings.autoTrade || {}) {
     const brokerOpenDeals = mergedRobotOpenDeals(auto);
     const activeEntries = [...autoRuntime.activeTrades.entries()];
     const settlementEntries = [...autoRuntime.settlementPendingTrades.entries()];
@@ -295,7 +295,7 @@ const reconciledSlotFunction = \`  function openRobotTradeSlotCount(auto = setti
       if (!exact && !fuzzy) unmatchedBroker += 1;
     }
     return localSlotCount + unmatchedBroker;
-  }\`;
+  }`;
 content = replaceRequired(content, originalSlotFunction, reconciledSlotFunction, "expired settlement slot reconciliation");
 content = replaceRequired(content,
   "    // The official transport runs in the service worker and previously bypassed",

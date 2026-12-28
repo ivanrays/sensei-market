@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 
 const root = path.resolve(process.env.SOURCE_DIR || "source");
 const apiRaw = String(process.env.SENSEI_API_BASE || "").trim();
@@ -58,23 +59,16 @@ server = server.replaceAll("remote.pockettraderobot.online", apiHost);
 write("server-client.js", server);
 
 // Replace old vendor legal-page links in visible UI with the SENSEI notice.
-for (const name of ["content.js", "dashboard.html"]) {
+for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.html", "dashboard.css", "dashboard.js", "i18n.js", "i18n-bundled.js", "vpn-required.html", "vpn-required.js", "_locales/ru/messages.json", "_locales/en/messages.json", "_locales/es/messages.json", "_locales/hi/messages.json", "_locales/ar/messages.json"]) {
   let ui = read(name);
-  ui = ui.replaceAll("https://api.pockettraderobot.online/privacy/pocket-trade-robot-pc", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy");
-  ui = ui.replaceAll("https://api.pockettraderobot.online/terms", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms");
-  ui = ui.replaceAll("https://api.pockettraderobot.online/risk", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#risk");
-  ui = ui.replaceAll("https://api.pockettraderobot.online/affiliate-disclosure", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate");
-  ui = ui.replaceAll("https://api.pockettraderobot.online/en/privacy/pocket-trade-robot-pc", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy");
-  ui = ui.replaceAll("https://api.pockettraderobot.online/en/terms", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms");
-  ui = ui.replaceAll("https://api.pockettraderobot.online/en/affiliate-disclosure", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate");
+  ui = ui.replace(/Pocket[\s_-]+TRADE[\s_-]+ROBOT/gi, "SENSEI");
   write(name, ui);
 }
-
 let bridge = read("page-bridge.js");
-bridge = replaceRequired(bridge,
-  "fetch('https://api.pockettraderobot.online/api/v1/trading/consume',",
-  "fetch('" + apiBase + "/api/v1/trading/consume',",
-  "MAIN-world execution consume");
+bridge = bridge.replaceAll("api.pockettraderobot.online", apiHost);
+if (!bridge.includes("/api/v1/trading/consume")) {
+  throw new Error("Source contract changed; MAIN-world execution consume endpoint not found");
+}
 bridge = replaceRequired(bridge,
   "    if (state.account.isDemo == null) throw new Error('Не удалось определить режим счёта DEMO/REAL. Переключите счёт в терминале и подключитесь повторно.');",
   "    const permittedMode = String(permit.accountMode || '').toUpperCase();\n    const activeMode = String(state.account.accountMode || state.account.mode || '').toUpperCase();\n    const permittedDemo = permittedMode === 'DEMO';\n    if (!['DEMO', 'GOLD', 'REAL'].includes(permittedMode) || permit.pocketUid !== String(state.account.uid) || permit.isDemo !== permittedDemo || state.account.isDemo !== permittedDemo || (activeMode && activeMode !== permittedMode)) throw new Error('SENSEI: режим или UID счёта изменился либо не совпадает с разрешением сервера. Сделка не отправлена.');",
@@ -294,6 +288,45 @@ content = replaceRequired(content,
   "Gold account currency validation");
 write("content.js", content);
 
+// GOLD is a broker-specific wallet code. Keep the same validated code and
+// minimum in the dashboard and partner execution client as in the page bridge.
+for (const name of ["dashboard.js", "pocket-partners-client.js"]) {
+  let source = read(name);
+  source = replaceRequired(source,
+    "  const floor = ({ RUB: 100, USD: 1 })[code];",
+    "  const floor = ({ RUB: 100, USD: 1, G: 1 })[code];",
+    name + " GOLD minimum");
+  source = replaceRequired(source,
+    "  if (!/^[A-Z]{3,5}$/.test(code)) return { ok: false, code: 'currency_unknown', currency: null, minimum: null };",
+    "  if (!/^(?:[A-Z]{3,5}|G)$/.test(code)) return { ok: false, code: 'currency_unknown', currency: null, minimum: null };",
+    name + " GOLD currency validation");
+  write(name, source);
+}
+
+
+for (const name of ["_locales/ru/messages.json", "_locales/en/messages.json", "_locales/es/messages.json", "_locales/hi/messages.json", "_locales/ar/messages.json"]) {
+  let locale = read(name);
+  locale = locale.replace(/REAL\s*\/\s*DEMO/gi, "GOLD/REAL/DEMO");
+  write(name, locale);
+}
+
+// Replace HTML-fragment branding that plain text matching cannot recognize.
+let dashboardHtml = read("dashboard.html");
+dashboardHtml = dashboardHtml.replace('<link rel="shortcut icon" href="favicon.ico"/>', '');
+dashboardHtml = replaceRequired(dashboardHtml,
+  '<div class="brand">\n<div class="logo"><span></span><i></i></div>\n<div><h1>Pocket <em>TRADE</em></h1><p>ROBOT · Pocket Option</p></div>\n</div>',
+  '<div class="brand">\n<div class="logo senseiLogo"><span></span><i></i></div>\n<div><h1>SENSEI</h1><p>MARKET TERMINAL</p></div>\n</div>',
+  "dashboard primary SENSEI brand");
+dashboardHtml = replaceRequired(dashboardHtml,
+  '<div class="miniBrand"><i></i> Pocket <em>TRADE ROBOT</em></div>',
+  '<div class="miniBrand"><i></i> SENSEI</div>',
+  "dashboard compact SENSEI brand");
+dashboardHtml = replaceRequired(dashboardHtml,
+  '<div class="remoteHeroMedia"><img src="remote-control-card.png" alt="Remote Control preview"><div class="remoteHeroMediaBadge"><span>PHONE</span><b>→</b><span>PC</span></div></div>',
+  '<div class="remoteHeroMedia senseiRemoteVisual" aria-label="SENSEI Remote Control"><div class="senseiRemoteWordmark">SENSEI</div><div class="senseiRemoteTag">REMOTE CONTROL</div><div class="senseiRemoteChart"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>',
+  "remove legacy remote-control artwork");
+write("dashboard.html", dashboardHtml);
+
 // Rebrand visible runtime copy in all supported locales, including mixed-case legacy labels.
 // Keep broker names, service URLs, protocol identifiers, and internal storage keys unchanged.
 for (const name of ["content.js", "dashboard.html", "dashboard.js", "i18n.js", "i18n-bundled.js", "vpn-required.html", "vpn-required.js"]) {
@@ -302,10 +335,98 @@ for (const name of ["content.js", "dashboard.html", "dashboard.js", "i18n.js", "
   write(name, ui);
 }
 
+
+const senseiArtCss = [
+  ".senseiRemoteVisual{display:flex;flex-direction:column;justify-content:center;min-height:220px;padding:28px;border:1px solid rgba(37,214,255,.25);border-radius:18px;background:radial-gradient(circle at 75% 20%,rgba(142,82,255,.3),transparent 40%),linear-gradient(135deg,#061126,#0b1835);overflow:hidden}",
+  ".senseiRemoteWordmark{color:#f5f7ff;font-size:clamp(28px,4vw,42px);font-weight:900;letter-spacing:.14em}",
+  ".senseiRemoteTag{color:#25d6ff;font-size:10px;font-weight:800;letter-spacing:.18em;margin-top:4px}",
+  ".senseiRemoteChart{display:flex;align-items:flex-end;gap:8px;height:58px;margin-top:20px}",
+  ".senseiRemoteChart i{display:block;width:9%;border-radius:4px 4px 0 0;background:linear-gradient(180deg,#25d6ff,#8e52ff)}",
+  ".senseiRemoteChart i:nth-child(1){height:35%}.senseiRemoteChart i:nth-child(2){height:65%}.senseiRemoteChart i:nth-child(3){height:48%}.senseiRemoteChart i:nth-child(4){height:82%}.senseiRemoteChart i:nth-child(5){height:60%}.senseiRemoteChart i:nth-child(6){height:92%}.senseiRemoteChart i:nth-child(7){height:72%}.senseiRemoteChart i:nth-child(8){height:100%}"
+].join(String.fromCharCode(10));
+write("dashboard.css", read("dashboard.css") + String.fromCharCode(10) + senseiArtCss);
+
+const mobileCss = [
+  "@media (max-width: 600px) {",
+  "html,body{min-width:0!important;width:100%;height:100%;overflow-x:hidden!important}",
+  "body{font-size:14px}",
+  ".appShell{min-width:0!important;width:100%;height:100dvh;display:flex;flex-direction:column}",
+  ".sidebar{display:none!important}",
+  ".workspace{min-width:0;width:100%;flex:1;overflow:hidden}",
+  ".header{min-width:0;min-height:0;padding:10px 12px;display:grid;grid-template-columns:1fr;gap:9px}",
+  ".headerActions{width:100%;max-width:100%;flex-wrap:wrap;gap:6px}",
+  ".compactNav{display:flex!important;width:100%;order:0}",
+  ".compactNav select{min-width:0;width:100%;flex:1;font-size:13px;min-height:40px}",
+  ".miniBrand{margin:0;font-size:13px}",
+  ".header h2{font-size:20px}",
+  ".content{min-width:0;width:100%;padding:10px 10px calc(22px + env(safe-area-inset-bottom));overflow-x:hidden}",
+  ".view,.card,.grid,.accountGrid,.autoGrid,.builderGrid,.marketLayout,.settingsGrid,.serverPremiumGrid,.strategyGrid,.builderWorkspace,.builderSide{min-width:0!important;max-width:100%}",
+  ".accountGrid,.autoGrid,.builderGrid,.marketLayout,.settingsGrid,.serverPremiumGrid,.strategyGrid,.builderWorkspace,.builderSide{display:grid;grid-template-columns:minmax(0,1fr)!important}",
+  ".card{padding:13px;border-radius:13px}",
+  ".sectionHead{flex-wrap:wrap}",
+  ".sectionHead h3,.card h3{font-size:17px}",
+  ".formGrid,.formGrid.two,.formGrid.three,.formGrid.four{grid-template-columns:minmax(0,1fr)!important}",
+  "input,select,textarea,button{max-width:100%;font-size:14px}",
+  "input,select,textarea{min-height:42px}",
+  "button{min-height:42px;touch-action:manipulation}",
+  ".tableWrap{max-width:100%;overflow-x:auto}",
+  ".topUtilityBar{width:100%;flex-wrap:wrap}",
+  ".languageSwitch{min-width:0;width:100%}",
+  ".remoteHeroMedia{min-width:0;max-width:100%}",
+  ".senseiRemoteVisual{min-height:150px;padding:22px;border:1px solid rgba(37,214,255,.25);border-radius:16px;background:radial-gradient(circle at 75% 20%,rgba(142,82,255,.3),transparent 40%),linear-gradient(135deg,#061126,#0b1835)}",
+  ".senseiRemoteWordmark{color:#f5f7ff;font-size:30px;font-weight:900;letter-spacing:.14em}",
+  ".senseiRemoteTag{color:#25d6ff;font-size:10px;font-weight:800;letter-spacing:.18em;margin-top:4px}",
+  ".senseiRemoteChart{display:flex;align-items:flex-end;gap:7px;height:45px;margin-top:16px}",
+  ".senseiRemoteChart i{display:block;width:10%;border-radius:4px 4px 0 0;background:linear-gradient(180deg,#25d6ff,#8e52ff)}",
+  ".senseiRemoteChart i:nth-child(1){height:35%}.senseiRemoteChart i:nth-child(2){height:65%}.senseiRemoteChart i:nth-child(3){height:48%}.senseiRemoteChart i:nth-child(4){height:82%}.senseiRemoteChart i:nth-child(5){height:60%}.senseiRemoteChart i:nth-child(6){height:92%}.senseiRemoteChart i:nth-child(7){height:72%}.senseiRemoteChart i:nth-child(8){height:100%}",
+  "}"
+].join(String.fromCharCode(10));
+write("dashboard.css", read("dashboard.css") + String.fromCharCode(10) + mobileCss);
+
+// Draw a simple SENSEI monogram PNG with Node built-ins; no vendor artwork remains.
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (const byte of buffer) { crc ^= byte; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1)); }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data) {
+  const name = Buffer.from(type), body = Buffer.concat([name, data]);
+  const size = Buffer.alloc(4); size.writeUInt32BE(data.length);
+  const sum = Buffer.alloc(4); sum.writeUInt32BE(crc32(body));
+  return Buffer.concat([size, body, sum]);
+}
+function senseiPng(size) {
+  const glyph = ["01111","10000","10000","01110","00001","00001","11110"];
+  const scale = Math.max(1, Math.floor(size / 16)), left = Math.floor((size - 5*scale)/2), top = Math.floor((size - 7*scale)/2);
+  const rows = [];
+  for (let y=0; y<size; y++) {
+    const row = Buffer.alloc(1 + size*4); row[0]=0;
+    for (let x=0; x<size; x++) {
+      const p=1+x*4, edge=Math.min(x,y,size-1-x,size-1-y), rounded=edge>=Math.floor(size*.1)||(x-size/2)**2+(y-size/2)**2<(size*.47)**2, t=(x+y)/(2*size);
+      row[p]=rounded?Math.round(5+9*t):0; row[p+1]=rounded?Math.round(13+19*t):0; row[p+2]=rounded?Math.round(35+42*t):0; row[p+3]=255;
+      const gx=Math.floor((x-left)/scale), gy=Math.floor((y-top)/scale);
+      if(gx>=0&&gx<5&&gy>=0&&gy<7&&glyph[gy][gx]==="1"){row[p]=80;row[p+1]=224;row[p+2]=255;}
+    }
+    rows.push(row);
+  }
+  const header=Buffer.alloc(13); header.writeUInt32BE(size,0); header.writeUInt32BE(size,4); header[8]=8; header[9]=6;
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),pngChunk("IHDR",header),pngChunk("IDAT",zlib.deflateSync(Buffer.concat(rows))),pngChunk("IEND",Buffer.alloc(0))]);
+}
+for (const size of [16,32,48,128,256]) fs.writeFileSync(path.join(root,"icon"+size+".png"),senseiPng(size));
+for (const name of ["remote-control-card.png","favicon.ico"]) {
+  const target=path.join(root,name); if(fs.existsSync(target)) fs.rmSync(target,{force:true});
+}
+const oldBranding=path.join(root,"branding"); if(fs.existsSync(oldBranding)) fs.rmSync(oldBranding,{recursive:true,force:true});
+for (const name of fs.readdirSync(root)) {
+  if (/^CWS_/i.test(name)) fs.rmSync(path.join(root,name),{recursive:true,force:true});
+}
+const metadataDir=path.join(root,"_metadata"); if(fs.existsSync(metadataDir)) fs.rmSync(metadataDir,{recursive:true,force:true});
+
 const manifest = JSON.parse(read("manifest.json"));
+manifest.web_accessible_resources = (manifest.web_accessible_resources || []).map(group => ({ ...group, resources: (group.resources || []).filter(name => name !== "remote-control-card.png") }));
 delete manifest.update_url;
 delete manifest.key;
-manifest.version = "2.2.34";
+manifest.version = "2.2.35";
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";
 manifest.description = "SENSEI terminal for Pocket Option";
@@ -321,7 +442,7 @@ write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 
 // Keep the package's manifest, page bridge, content script and service worker
 // on one monotonic build so Android browsers do not treat it as a downgrade.
-const SENSEI_BUILD_ID = "2.2.34-signal-delivery-ack-20261228";
+const SENSEI_BUILD_ID = "2.2.35-sensei-mobile-gold-currency-20261228";
 for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.js"]) {
   let source = read(name);
   source = source.replaceAll("2.1.3-account-stake-guard-20261212", SENSEI_BUILD_ID);
@@ -357,7 +478,7 @@ const status = [
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
   "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
   "Automated execution is enabled for Premium DEMO, GOLD, and REAL accounts after server-issued one-time permits, exact Pocket UID matching, and active account-mode consistency checks.",
-  "Build version: 2.2.34; account mode is inferred from explicit Pocket account metadata, never from a balance amount alone.",
+  "Build version: 2.2.35; GOLD wallet code G is accepted only as the broker-specific Gold wallet currency; account mode remains separately verified.",
   "This archive is for integration testing only, not public distribution.",
   "Legal, risk, and affiliate disclosures are retained and displayed under the SENSEI brand."
 ].join("\n") + "\n";

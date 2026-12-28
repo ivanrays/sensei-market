@@ -225,6 +225,14 @@ background = replaceRequired(background,
   "accountMode: demoTrade ? 'DEMO' : 'REAL',",
   "accountMode: activeAccountMode,",
   "background permit account mode");
+background = replaceRequired(background,
+  "  const demoTrade = activeAccountMode === 'DEMO';",
+  "  const demoTrade = activeAccountMode === 'DEMO';\n  const accountUid = String(bridgeState?.account?.uid ?? '').trim();\n  if (!accountUid) return { ok: false, allowed: false, requestId, reason: 'ACCOUNT_UID_MISSING', error: 'UID торгового счёта не подтверждён. Сделка не отправлена.' };",
+  "background permit exact account UID presence");
+background = replaceRequired(background,
+  "    accountMode: activeAccountMode,\n    isDemo: demoTrade,",
+  "    accountUid,\n    accountMode: activeAccountMode,\n    isDemo: demoTrade,",
+  "server permit exact Pocket UID binding");
 
 background = background.replace("Dedicated read-only candle bridge. The current Caddy configuration uses\n// cache.pockettraderobot.online; the historical \"cashe\" hostname remains a fallback.", "SENSEI build disables the original third-party candle bridge.");
 background = replaceRequired(background,

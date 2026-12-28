@@ -337,6 +337,16 @@ for (const name of ["content.js", "dashboard.html", "dashboard.js", "i18n.js", "
 }
 
 
+const senseiArtCss = [
+  ".senseiRemoteVisual{display:flex;flex-direction:column;justify-content:center;min-height:220px;padding:28px;border:1px solid rgba(37,214,255,.25);border-radius:18px;background:radial-gradient(circle at 75% 20%,rgba(142,82,255,.3),transparent 40%),linear-gradient(135deg,#061126,#0b1835);overflow:hidden}",
+  ".senseiRemoteWordmark{color:#f5f7ff;font-size:clamp(28px,4vw,42px);font-weight:900;letter-spacing:.14em}",
+  ".senseiRemoteTag{color:#25d6ff;font-size:10px;font-weight:800;letter-spacing:.18em;margin-top:4px}",
+  ".senseiRemoteChart{display:flex;align-items:flex-end;gap:8px;height:58px;margin-top:20px}",
+  ".senseiRemoteChart i{display:block;width:9%;border-radius:4px 4px 0 0;background:linear-gradient(180deg,#25d6ff,#8e52ff)}",
+  ".senseiRemoteChart i:nth-child(1){height:35%}.senseiRemoteChart i:nth-child(2){height:65%}.senseiRemoteChart i:nth-child(3){height:48%}.senseiRemoteChart i:nth-child(4){height:82%}.senseiRemoteChart i:nth-child(5){height:60%}.senseiRemoteChart i:nth-child(6){height:92%}.senseiRemoteChart i:nth-child(7){height:72%}.senseiRemoteChart i:nth-child(8){height:100%}"
+].join(String.fromCharCode(10));
+write("dashboard.css", read("dashboard.css") + String.fromCharCode(10) + senseiArtCss);
+
 const mobileCss = [
   "@media (max-width: 600px) {",
   "html,body{min-width:0!important;width:100%;height:100%;overflow-x:hidden!important}",

@@ -1,6 +1,7 @@
 import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
 import { buildSenseiEntitlement, normalizeTradeAccountMode } from "./license";
 import { isClosedBucket } from "./candle-history";
+import { evaluateMarketFreshness } from "./market-clock";
 type Timeframe = "5s" | "15s" | "30s" | "1m" | "3m" | "5m" | "15m";
 interface NormalizedTick { symbol: string; timestamp: number; price: number; volume?: number; source: string; }
 interface StoredCandle { symbol: string; timeframe: Timeframe; time: number; open: number; high: number; low: number; close: number; volume: number; tickCount: number; firstTickAt?: number; lastTickAt?: number; }
@@ -549,9 +550,13 @@ export class MarketRoom {
     candles.sort((a, b) => a.timestamp - b.timestamp);
     const latestCandle = candles[candles.length - 1];
     const candleDurationMs = timeframe ? FRAME_MS[timeframe] : 60_000;
-    const dataAgeMs = latestCandle ? Date.now() - (latestCandle.timestamp + candleDurationMs) : null;
-    const staleLimitMs = candleDurationMs * 2;
-    const staleData = dataAgeMs === null || dataAgeMs > staleLimitMs || dataAgeMs < -staleLimitMs;
+    const freshness = evaluateMarketFreshness(
+      latestCandle?.timestamp,
+      candleDurationMs,
+      Date.now(),
+      snapshot.brokerClockOffsetSec
+    );
+    const { dataAgeMs, staleData, effectiveNowMs, brokerClockOffsetSec } = freshness;
     socket.send(JSON.stringify({ type: "market_ack", ok: true, accepted: true, snapshotId, asset, snapshotKey }));
     const evaluations: Record<string, unknown>[] = [];
     const candidates: Array<{ strategyId: string; strategyName: string; result: ReturnType<typeof evaluateStrategy>; duration: number }> = [];
@@ -562,7 +567,7 @@ export class MarketRoom {
           evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "UNSUPPORTED_TIMEFRAME" });
           continue;
         }
-        const result = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: Date.now() });
+        const result = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: effectiveNowMs });
         evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough, reasons: result.reasons });
         const configuredDuration = Number((snapshot.strategyDurations as Record<string, unknown> | undefined)?.[strategyId]);
         const duration = Number.isFinite(configuredDuration) && configuredDuration > 0 ? Math.min(86_400, configuredDuration) : (result.suggestedExpirySeconds ?? state.duration);
@@ -598,7 +603,7 @@ export class MarketRoom {
       timeframe, strategyMode, strategyIds: knownIds, candidateCount: candidates.length,
       candidateDetails: candidates.map((item) => ({ strategyId: item.strategyId, direction: item.result.direction, score: item.result.score, duration: item.duration, dataThrough: item.result.dataThrough })),
       evaluations, signals, evaluated: evaluations.length, missingStrategyIds, candleCount: candles.length,
-      dataThrough: latestCandle?.timestamp ?? null, dataAgeMs, staleData, bootstrapProbe: snapshot.bootstrapProbe === true }));
+      dataThrough: latestCandle?.timestamp ?? null, dataAgeMs, staleData, brokerClockOffsetSec, effectiveNowMs, bootstrapProbe: snapshot.bootstrapProbe === true }));
   }
   private async scheduleCleanupAt(timestamp: number): Promise<void> {
     const currentAlarm = await this.state.storage.getAlarm();

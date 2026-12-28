@@ -1,5 +1,5 @@
 import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
-import { buildSenseiEntitlement, normalizeTradeAccountMode } from "./license";
+import { buildSenseiEntitlement, normalizeTradeAccountMode, requiresRealTradingEntitlement } from "./license";
 import { isClosedBucket } from "./candle-history";
 import { evaluateMarketFreshness } from "./market-clock";
 type Timeframe = "5s" | "15s" | "30s" | "1m" | "3m" | "5m" | "15m";
@@ -119,7 +119,7 @@ export class MarketRoom {
       if (session.entitlement?.premium !== true || session.entitlement?.features?.autoTrading !== true) {
         return Response.json({ ok: true, allowed: false, reason: "AUTOTRADING_UNAVAILABLE", entitlement: session.entitlement });
       }
-      if (accountMode !== "DEMO" && session.entitlement?.features?.realTrading !== true) {
+      if (requiresRealTradingEntitlement(accountMode) && session.entitlement?.features?.realTrading !== true) {
         return Response.json({ ok: true, allowed: false, reason: "REAL_ACCOUNT_AUTOTRADING_UNAVAILABLE", entitlement: session.entitlement });
       }
       if (!/^[A-Z]{6}(?:_otc)?$/.test(asset) || !["CALL", "PUT", "UP", "DOWN", "BUY", "SELL"].includes(action) || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000 || !Number.isFinite(duration) || duration <= 0 || duration > 86_400) {

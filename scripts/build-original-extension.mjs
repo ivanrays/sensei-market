@@ -61,7 +61,7 @@ write("server-client.js", server);
 // Replace old vendor legal-page links in visible UI with the SENSEI notice.
 for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.html", "dashboard.css", "dashboard.js", "i18n.js", "i18n-bundled.js", "vpn-required.html", "vpn-required.js", "_locales/ru/messages.json", "_locales/en/messages.json", "_locales/es/messages.json", "_locales/hi/messages.json", "_locales/ar/messages.json"]) {
   let ui = read(name);
-  ui = ui.replace(/Pocket[\s_-]*TRADE[\s_-]*ROBOT/gi, "SENSEI");
+  ui = ui.replace(/Pocket[\s_-]+TRADE[\s_-]+ROBOT/gi, "SENSEI");
   write(name, ui);
 }
 let bridge = read("page-bridge.js");

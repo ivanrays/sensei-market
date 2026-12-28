@@ -227,7 +227,7 @@ background = replaceRequired(background,
   "background permit account mode");
 background = replaceRequired(background,
   "  const demoTrade = activeAccountMode === 'DEMO';",
-  "  const demoTrade = activeAccountMode === 'DEMO';\n  const accountUid = String(bridgeState?.account?.uid ?? '').trim();\n  if (!accountUid) return { ok: false, allowed: false, requestId, reason: 'ACCOUNT_UID_MISSING', error: 'UID торгового счёта не подтверждён. Сделка не отправлена.' };",
+  "  const demoTrade = activeAccountMode === 'DEMO';\n  if (activeAccountMode === 'REAL' && access.realTradingAllowed !== true) return { ok: false, allowed: false, requestId, reason: 'REAL_TRADING_REQUIRES_DEPOSIT', error: humanReason('REAL_TRADING_REQUIRES_DEPOSIT'), ...access };\n  const accountUid = String(bridgeState?.account?.uid ?? '').trim();\n  if (!accountUid) return { ok: false, allowed: false, requestId, reason: 'ACCOUNT_UID_MISSING', error: 'UID торгового счёта не подтверждён. Сделка не отправлена.' };",
   "background permit exact account UID presence");
 background = replaceRequired(background,
   "    accountMode: activeAccountMode,\n    isDemo: demoTrade,",
@@ -247,6 +247,10 @@ background = background.replaceAll("'wss://ws.pockettraderobot.online/ws/v1/sign
 write("background.js", background);
 
 let content = read("content.js");
+content = replaceRequired(content,
+  "    // The official transport runs in the service worker and previously bypassed",
+  "    if (accountMode === 'GOLD') throw new Error('Счёт GOLD требует подтверждённого WebSocket терминала Pocket Option; официальный DEMO/REAL транспорт для GOLD не используется.');\n\n    // The official transport runs in the service worker and previously bypassed",
+  "prevent GOLD from being routed to official DEMO/REAL wallets");
 content = replaceRequired(content,
   "payload: { requestId: signalId, source: 'autotrade', asset, strategyId, action, amount, duration, period: executionPeriod, analysisPeriod: executionPeriod, accountMode:",
   "payload: { requestId: signalId, executionDeadlineMs: executionSignal?.executionDeadlineMs ?? null, source: 'autotrade', asset, strategyId, action, amount, duration, period: executionPeriod, analysisPeriod: executionPeriod, accountMode:",
@@ -442,7 +446,7 @@ const manifest = JSON.parse(read("manifest.json"));
 manifest.web_accessible_resources = (manifest.web_accessible_resources || []).map(group => ({ ...group, resources: (group.resources || []).filter(name => name !== "remote-control-card.png") }));
 delete manifest.update_url;
 delete manifest.key;
-manifest.version = "2.2.37";
+manifest.version = "2.2.38";
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";
 manifest.description = "SENSEI terminal for Pocket Option";
@@ -458,7 +462,7 @@ write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 
 // Keep the package's manifest, page bridge, content script and service worker
 // on one monotonic build so Android browsers do not treat it as a downgrade.
-const SENSEI_BUILD_ID = "2.2.37-sensei-signal-deadline-uid-permit-20261228";
+const SENSEI_BUILD_ID = "2.2.38-sensei-gold-wallet-permit-20261228";
 for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.js"]) {
   let source = read(name);
   source = source.replaceAll("2.1.3-account-stake-guard-20261212", SENSEI_BUILD_ID);
@@ -494,7 +498,7 @@ const status = [
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
   "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
   "Automated execution is enabled for Premium DEMO, GOLD, and REAL accounts after server-issued one-time permits, exact Pocket UID matching, and active account-mode consistency checks.",
-  "Build version: 2.2.37; GOLD wallet code G is accepted only as the broker-specific Gold wallet currency; account mode remains separately verified.",
+  "Build version: 2.2.38; GOLD wallet code G is accepted only as the broker-specific Gold wallet currency; account mode remains separately verified.",
   "This archive is for integration testing only, not public distribution.",
   "Legal, risk, and affiliate disclosures are retained and displayed under the SENSEI brand."
 ].join("\n") + "\n";

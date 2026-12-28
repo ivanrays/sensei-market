@@ -144,6 +144,61 @@ write("page-bridge.js", bridge);
 
 let background = read("background.js");
 background = replaceRequired(background,
+  `async function notifySignalSubscribers(message, { controllerOnly = false } = {}) {
+  const controllerId = selectSignalController();
+  const tabIds = controllerOnly ? (controllerId ? [controllerId] : []) : [...signalSubscriptions.keys()];
+  await Promise.all(tabIds.map((tabId) => chrome.tabs.sendMessage(tabId, message).catch(() => null)));
+}`,
+  `async function notifySignalSubscribers(message, { controllerOnly = false } = {}) {
+  const controllerId = selectSignalController();
+  const tabIds = controllerOnly ? (controllerId ? [controllerId] : []) : [...signalSubscriptions.keys()];
+  const results = await Promise.all(tabIds.map(async (tabId) => {
+    try {
+      const response = await chrome.tabs.sendMessage(tabId, message);
+      return { tabId, ok: true, response: response ?? null };
+    } catch (error) {
+      return { tabId, ok: false, error: String(error?.message || error || 'tabs_send_message_failed') };
+    }
+  }));
+  if (message?.type === 'PT_SERVER_SIGNAL') {
+    const ack = results.find((item) => item.ok && item.response?.ok === true);
+    const errors = results.filter((item) => !item.ok).map((item) => item.error);
+    persistSignalDiagnostics({
+      clientSignalDeliveryAttempts: Math.max(0, Number(signalDiagnostics.clientSignalDeliveryAttempts) || 0) + 1,
+      clientSignalDeliveryAcks: Math.max(0, Number(signalDiagnostics.clientSignalDeliveryAcks) || 0) + (ack ? 1 : 0),
+      clientSignalDeliveryFailures: Math.max(0, Number(signalDiagnostics.clientSignalDeliveryFailures) || 0) + (ack ? 0 : 1),
+      lastClientSignalDeliveryAt: new Date().toISOString(),
+      lastClientSignalDeliveryTabId: controllerId || null,
+      lastClientSignalDeliveryError: ack ? null : (errors.join('; ').slice(0, 500) || (tabIds.length ? 'content_script_did_not_acknowledge_signal' : 'no_signal_controller_tab')),
+      lastClientSignalDeliveryResponse: ack ? JSON.stringify(ack.response).slice(0, 500) : null
+    });
+  }
+  return results;
+}`,
+  "acknowledged SENSEI server-signal delivery");
+background = replaceRequired(background,
+  `        case 'PT_SIGNAL_SUBSCRIBE': {`,
+  `        case 'PT_GET_SIGNAL_DELIVERY_DIAGNOSTICS': {
+          sendResponse({
+            ok: true,
+            diagnostics: {
+              clientSignalDeliveryAttempts: Number(signalDiagnostics.clientSignalDeliveryAttempts) || 0,
+              clientSignalDeliveryAcks: Number(signalDiagnostics.clientSignalDeliveryAcks) || 0,
+              clientSignalDeliveryFailures: Number(signalDiagnostics.clientSignalDeliveryFailures) || 0,
+              lastClientSignalDeliveryAt: signalDiagnostics.lastClientSignalDeliveryAt || null,
+              lastClientSignalDeliveryTabId: signalDiagnostics.lastClientSignalDeliveryTabId || null,
+              lastClientSignalDeliveryError: signalDiagnostics.lastClientSignalDeliveryError || null,
+              lastClientSignalDeliveryResponse: signalDiagnostics.lastClientSignalDeliveryResponse || null,
+              backgroundSignalMessagesReceived: Number(signalDiagnostics.signals) || 0,
+              controllerTabId: selectSignalController()
+            }
+          });
+          return;
+        }
+        case 'PT_SIGNAL_SUBSCRIBE': {`,
+  "signal delivery diagnostics message");
+
+background = replaceRequired(background,
   `function isDemoBridgeState(state) {
   const account = state?.account || {};
   return account.isDemo === true || String(account.mode || '').toUpperCase() === 'DEMO';
@@ -191,6 +246,37 @@ write("background.js", background);
 
 let content = read("content.js");
 content = replaceRequired(content,
+  `          case 'PO_GET_DIAGNOSTICS':
+            sendResponse({
+              ok: true,
+              diagnostics: {
+                ...(latestState || {}),
+                autoExecutionDiagnostics: {`,
+  `          case 'PO_GET_DIAGNOSTICS': {
+            const backgroundSignalDelivery = await safeRuntimeMessage({ type: 'PT_GET_SIGNAL_DELIVERY_DIAGNOSTICS' }, 3500)
+              .catch((error) => ({ ok: false, error: String(error?.message || error) }));
+            sendResponse({
+              ok: true,
+              diagnostics: {
+                ...(latestState || {}),
+                backgroundSignalDelivery: backgroundSignalDelivery?.diagnostics || { ok: false, error: backgroundSignalDelivery?.error || 'diagnostics_unavailable' },
+                autoExecutionDiagnostics: {`,
+  "signal delivery diagnostics export");
+content = replaceRequired(content,
+  `              }
+            });
+            return;
+          default:
+            sendResponse({ ok: false, error: 'UNKNOWN_MESSAGE' });`,
+  `              }
+            });
+            return;
+          }
+          default:
+            sendResponse({ ok: false, error: 'UNKNOWN_MESSAGE' });`,
+  "diagnostics block closing contract");
+
+content = replaceRequired(content,
   "if (!latestState?.connection?.connected || !account?.uid || !['DEMO','REAL'].includes(accountMode)) throw new Error('Счёт DEMO/REAL не подтверждён');",
   "if (!latestState?.connection?.connected || !account?.uid || !['DEMO','GOLD','REAL'].includes(accountMode)) throw new Error('Счёт DEMO/GOLD/REAL не подтверждён');",
   "GOLD trade command account mode");
@@ -208,10 +294,18 @@ content = replaceRequired(content,
   "Gold account currency validation");
 write("content.js", content);
 
+// Rebrand visible runtime copy in all supported locales, including mixed-case legacy labels.
+// Keep broker names, service URLs, protocol identifiers, and internal storage keys unchanged.
+for (const name of ["content.js", "dashboard.html", "dashboard.js", "i18n.js", "i18n-bundled.js", "vpn-required.html", "vpn-required.js"]) {
+  let ui = read(name);
+  ui = ui.replace(/Pocket\s*TRADE\s*ROBOT/gi, "SENSEI");
+  write(name, ui);
+}
+
 const manifest = JSON.parse(read("manifest.json"));
 delete manifest.update_url;
 delete manifest.key;
-manifest.version = "2.2.32";
+manifest.version = "2.2.34";
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";
 manifest.description = "SENSEI terminal for Pocket Option";
@@ -227,10 +321,14 @@ write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 
 // Keep the package's manifest, page bridge, content script and service worker
 // on one monotonic build so Android browsers do not treat it as a downgrade.
-for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js"]) {
-  let source = read(name).replaceAll("2.1.3", "2.2.32");
-  source = source.replaceAll("2.2.32-account-stake-guard-20261212", "2.2.32-gold-real-mode-20261226");
-  source = source.replaceAll("2.2.32-account-stake-guard", "2.2.32-gold-real-mode-20261226");
+const SENSEI_BUILD_ID = "2.2.34-signal-delivery-ack-20261228";
+for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.js"]) {
+  let source = read(name);
+  source = source.replaceAll("2.1.3-account-stake-guard-20261212", SENSEI_BUILD_ID);
+  source = source.replaceAll("2.2.34-account-stake-guard-20261212", SENSEI_BUILD_ID);
+  source = source.replaceAll("2.2.33-sensei-execution-buildsync-20261226", SENSEI_BUILD_ID);
+  source = source.replaceAll("2.2.32-account-stake-guard-20261212", SENSEI_BUILD_ID);
+  source = source.replaceAll("2.2.32-account-stake-guard", SENSEI_BUILD_ID);
   write(name, source);
 }
 
@@ -251,7 +349,7 @@ if (remaining.length) throw new Error("Vendor network host remains in runtime fi
 
 const status = [
   "SENSEI ORIGINAL EXTENSION PORT — TEST BUILD",
-  "Original supplied MV3 source and UI preserved; server network profile redirected to SENSEI.",
+  "SENSEI-branded runtime UI; original trading and broker safeguards retained.",
   "SENSEI API: " + apiBase,
   "Signal WebSocket: " + wsBase,
   "Third-party cache bridge disabled; market data must use the Pocket Option page bridge until a SENSEI candle service is implemented.",
@@ -259,9 +357,9 @@ const status = [
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
   "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
   "Automated execution is enabled for Premium DEMO, GOLD, and REAL accounts after server-issued one-time permits, exact Pocket UID matching, and active account-mode consistency checks.",
-  "Build version: 2.2.32; account mode is inferred from explicit Pocket account metadata, never from a balance amount alone.",
+  "Build version: 2.2.34; account mode is inferred from explicit Pocket account metadata, never from a balance amount alone.",
   "This archive is for integration testing only, not public distribution.",
-  "Original legal/disclosure copy remains in the UI and requires review/replacement before redistribution."
+  "Legal, risk, and affiliate disclosures are retained and displayed under the SENSEI brand."
 ].join("\n") + "\n";
 fs.writeFileSync(path.join(root, "SENSEI_PORT_STATUS.txt"), status);
 console.log("Patched original extension. API=" + apiBase + " files=" + fs.readdirSync(root).length);

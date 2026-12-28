@@ -5,6 +5,7 @@ import {
   hasPremiumDevicePair,
   isValidPremiumIdentity,
   normalizeTradeAccountMode,
+  requiresRealTradingEntitlement,
 } from "../worker/src/license";
 
 describe("SENSEI Premium device binding", () => {
@@ -42,6 +43,13 @@ describe("SENSEI Premium device binding", () => {
     expect(buildSenseiEntitlement(false).features.realTrading).toBe(false);
     expect(buildSenseiEntitlement(true).features.realTrading).toBe(true);
     expect(buildSenseiEntitlement(true).features.remoteControl).toBe(false);
+  });
+
+  it("requires the real-trading entitlement only for REAL, never for GOLD", () => {
+    expect(requiresRealTradingEntitlement("DEMO")).toBe(false);
+    expect(requiresRealTradingEntitlement("GOLD")).toBe(false);
+    expect(requiresRealTradingEntitlement("REAL")).toBe(true);
+    expect(requiresRealTradingEntitlement("gold")).toBe(false);
   });
 
   it("keeps DEMO, GOLD, and REAL distinct and rejects mode spoofing", () => {

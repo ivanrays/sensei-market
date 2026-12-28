@@ -21,9 +21,8 @@ jobs:
           node-version: 20
       - name: Download exact supplied source archive
         run: |
-          curl --fail --location --retry 3 \
-            https://raw.githubusercontent.com/ivanrays/sensei-ai-ultimate/main/robot-source.zip \
-            --output /tmp/robot-source.zip
+          git clone --depth 1 https://github.com/ivanrays/sensei-ai-ultimate.git /tmp/sensei-ai-ultimate
+          cp /tmp/sensei-ai-ultimate/robot-source.zip /tmp/robot-source.zip
           mkdir source
           unzip -q /tmp/robot-source.zip -d source
           test -f source/manifest.json

@@ -30,3 +30,29 @@ describe("SENSEI broker execution identity guard", () => {
     expect(builder).toContain("(activeMode && activeMode !== permittedMode)");
   });
 });
+
+
+describe("SENSEI unresolved order and signal delivery diagnostics", () => {
+  const builder = readFileSync(resolve(process.cwd(), "scripts/build-original-extension.mjs"), "utf8");
+
+  it("exports active and settlement-pending local order slots without clearing safety locks", () => {
+    expect(builder).toContain("activeTradeSlots: [...autoRuntime.activeTrades.entries()]");
+    expect(builder).toContain("settlementPendingSlots: [...autoRuntime.settlementPendingTrades.entries()]");
+    expect(builder).toContain("unconfirmed: item?.unconfirmed === true");
+    expect(builder).toContain("brokerOpenSnapshot:");
+    expect(builder).toContain("inFlightAssets: [...autoRuntime.inFlightAssets]");
+  });
+
+  it("reports background signal delivery attempts, acknowledgements and failures", () => {
+    expect(builder).toContain("clientSignalDeliveryAttempts");
+    expect(builder).toContain("clientSignalDeliveryAcks");
+    expect(builder).toContain("clientSignalDeliveryFailures");
+    expect(builder).toContain("lastClientSignalDeliveryError");
+    expect(builder).toContain("compact signal and unresolved-slot diagnostics");
+  });
+
+  it("does not automatically release ambiguous broker submissions", () => {
+    expect(builder).not.toContain("settlementPendingTrades.clear()");
+    expect(builder).not.toContain("autoRuntime.settlementPendingTrades.delete(requestId)");
+  });
+});

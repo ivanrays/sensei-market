@@ -56,3 +56,22 @@ describe("SENSEI unresolved order and signal delivery diagnostics", () => {
     expect(builder).not.toContain("autoRuntime.settlementPendingTrades.delete(requestId)");
   });
 });
+
+
+describe("SENSEI expired settlement slot safety", () => {
+  const builder = readFileSync(resolve(process.cwd(), "scripts/build-original-extension.mjs"), "utf8");
+
+  it("releases only the global concurrency slot after expiry and a newer empty broker snapshot", () => {
+    expect(builder).toContain("brokerSnapshotAt >= releaseAt");
+    expect(builder).toContain("if (exactMatch || fuzzyMatch || !snapshotAfterExpiry) localSlotCount += 1");
+    expect(builder).toContain("return localSlotCount + unmatchedBroker");
+    expect(builder).toContain("asset and recovery branch");
+  });
+
+  it("keeps ambiguous settlement records and broker matches counted", () => {
+    expect(builder).toContain("settlementEntries = [...autoRuntime.settlementPendingTrades.entries()]");
+    expect(builder).toContain("if (exactMatch || fuzzyMatch || !snapshotAfterExpiry)");
+    expect(builder).toContain("activeTradeClosedDealMatchScore(deal, item)");
+    expect(builder).not.toContain("settlementPendingTrades.clear()");
+  });
+});

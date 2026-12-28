@@ -247,6 +247,56 @@ background = background.replaceAll("'wss://ws.pockettraderobot.online/ws/v1/sign
 write("background.js", background);
 
 let content = read("content.js");
+const slotFunctionStart = content.indexOf("  function openRobotTradeSlotCount(");
+const slotFunctionEnd = content.indexOf("\n  function autoTradeSlotState(", slotFunctionStart);
+if (slotFunctionStart < 0 || slotFunctionEnd <= slotFunctionStart) {
+  throw new Error("Source contract changed; cannot safely patch: expired settlement slot reconciliation");
+}
+const originalSlotFunction = content.slice(slotFunctionStart, slotFunctionEnd);
+const reconciledSlotFunction = `  function openRobotTradeSlotCount(auto = settings.autoTrade || {}) {
+    const brokerOpenDeals = mergedRobotOpenDeals(auto);
+    const activeEntries = [...autoRuntime.activeTrades.entries()];
+    const settlementEntries = [...autoRuntime.settlementPendingTrades.entries()];
+    const localEntries = [...activeEntries, ...settlementEntries];
+    const localKeys = new Set();
+    for (const [requestId, item] of localEntries) {
+      const requestKey = meaningfulAutoRequestId(requestId || item?.requestId);
+      const dealKey = String(item?.dealId || '').trim();
+      if (requestKey) localKeys.add('request:' + requestKey);
+      if (dealKey) localKeys.add('deal:' + dealKey);
+    }
+
+    // A settlement lock remains attached to its asset and recovery branch, but
+    // it must not occupy a global simultaneous-trade slot forever. Release only
+    // the global slot after the expected expiry AND a newer authoritative broker
+    // open-deal snapshot confirms that no matching deal remains open.
+    const brokerSnapshotAt = Date.parse(latestState?.trades?.lastOpenSnapshotAt || '');
+    let localSlotCount = activeEntries.length;
+    for (const [requestId, item] of settlementEntries) {
+      const requestKey = meaningfulAutoRequestId(requestId || item?.requestId);
+      const dealKey = String(item?.dealId || '').trim();
+      const exactMatch = brokerOpenDeals.some((deal) => {
+        const dealRequestId = meaningfulAutoRequestId(deal?.requestId);
+        const brokerDealId = String(deal?.id || deal?.dealId || '').trim();
+        return (requestKey && dealRequestId === requestKey) || (dealKey && brokerDealId === dealKey);
+      });
+      const fuzzyMatch = !exactMatch && brokerOpenDeals.some((deal) => activeTradeClosedDealMatchScore(deal, item) != null);
+      const releaseAt = Number(item?.releaseAt || 0);
+      const snapshotAfterExpiry = releaseAt > 0 && Number.isFinite(brokerSnapshotAt) && brokerSnapshotAt >= releaseAt;
+      if (exactMatch || fuzzyMatch || !snapshotAfterExpiry) localSlotCount += 1;
+    }
+
+    let unmatchedBroker = 0;
+    for (const deal of brokerOpenDeals) {
+      const requestId = meaningfulAutoRequestId(deal?.requestId);
+      const dealId = String(deal?.id || deal?.dealId || '').trim();
+      const exact = (requestId && localKeys.has('request:' + requestId)) || (dealId && localKeys.has('deal:' + dealId));
+      const fuzzy = !exact && localEntries.some(([, item]) => activeTradeClosedDealMatchScore(deal, item) != null);
+      if (!exact && !fuzzy) unmatchedBroker += 1;
+    }
+    return localSlotCount + unmatchedBroker;
+  }`;
+content = replaceRequired(content, originalSlotFunction, reconciledSlotFunction, "expired settlement slot reconciliation");
 content = replaceRequired(content,
   "    // The official transport runs in the service worker and previously bypassed",
   "    if (accountMode === 'GOLD') throw new Error('Счёт GOLD требует подтверждённого WebSocket терминала Pocket Option; официальный DEMO/REAL транспорт для GOLD не используется.');\n\n    // The official transport runs in the service worker and previously bypassed",
@@ -486,7 +536,7 @@ const manifest = JSON.parse(read("manifest.json"));
 manifest.web_accessible_resources = (manifest.web_accessible_resources || []).map(group => ({ ...group, resources: (group.resources || []).filter(name => name !== "remote-control-card.png") }));
 delete manifest.update_url;
 delete manifest.key;
-manifest.version = "2.2.39";
+manifest.version = "2.2.40";
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";
 manifest.description = "SENSEI terminal for Pocket Option";
@@ -502,7 +552,7 @@ write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 
 // Keep the package's manifest, page bridge, content script and service worker
 // on one monotonic build so Android browsers do not treat it as a downgrade.
-const SENSEI_BUILD_ID = "2.2.39-sensei-order-reconciliation-diagnostics-20261228";
+const SENSEI_BUILD_ID = "2.2.40-sensei-expired-slot-reconciliation-20261228";
 for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.js"]) {
   let source = read(name);
   source = source.replaceAll("2.1.3-account-stake-guard-20261212", SENSEI_BUILD_ID);
@@ -538,7 +588,7 @@ const status = [
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
   "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
   "Automated execution is enabled for Premium DEMO, GOLD, and REAL accounts after server-issued one-time permits, exact Pocket UID matching, and active account-mode consistency checks.",
-  "Build version: 2.2.39; GOLD wallet code G is accepted only as the broker-specific Gold wallet currency; account mode remains separately verified. Order reconciliation and signal delivery diagnostics are expanded.",
+  "Build version: 2.2.40; expired settlement slots release global concurrency only after a fresh broker open-deal snapshot confirms no matching open deal; asset and recovery locks remain. Signal delivery diagnostics are retained.",
   "This archive is for integration testing only, not public distribution.",
   "Legal, risk, and affiliate disclosures are retained and displayed under the SENSEI brand."
 ].join("\n") + "\n";

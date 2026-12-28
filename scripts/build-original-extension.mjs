@@ -338,9 +338,12 @@ dashboard = replaceRequired(dashboard,
     "    `Подтверждений вкладки: ${diagnosticText(diagnostic.state?.backgroundSignalDelivery?.clientSignalDeliveryAcks, '0')}`,",
     "    `Ошибок доставки во вкладку: ${diagnosticText(diagnostic.state?.backgroundSignalDelivery?.clientSignalDeliveryFailures, '0')}`,",
     "    `Последняя ошибка доставки: ${diagnosticText(diagnostic.state?.backgroundSignalDelivery?.lastClientSignalDeliveryError)}`,",
+    "    `Ответ вкладки на последний сигнал: ${diagnosticText(diagnostic.state?.backgroundSignalDelivery?.lastClientSignalDeliveryResponse)}`",
     "    `Активных локальных заявок: ${diagnosticText(diagnostic.state?.autoExecutionDiagnostics?.activeTradeSlots?.length, '0')}`,",
     "    `Заявок в ожидании сверки: ${diagnosticText(diagnostic.state?.autoExecutionDiagnostics?.settlementPendingSlots?.length, '0')}`,",
     "    `Активов в процессе исполнения: ${diagnosticText(diagnostic.state?.autoExecutionDiagnostics?.inFlightAssets?.length, '0')}`,"
+    "    `Результат последней заявки: ${diagnosticText(diagnostic.tradeTelemetry?.lastTradeResult?.status)}`",
+    "    `Ошибка последней заявки: ${diagnosticText(diagnostic.tradeTelemetry?.lastTradeResult?.error)}`"
   ].join(String.fromCharCode(10)),
   "compact signal and unresolved-slot diagnostics");
 write("dashboard.js", dashboard);

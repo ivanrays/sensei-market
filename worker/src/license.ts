@@ -90,3 +90,9 @@ export function normalizeTradeAccountMode(accountMode: unknown, isDemo: unknown)
   if (demoFlag === null || demoFlag !== (mode === "DEMO")) return null;
   return mode;
 }
+
+
+/** GOLD is a separate broker wallet; only REAL requires the real-account entitlement. */
+export function requiresRealTradingEntitlement(accountMode: unknown): boolean {
+  return String(accountMode ?? "").trim().toUpperCase() === "REAL";
+}

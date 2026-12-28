@@ -248,6 +248,14 @@ write("background.js", background);
 
 let content = read("content.js");
 content = replaceRequired(content,
+  "payload: { requestId: signalId, source: 'autotrade', asset, strategyId, action, amount, duration, period: executionPeriod, analysisPeriod: executionPeriod, accountMode:",
+  "payload: { requestId: signalId, executionDeadlineMs: executionSignal?.executionDeadlineMs ?? null, source: 'autotrade', asset, strategyId, action, amount, duration, period: executionPeriod, analysisPeriod: executionPeriod, accountMode:",
+  "bounded server signal deadline on permit request");
+content = replaceRequired(content,
+  "        executionTicket: permission.executionTicket,\n        asset,",
+  "        executionTicket: permission.executionTicket,\n        executionDeadlineMs: executionSignal?.executionDeadlineMs ?? null,\n        asset,",
+  "bounded server signal deadline on broker execution");
+content = replaceRequired(content,
   `          case 'PO_GET_DIAGNOSTICS':
             sendResponse({
               ok: true,
@@ -434,7 +442,7 @@ const manifest = JSON.parse(read("manifest.json"));
 manifest.web_accessible_resources = (manifest.web_accessible_resources || []).map(group => ({ ...group, resources: (group.resources || []).filter(name => name !== "remote-control-card.png") }));
 delete manifest.update_url;
 delete manifest.key;
-manifest.version = "2.2.36";
+manifest.version = "2.2.37";
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";
 manifest.description = "SENSEI terminal for Pocket Option";
@@ -450,7 +458,7 @@ write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 
 // Keep the package's manifest, page bridge, content script and service worker
 // on one monotonic build so Android browsers do not treat it as a downgrade.
-const SENSEI_BUILD_ID = "2.2.36-sensei-uid-permit-20261228";
+const SENSEI_BUILD_ID = "2.2.37-sensei-signal-deadline-uid-permit-20261228";
 for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.js"]) {
   let source = read(name);
   source = source.replaceAll("2.1.3-account-stake-guard-20261212", SENSEI_BUILD_ID);
@@ -486,7 +494,7 @@ const status = [
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
   "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
   "Automated execution is enabled for Premium DEMO, GOLD, and REAL accounts after server-issued one-time permits, exact Pocket UID matching, and active account-mode consistency checks.",
-  "Build version: 2.2.36; GOLD wallet code G is accepted only as the broker-specific Gold wallet currency; account mode remains separately verified.",
+  "Build version: 2.2.37; GOLD wallet code G is accepted only as the broker-specific Gold wallet currency; account mode remains separately verified.",
   "This archive is for integration testing only, not public distribution.",
   "Legal, risk, and affiliate disclosures are retained and displayed under the SENSEI brand."
 ].join("\n") + "\n";

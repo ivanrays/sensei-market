@@ -319,7 +319,7 @@ dashboardHtml = replaceRequired(dashboardHtml,
   "dashboard primary SENSEI brand");
 dashboardHtml = replaceRequired(dashboardHtml,
   '<div class="miniBrand"><i></i> Pocket <em>TRADE ROBOT</em></div>',
-  '<div class="miniBrand"><i></i> SENSEI',
+  '<div class="miniBrand"><i></i> SENSEI</div>',
   "dashboard compact SENSEI brand");
 dashboardHtml = replaceRequired(dashboardHtml,
   '<div class="remoteHeroMedia"><img src="remote-control-card.png" alt="Remote Control preview"><div class="remoteHeroMediaBadge"><span>PHONE</span><b>→</b><span>PC</span></div></div>',

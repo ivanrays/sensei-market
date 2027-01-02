@@ -247,6 +247,14 @@ background = background.replaceAll("'wss://ws.pockettraderobot.online/ws/v1/sign
 write("background.js", background);
 
 let content = read("content.js");
+content = replaceRequired(content,
+  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\\n    const id = String(strategyId || '').trim();",
+  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\\n    const id = String(strategyId || '').trim();\\n    if (id === 'custom-sensei-otc-sma-stoch') return 5;",
+  "SENSEI OTC strategy fixed 5s entry period");
+content = replaceRequired(content,
+  "  function effectiveProfileExpirationForAuto(auto, signal = null, asset = null) {\\n    const strategyId = primaryStrategyIdFromAuto(auto, signal);",
+  "  function effectiveProfileExpirationForAuto(auto, signal = null, asset = null) {\\n    const strategyId = primaryStrategyIdFromAuto(auto, signal);\\n    if (strategyId === 'custom-sensei-otc-sma-stoch') return 5;",
+  "SENSEI OTC strategy fixed 5s execution expiry");
 const slotFunctionStart = content.indexOf("  function openRobotTradeSlotCount(");
 const slotFunctionEnd = content.indexOf("\n  function autoTradeSlotState(", slotFunctionStart);
 if (slotFunctionStart < 0 || slotFunctionEnd <= slotFunctionStart) {
@@ -379,6 +387,10 @@ write("content.js", content);
 // Surface signal delivery and unresolved broker-confirmation locks in the compact
 // diagnostic header, so a phone-only user does not need to inspect the large JSON.
 let dashboard = read("dashboard.js");
+dashboard = replaceRequired(dashboard,
+  "function autoStrategyExecutionProfile(strategyId, auto = settings.autoTrade || {}) {\\n  const id = String(strategyId || '').trim();",
+  "function autoStrategyExecutionProfile(strategyId, auto = settings.autoTrade || {}) {\\n  const id = String(strategyId || '').trim();\\n  if (id === 'custom-sensei-otc-sma-stoch') return { strategyId: id, custom: true, period: 5, duration: 5, candleOffset: -1, candleMode: 'closed', cooldown: 0 };",
+  "SENSEI OTC strategy mobile profile 15s trend/5s entry and expiry");
 dashboard = replaceRequired(dashboard,
   "    `Получено сигналов клиентом: ${diagnosticText(diagnostic.state?.autoExecutionDiagnostics?.decisions?.received, '0')}`,",
   [
@@ -586,7 +598,7 @@ const status = [
   "Third-party cache bridge disabled; market data must use the Pocket Option page bridge until a SENSEI candle service is implemented.",
   "SENSEI strategy WebSocket adapter processes original-client market_snapshot packets and returns correlated engine_status/signal messages.",
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
-  "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
+  "SENSEI OTC SMA100/Stochastic has a native server evaluator: 15s SMA100 trend, 5s Stochastic 14,3,3 trigger, fixed 5s expiry; unsupported custom engines remain disabled.",
   "Automated execution is enabled for Premium DEMO, GOLD, and REAL accounts after server-issued one-time permits, exact Pocket UID matching, and active account-mode consistency checks.",
   "Build version: 2.2.40; expired settlement slots release global concurrency only after a fresh broker open-deal snapshot confirms no matching open deal; asset and recovery locks remain. Signal delivery diagnostics are retained.",
   "This archive is for integration testing only, not public distribution.",

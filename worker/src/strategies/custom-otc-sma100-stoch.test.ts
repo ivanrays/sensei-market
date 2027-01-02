@@ -22,7 +22,7 @@ describe("SENSEI OTC SMA100/Stochastic 15s/5s", () => {
     const trend = Array.from({ length: 110 }, (_, i) => candle("EURUSD_otc", "15s", trendStart + i * 15_000, 1.1 + i * 0.0001));
     const result = evaluateOtcSma100Stoch15x5("EURUSD_otc", entry, trend, base + 300_000);
     expect(result.direction).toBe("WAIT");
-    expect(result.reasons).toContain("STALE_MULTI_TIMEFRAME_DATA");
+    expect(result.reasons).toContain("STALE_OR_FUTURE_MULTI_TIMEFRAME_DATA");
   });
 
   it("emits CALL on an upward 20 cross with a rising SMA100 trend", () => {

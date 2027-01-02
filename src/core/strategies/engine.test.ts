@@ -19,7 +19,7 @@ function trendCandles(up: boolean): Candle[] {
 function entryCandles(crossUp: boolean): Candle[] {
   return Array.from({ length: 18 }, (_, index) => {
     const isLast = index === 17;
-    const close = crossUp ? (isLast ? 109.5 : 100.5) : (isLast ? 100.5 : 109.5);
+    const close = crossUp ? (isLast ? 106.5 : 100.5) : (isLast ? 103.5 : 109.5);
     return candle("5s", ENTRY_END - (17 - index) * 5_000, close, 100, 110);
   });
 }

@@ -86,14 +86,28 @@ if (!server.includes("const bases = [API_BASE];")) {
     "const bases = [API_BASE];",
     "API fallback list");
 }
-server = replaceRequired(server,
-  "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === 'ws.pockettraderobot.online') {",
-  "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === '" + apiHost + "') {",
-  "WebSocket host allowlist");
-server = replaceRequired(server,
-  "if (!rawWs.startsWith('wss://ws.pockettraderobot.online/')) throw new Error('Недопустимый адрес WebSocket');",
-  "if (!rawWs.startsWith('wss://" + apiHost + "/')) throw new Error('Недопустимый адрес WebSocket');",
-  "WebSocket ticket validation");
+{
+  const hostGuardTarget = "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === '" + apiHost + "') {";
+  const hostGuardSources = [
+    "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === 'ws.pockettraderobot.online') {",
+    "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === 'sensei-market.ivanrayspocket.workers.dev') {"
+  ];
+  if (!server.includes(hostGuardTarget)) {
+    const source = hostGuardSources.find((candidate) => server.includes(candidate));
+    if (!source) throw new Error("Cannot verify WebSocket host allowlist; refusing to rewrite unknown source.");
+    server = server.replace(source, hostGuardTarget);
+  }
+  const ticketGuardTarget = "if (!rawWs.startsWith('wss://" + apiHost + "/')) throw new Error('Недопустимый адрес WebSocket');";
+  const ticketGuardSources = [
+    "if (!rawWs.startsWith('wss://ws.pockettraderobot.online/')) throw new Error('Недопустимый адрес WebSocket');",
+    "if (!rawWs.startsWith('wss://sensei-market.ivanrayspocket.workers.dev/')) throw new Error('Недопустимый адрес WebSocket');"
+  ];
+  if (!server.includes(ticketGuardTarget)) {
+    const source = ticketGuardSources.find((candidate) => server.includes(candidate));
+    if (!source) throw new Error("Cannot verify WebSocket ticket origin guard; refusing to rewrite unknown source.");
+    server = server.replace(source, ticketGuardTarget);
+  }
+}
 server = replaceRequired(server,
   "const REMOTE_CONTROL_URL = 'https://remote.pockettraderobot.online';\nconst REMOTE_API_BASE = 'https://remote.pockettraderobot.online';",
   "const REMOTE_CONTROL_URL = API_BASE;\nconst REMOTE_API_BASE = API_BASE;",

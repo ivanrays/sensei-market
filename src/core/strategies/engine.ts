@@ -120,8 +120,8 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
     const kPrevious = smoothK[smoothK.length - 2];
     const kCurrent = smoothK[smoothK.length - 1];
     const dCurrent = dValues[dValues.length - 1];
-    const buyCross = kPrevious <= 20 && kCurrent > 20 && kCurrent > dCurrent;
-    const sellCross = kPrevious >= 80 && kCurrent < 80 && kCurrent < dCurrent;
+    const buyCross = kPrevious <= 20 && kCurrent > 20 && kCurrent <= 30 && kCurrent > dCurrent;
+    const sellCross = kPrevious >= 80 && kCurrent < 80 && kCurrent >= 70 && kCurrent < dCurrent;
     const direction = bullishTrend && buyCross ? "CALL" : bearishTrend && sellCross ? "PUT" : "WAIT";
     const reasons = [
       `15s SMA100: ${smaNow.toPrecision(7)}; наклон: ${smaNow > smaPrevious ? "вверх" : smaNow < smaPrevious ? "вниз" : "ровный"}`,

@@ -12,7 +12,7 @@ function candle(timeframe: "5s" | "15s", timestamp: number, close: number, low =
 function trendCandles(up: boolean): Candle[] {
   return Array.from({ length: 101 }, (_, index) => {
     const close = up ? 100 + index : 200 - index;
-    return candle("15s", ENTRY_END - 5_000 - (100 - index) * 15_000, close);
+    return candle("15s", ENTRY_END - 15_000 - (100 - index) * 15_000, close);
   });
 }
 

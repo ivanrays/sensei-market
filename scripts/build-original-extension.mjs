@@ -248,12 +248,12 @@ write("background.js", background);
 
 let content = read("content.js");
 content = replaceRequired(content,
-  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\\n    const id = String(strategyId || '').trim();",
-  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\\n    const id = String(strategyId || '').trim();\\n    if (id === 'custom-sensei-otc-sma-stoch') return 5;",
+  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();",
+  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();\n    if (id === 'custom-sensei-otc-sma-stoch') return 5;",
   "SENSEI OTC strategy fixed 5s entry period");
 content = replaceRequired(content,
-  "  function effectiveProfileExpirationForAuto(auto, signal = null, asset = null) {\\n    const strategyId = primaryStrategyIdFromAuto(auto, signal);",
-  "  function effectiveProfileExpirationForAuto(auto, signal = null, asset = null) {\\n    const strategyId = primaryStrategyIdFromAuto(auto, signal);\\n    if (strategyId === 'custom-sensei-otc-sma-stoch') return 5;",
+  "  function effectiveProfileExpirationForAuto(auto, signal = null, asset = null) {\n    const strategyId = primaryStrategyIdFromAuto(auto, signal);",
+  "  function effectiveProfileExpirationForAuto(auto, signal = null, asset = null) {\n    const strategyId = primaryStrategyIdFromAuto(auto, signal);\n    if (strategyId === 'custom-sensei-otc-sma-stoch') return 5;",
   "SENSEI OTC strategy fixed 5s execution expiry");
 const slotFunctionStart = content.indexOf("  function openRobotTradeSlotCount(");
 const slotFunctionEnd = content.indexOf("\n  function autoTradeSlotState(", slotFunctionStart);

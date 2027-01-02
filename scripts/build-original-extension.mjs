@@ -125,8 +125,14 @@ bridge = bridge.replaceAll("api.pockettraderobot.online", apiHost);
 if (!bridge.includes("/api/v1/trading/consume")) {
   throw new Error("Source contract changed; MAIN-world execution consume endpoint not found");
 }
+const legacyAccountGuard = "    if (state.account.isDemo == null) throw new Error('Не удалось определить режим счёта DEMO/REAL. Переключите счёт в терминале и подключитесь повторно.');";
+const senseiAccountGuard = "    const permittedMode = String(permit.accountMode || '').toUpperCase();";
+if (!bridge.includes(legacyAccountGuard) && !bridge.includes(senseiAccountGuard)) {
+  const context = bridge.split(String.fromCharCode(10)).filter((line) => /permit|accountMode|isDemo|pocketUid|account\.uid/.test(line)).slice(0, 30).join(" | ");
+  throw new Error("Cannot verify source account guard; refusing to replace it blindly. Context: " + (context || "no account guard markers"));
+}
 bridge = replaceRequired(bridge,
-  "    if (state.account.isDemo == null) throw new Error('Не удалось определить режим счёта DEMO/REAL. Переключите счёт в терминале и подключитесь повторно.');",
+  legacyAccountGuard,
   "    const permittedMode = String(permit.accountMode || '').toUpperCase();\n    const activeMode = String(state.account.accountMode || state.account.mode || '').toUpperCase();\n    const permittedDemo = permittedMode === 'DEMO';\n    if (!['DEMO', 'GOLD', 'REAL'].includes(permittedMode) || String(permit.pocketUid ?? '').trim() !== String(state.account.uid ?? '').trim() || permit.isDemo !== permittedDemo || state.account.isDemo !== permittedDemo || (activeMode && activeMode !== permittedMode)) throw new Error('SENSEI: режим или UID счёта изменился либо не совпадает с разрешением сервера. Сделка не отправлена.');",
   "account-bound DEMO/GOLD/REAL broker execution guard");
 // GOLD is a distinct Pocket account mode even though Pocket reports isDemo=0.

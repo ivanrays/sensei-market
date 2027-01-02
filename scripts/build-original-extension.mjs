@@ -39,7 +39,14 @@ write("content.js", senseiOtcProfile);
 // Keep the supplied original UI, dashboard, content UI and page bridge intact.
 // Only re-point network clients and disable third-party-only integrations.
 let server = read("server-client.js");
-server = replaceRequired(server, "const API_BASE = 'https://api.pockettraderobot.online';", "const API_BASE = '" + apiBase + "';", "API origin");
+{
+  const apiBasePattern = /const\\s+API_BASE\\s*=\\s*(['"])https:\\/\\/api\\.pockettraderobot\\.online(?:\\/[^'"]*)?\\1\\s*;/;
+  if (!apiBasePattern.test(server)) {
+    const context = server.split(String.fromCharCode(10)).filter((line) => /API_BASE/.test(line)).slice(0, 5).join(" | ");
+    throw new Error("Source contract changed; cannot safely patch API origin. Found: " + (context || "no API_BASE declaration"));
+  }
+  server = server.replace(apiBasePattern, "const API_BASE = '" + apiBase + "';");
+}
 server = replaceRequired(server, "const ADMIN_URL = 'https://admin.pockettraderobot.online';", "const ADMIN_URL = '" + apiBase + "';", "admin origin");
 server = replaceRequired(server, "const SUPPORT_URL = 'https://t.me/TradeRobotSoftwareSupport';", "const SUPPORT_URL = 'https://t.me/senseiwip';", "support URL");
 server = replaceRequired(server, "const PRIVACY_URL = 'https://api.pockettraderobot.online/privacy/pocket-trade-robot-pc';", "const PRIVACY_URL = 'https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy';", "privacy notice URL");

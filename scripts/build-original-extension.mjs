@@ -20,6 +20,22 @@ function replaceRequired(source, from, to, label) {
   return source.replace(from, to);
 }
 
+// Pin the dedicated SENSEI OTC engine to 5s entry/5s expiry on closed candles.
+let content = read("content.js");
+content = replaceRequired(content,
+  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\\n    const id = String(strategyId || '').trim();",
+  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\\n    const id = String(strategyId || '').trim();\\n    if (id === 'custom-sensei-otc-sma-stoch') return 5;",
+  "SENSEI OTC 5s entry profile");
+content = replaceRequired(content,
+  "    const strategyId = primaryStrategyIdFromAuto(auto, signal);\\n    if (isConstructorStrategy(strategyId)) {",
+  "    const strategyId = primaryStrategyIdFromAuto(auto, signal);\\n    if (strategyId === 'custom-sensei-otc-sma-stoch') return 5;\\n    if (isConstructorStrategy(strategyId)) {",
+  "SENSEI OTC 5s expiry profile");
+content = replaceRequired(content,
+  "  function strategyCandleOffsetForAuto(strategyId, auto = settings.autoTrade || {}) {\\n    const id = String(strategyId || '').trim();",
+  "  function strategyCandleOffsetForAuto(strategyId, auto = settings.autoTrade || {}) {\\n    const id = String(strategyId || '').trim();\\n    if (id === 'custom-sensei-otc-sma-stoch') return -1;",
+  "SENSEI OTC closed-candle profile");
+write("content.js", content);
+
 // Keep the supplied original UI, dashboard, content UI and page bridge intact.
 // Only re-point network clients and disable third-party-only integrations.
 let server = read("server-client.js");
@@ -553,7 +569,9 @@ const manifest = JSON.parse(read("manifest.json"));
 manifest.web_accessible_resources = (manifest.web_accessible_resources || []).map(group => ({ ...group, resources: (group.resources || []).filter(name => name !== "remote-control-card.png") }));
 delete manifest.update_url;
 delete manifest.key;
-manifest.version = "2.2.40";
+const sourceManifestVersion = String(manifest.version || "").trim();
+if (!/^\\d+\\.\\d+\\.\\d+$/.test(sourceManifestVersion)) throw new Error("Source manifest version is invalid; refusing to rewrite it.");
+manifest.version = sourceManifestVersion;
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";
 manifest.description = "SENSEI terminal for Pocket Option";
@@ -569,11 +587,11 @@ write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 
 // Keep the package's manifest, page bridge, content script and service worker
 // on one monotonic build so Android browsers do not treat it as a downgrade.
-const SENSEI_BUILD_ID = "2.2.40-sensei-expired-slot-reconciliation-20261228";
+const SENSEI_BUILD_ID = `${manifest.version}-sensei-otc-sma100-stoch-15-5-5-20270102`;
 for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.js"]) {
   let source = read(name);
   source = source.replaceAll("2.1.3-account-stake-guard-20261212", SENSEI_BUILD_ID);
-  source = source.replaceAll("2.2.34-account-stake-guard-20261212", SENSEI_BUILD_ID);
+  source = source.replaceAll("2.2.34-account-stake-guard-20261212", SENSEI_BUILD_ID);\n  source = source.replaceAll("2.2.46-gold-close-settlement-20261228", SENSEI_BUILD_ID);
   source = source.replaceAll("2.2.33-sensei-execution-buildsync-20261226", SENSEI_BUILD_ID);
   source = source.replaceAll("2.2.32-account-stake-guard-20261212", SENSEI_BUILD_ID);
   source = source.replaceAll("2.2.32-account-stake-guard", SENSEI_BUILD_ID);
@@ -605,7 +623,7 @@ const status = [
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
   "SENSEI OTC SMA100/Stochastic has a native server evaluator: 15s SMA100 trend, 5s Stochastic 14,3,3 trigger, fixed 5s expiry; unsupported custom engines remain disabled.",
   "Automated execution is enabled for Premium DEMO, GOLD, and REAL accounts after server-issued one-time permits, exact Pocket UID matching, and active account-mode consistency checks.",
-  "Build version: 2.2.40; expired settlement slots release global concurrency only after a fresh broker open-deal snapshot confirms no matching open deal; asset and recovery locks remain. Signal delivery diagnostics are retained.",
+  "Build version: " + manifest.version + "; expired settlement slots release global concurrency only after a fresh broker open-deal snapshot confirms no matching open deal; asset and recovery locks remain. Signal delivery diagnostics are retained.",
   "This archive is for integration testing only, not public distribution.",
   "Legal, risk, and affiliate disclosures are retained and displayed under the SENSEI brand."
 ].join("\n") + "\n";

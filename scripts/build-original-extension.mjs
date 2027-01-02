@@ -388,8 +388,8 @@ write("content.js", content);
 // diagnostic header, so a phone-only user does not need to inspect the large JSON.
 let dashboard = read("dashboard.js");
 dashboard = replaceRequired(dashboard,
-  "function autoStrategyExecutionProfile(strategyId, auto = settings.autoTrade || {}) {\\n  const id = String(strategyId || '').trim();",
-  "function autoStrategyExecutionProfile(strategyId, auto = settings.autoTrade || {}) {\\n  const id = String(strategyId || '').trim();\\n  if (id === 'custom-sensei-otc-sma-stoch') return { strategyId: id, custom: true, period: 5, duration: 5, candleOffset: -1, candleMode: 'closed', cooldown: 0 };",
+  "function autoStrategyExecutionProfile(strategyId, auto = settings.autoTrade || {}) {\n  const id = String(strategyId || '').trim();",
+  "function autoStrategyExecutionProfile(strategyId, auto = settings.autoTrade || {}) {\n  const id = String(strategyId || '').trim();\n  if (id === 'custom-sensei-otc-sma-stoch') return { strategyId: id, custom: true, period: 5, duration: 5, candleOffset: -1, candleMode: 'closed', cooldown: 0 };",
   "SENSEI OTC strategy mobile profile 15s trend/5s entry and expiry");
 dashboard = replaceRequired(dashboard,
   "    `Получено сигналов клиентом: ${diagnosticText(diagnostic.state?.autoExecutionDiagnostics?.decisions?.received, '0')}`,",

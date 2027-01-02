@@ -100,8 +100,11 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
     const trendCloses = trend.map((candle) => candle.close);
     const smaNow = trendCloses.slice(-100).reduce((sum, value) => sum + value, 0) / 100;
     const smaPrevious = trendCloses.slice(-101, -1).reduce((sum, value) => sum + value, 0) / 100;
-    const bullishTrend = latestTrend.close > smaNow && smaNow > smaPrevious;
-    const bearishTrend = latestTrend.close < smaNow && smaNow < smaPrevious;
+    const recentTrend = trendCloses.slice(-11);
+    const trendPath = recentTrend.slice(1).reduce((sum, value, index) => sum + Math.abs(value - recentTrend[index]), 0);
+    const trendEfficiency = trendPath > 0 ? Math.abs(recentTrend[recentTrend.length - 1] - recentTrend[0]) / trendPath : 0;
+    const bullishTrend = latestTrend.close > smaNow && smaNow > smaPrevious && trendEfficiency >= 0.25;
+    const bearishTrend = latestTrend.close < smaNow && smaNow < smaPrevious && trendEfficiency >= 0.25;
     const rawK: number[] = [];
     for (let i = 13; i < entry.length; i += 1) {
       const window = entry.slice(i - 13, i + 1);
@@ -125,7 +128,7 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
     const direction = bullishTrend && buyCross ? "CALL" : bearishTrend && sellCross ? "PUT" : "WAIT";
     const reasons = [
       `15s SMA100: ${smaNow.toPrecision(7)}; наклон: ${smaNow > smaPrevious ? "вверх" : smaNow < smaPrevious ? "вниз" : "ровный"}`,
-      `15s цена относительно SMA100: ${latestTrend.close > smaNow ? "выше" : latestTrend.close < smaNow ? "ниже" : "на линии"}`,
+      `15s цена относительно SMA100: ${latestTrend.close > smaNow ? "выше" : latestTrend.close < smaNow ? "ниже" : "на линии"}`,\n      `15s направленная эффективность за 10 свечей: ${(trendEfficiency * 100).toFixed(0)}% (минимум 25% для отсечения флэта)`,
       `5s Stochastic 14,3,3: K ${kPrevious.toFixed(1)} → ${kCurrent.toFixed(1)}, D ${dCurrent.toFixed(1)}`,
       buyCross ? "Подтверждено пересечение K вверх уровня 20." : sellCross ? "Подтверждено пересечение K вниз уровня 80." : "Нет нового подтверждённого пересечения порога Stochastic.",
       direction === "WAIT" ? "Направление не совпало с фильтром 15s или вход не подтверждён." : "Тренд и триггер входа совпали."

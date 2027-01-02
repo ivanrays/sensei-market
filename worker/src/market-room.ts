@@ -548,6 +548,26 @@ export class MarketRoom {
       && candle.high >= candle.low && candle.high >= Math.max(candle.open,candle.close)
       && candle.low <= Math.min(candle.open,candle.close));
     candles.sort((a, b) => a.timestamp - b.timestamp);
+    const rawContextCandlesValue = snapshot.contextCandles as Record<string, unknown> | unknown[] | undefined;
+    const rawContextCandles = Array.isArray(rawContextCandlesValue)
+      ? rawContextCandlesValue
+      : Array.isArray(rawContextCandlesValue?.["15s"]) ? rawContextCandlesValue["15s"] as unknown[] : [];
+    const contextCandles = rawContextCandles.slice(-250).map((raw) => {
+      const candle = raw as Record<string, unknown>;
+      const rawTime = candle.timestamp ?? candle.time ?? candle.t;
+      let timestamp = typeof rawTime === "string" && !/^\\d+(?:\\.\\d+)?$/.test(rawTime) ? Date.parse(rawTime) : Number(rawTime);
+      if (timestamp > 0 && timestamp < 1_000_000_000_000) timestamp *= 1000;
+      return {
+        symbol: asset, timeframe: "15s" as Timeframe, timestamp,
+        open: Number(candle.open ?? candle.o), high: Number(candle.high ?? candle.h),
+        low: Number(candle.low ?? candle.l), close: Number(candle.close ?? candle.c),
+        volume: Number(candle.volume ?? candle.v) || 0, tickCount: Number(candle.tickCount) || 0, isClosed: true
+      };
+    }).filter((candle) => Number.isFinite(candle.timestamp) && candle.timestamp > 0
+      && [candle.open,candle.high,candle.low,candle.close].every(Number.isFinite)
+      && candle.high >= candle.low && candle.high >= Math.max(candle.open,candle.close)
+      && candle.low <= Math.min(candle.open,candle.close));
+    contextCandles.sort((a, b) => a.timestamp - b.timestamp);
     const latestCandle = candles[candles.length - 1];
     const candleDurationMs = timeframe ? FRAME_MS[timeframe] : 60_000;
     const freshness = evaluateMarketFreshness(
@@ -567,7 +587,7 @@ export class MarketRoom {
           evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "UNSUPPORTED_TIMEFRAME" });
           continue;
         }
-        const result = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, now: effectiveNowMs });
+        const result = evaluateStrategy(strategyId, { symbol: asset, timeframe, candles, contextCandles, now: effectiveNowMs });
         evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough, reasons: result.reasons });
         const configuredDuration = Number((snapshot.strategyDurations as Record<string, unknown> | undefined)?.[strategyId]);
         const duration = Number.isFinite(configuredDuration) && configuredDuration > 0 ? Math.min(86_400, configuredDuration) : (result.suggestedExpirySeconds ?? state.duration);

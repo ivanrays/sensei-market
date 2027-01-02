@@ -67,7 +67,7 @@ let server = read("server-client.js");
 {
   const adminPattern = /const\s+ADMIN_URL\s*=\s*(['"])(https:\/\/[^'"]+)\1\s*;/;
   const match = server.match(adminPattern);
-  const allowedAdminHosts = new Set(["admin.pockettraderobot.online", "api.pockettraderobot.online", apiHost]);
+  const allowedAdminHosts = new Set(["admin.pockettraderobot.online", "api.pockettraderobot.online", "sensei-market.ivanrayspocket.workers.dev", apiHost]);
   if (!match || !allowedAdminHosts.has(new URL(match[2]).hostname.toLowerCase())) {
     const context = server.split(String.fromCharCode(10)).filter((line) => /ADMIN_URL/.test(line)).slice(0, 5).join(" | ");
     throw new Error("Source contract changed; cannot safely patch admin origin. Found: " + (context || "no ADMIN_URL declaration"));
@@ -193,10 +193,12 @@ bridge = replaceRequired(bridge,
   "    'auth', 'successauth', 'auth/success', 'successupdateBalance', 'updateAssets',",
   "    'auth', 'successauth', 'auth/success', 'successupdateBalance', 'successgold_update_balance', 'updateGoldOpenedDeals', 'updateGoldClosedDeals', 'updateAssets',",
   "Gold broker events");
-bridge = replaceRequired(bridge,
-  "    if (!['successupdateBalance', 'updateStream', 'chafor', 'updateHistoryNewFast', 'successopenOrder', 'failopenOrder', 'updateAssets'].includes(event)) return;",
-  "    if (!['successupdateBalance', 'successgold_update_balance', 'updateGoldOpenedDeals', 'updateGoldClosedDeals', 'updateStream', 'chafor', 'updateHistoryNewFast', 'successopenOrder', 'failopenOrder', 'updateAssets'].includes(event)) return;",
-  "Gold diagnostic event samples");
+{
+  const legacyGoldDiagnostic = "    if (!['successupdateBalance', 'updateStream', 'chafor', 'updateHistoryNewFast', 'successopenOrder', 'failopenOrder', 'updateAssets'].includes(event)) return;";
+  const senseiGoldDiagnostic = "    if (!['successupdateBalance', 'successgold_update_balance', 'updateGoldOpenedDeals', 'updateGoldClosedDeals', 'updateStream', 'chafor', 'updateHistoryNewFast', 'successopenOrder', 'failopenOrder', 'updateAssets'].includes(event)) return;";
+  if (bridge.includes(legacyGoldDiagnostic)) bridge = replaceRequired(bridge, legacyGoldDiagnostic, senseiGoldDiagnostic, "Gold diagnostic event samples");
+  else if (!bridge.includes(senseiGoldDiagnostic)) throw new Error("Cannot safely enable GOLD diagnostic events; expected known source guard not found.");
+}
 bridge = replaceRequired(bridge,
   "    if (event === 'successupdateBalance') {\n      const balance = extractBalance(payload);\n      const currency = accountEventCurrency(event, payload, meta);\n      if (meta) {\n        if (balance != null) {\n          meta.lastBalance = balance;\n          meta.lastBalanceAt = nowIso();\n        }\n        if (currency) meta.lastCurrency = currency;\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket) {\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n        if (currency) state.account.currency = normalizeCurrencyCode(currency) || currency;\n      }\n    }",
   "    if (event === 'successgold_update_balance') {\n      const balance = extractBalance(payload);\n      if (meta && balance != null) {\n        meta.lastBalance = balance;\n        meta.lastBalanceAt = nowIso();\n        meta.lastCurrency = 'G';\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket) {\n        state.account.mode = 'GOLD';\n        state.account.isDemo = false;\n        state.account.currency = 'G';\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n      }\n    }\n\n    if (event === 'successupdateBalance') {\n      const goldAccount = state.account.mode === 'GOLD'\n        || inferAccountMode(meta?.authPayload, meta?.url, meta?.lastCurrency) === 'GOLD';\n      const balance = extractBalance(payload);\n      const currency = accountEventCurrency(event, payload, meta);\n      // The generic wallet reports zero on the Gold cabinet. Do not overwrite\n      // successgold_update_balance with that unrelated zero.\n      if (meta && !goldAccount) {\n        if (balance != null) {\n          meta.lastBalance = balance;\n          meta.lastBalanceAt = nowIso();\n        }\n        if (currency) meta.lastCurrency = currency;\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket && !goldAccount) {\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n        if (currency) state.account.currency = normalizeCurrencyCode(currency) || currency;\n      }\n    }",

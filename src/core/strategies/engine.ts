@@ -2,6 +2,7 @@ import { atr, bollinger, ema, rsi } from "../market/indicators";
 import type { Candle, StrategyDefinition, StrategySignal, Timeframe } from "../market/types";
 
 export const STRATEGIES: StrategyDefinition[] = [
+  { id: "custom-sensei-otc-sma-stoch", name: "SENSEI Precision 15/5", category: "hybrid", supportedTimeframes: ["5s"], defaultExpirySeconds: [5], minimumCandles: 18 },
   { id: "ema-trend", name: "EMA Trend", category: "trend", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [15, 30, 60], minimumCandles: 22 },
   { id: "rsi-reversal", name: "RSI Reversal", category: "reversal", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [15, 30, 60], minimumCandles: 20 },
   { id: "bollinger-breakout", name: "Bollinger Breakout", category: "breakout", supportedTimeframes: ["5s", "15s", "1m", "3m", "5m", "15m"], defaultExpirySeconds: [30, 60, 180], minimumCandles: 25 },
@@ -33,6 +34,8 @@ export interface StrategyContext {
   symbol: string;
   timeframe: Timeframe;
   candles: Candle[];
+  /** Separate higher-timeframe candles used by multi-timeframe strategies. */
+  contextCandles?: Candle[];
   now?: number;
 }
 
@@ -81,6 +84,57 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
 
   if (!definition || !definition.supportedTimeframes.includes(context.timeframe)) {
     return signal(id, context, "WAIT", 0, ["Стратегия не поддерживает выбранный таймфрейм."], null);
+  }
+  if (id === "custom-sensei-otc-sma-stoch") {
+    const entry = candles;
+    const trend = (context.contextCandles ?? []).filter((candle) => candle.isClosed && candle.timeframe === "15s")
+      .sort((a, b) => a.timestamp - b.timestamp);
+    const latestEntry = entry[entry.length - 1];
+    const latestTrend = trend[trend.length - 1];
+    if (entry.length < 18) return signal(id, context, "WAIT", 0, ["Недостаточно закрытых 5s-свечей для Stochastic 14,3,3."], null);
+    if (trend.length < 101) return signal(id, context, "WAIT", 0, ["Недостаточно закрытых 15s-свечей: для SMA100 и проверки наклона нужно 101."], null);
+    if (!latestEntry || !latestTrend || latestTrend.timestamp > latestEntry.timestamp
+      || latestEntry.timestamp - latestTrend.timestamp > 30_000) {
+      return signal(id, context, "WAIT", 0, ["15s-контекст не синхронизирован со свечой входа 5s."], null);
+    }
+    const trendCloses = trend.map((candle) => candle.close);
+    const smaNow = trendCloses.slice(-100).reduce((sum, value) => sum + value, 0) / 100;
+    const smaPrevious = trendCloses.slice(-101, -1).reduce((sum, value) => sum + value, 0) / 100;
+    const recentTrend = trendCloses.slice(-11);
+    const trendPath = recentTrend.slice(1).reduce((sum, value, index) => sum + Math.abs(value - recentTrend[index]), 0);
+    const trendEfficiency = trendPath > 0 ? Math.abs(recentTrend[recentTrend.length - 1] - recentTrend[0]) / trendPath : 0;
+    const bullishTrend = latestTrend.close > smaNow && smaNow > smaPrevious && trendEfficiency >= 0.25;
+    const bearishTrend = latestTrend.close < smaNow && smaNow < smaPrevious && trendEfficiency >= 0.25;
+    const rawK: number[] = [];
+    for (let i = 13; i < entry.length; i += 1) {
+      const window = entry.slice(i - 13, i + 1);
+      const high = Math.max(...window.map((candle) => candle.high));
+      const low = Math.min(...window.map((candle) => candle.low));
+      if (high <= low) rawK.push(50);
+      else rawK.push(((entry[i].close - low) / (high - low)) * 100);
+    }
+    const smoothK: number[] = [];
+    for (let i = 2; i < rawK.length; i += 1) smoothK.push((rawK[i] + rawK[i - 1] + rawK[i - 2]) / 3);
+    const dValues: number[] = [];
+    for (let i = 2; i < smoothK.length; i += 1) dValues.push((smoothK[i] + smoothK[i - 1] + smoothK[i - 2]) / 3);
+    if (smoothK.length < 2 || dValues.length < 1) {
+      return signal(id, context, "WAIT", 0, ["Недостаточно истории для Stochastic 14,3,3."], null);
+    }
+    const kPrevious = smoothK[smoothK.length - 2];
+    const kCurrent = smoothK[smoothK.length - 1];
+    const dCurrent = dValues[dValues.length - 1];
+    const buyCross = kPrevious <= 20 && kCurrent > 20 && kCurrent <= 30 && kCurrent > dCurrent;
+    const sellCross = kPrevious >= 80 && kCurrent < 80 && kCurrent >= 70 && kCurrent < dCurrent;
+    const direction = bullishTrend && buyCross ? "CALL" : bearishTrend && sellCross ? "PUT" : "WAIT";
+    const reasons = [
+      `15s SMA100: ${smaNow.toPrecision(7)}; наклон: ${smaNow > smaPrevious ? "вверх" : smaNow < smaPrevious ? "вниз" : "ровный"}`,
+      `15s цена относительно SMA100: ${latestTrend.close > smaNow ? "выше" : latestTrend.close < smaNow ? "ниже" : "на линии"}`,
+      `15s направленная эффективность за 10 свечей: ${(trendEfficiency * 100).toFixed(0)}% (минимум 25% для отсечения флэта)`,
+      `5s Stochastic 14,3,3: K ${kPrevious.toFixed(1)} → ${kCurrent.toFixed(1)}, D ${dCurrent.toFixed(1)}`,
+      buyCross ? "Подтверждено пересечение K вверх уровня 20." : sellCross ? "Подтверждено пересечение K вниз уровня 80." : "Нет нового подтверждённого пересечения порога Stochastic.",
+      direction === "WAIT" ? "Направление не совпало с фильтром 15s или вход не подтверждён." : "Тренд и триггер входа совпали."
+    ];
+    return signal(id, context, direction, direction === "WAIT" ? 0 : 70, reasons, direction === "WAIT" ? null : 5);
   }
   if (candles.length < definition.minimumCandles) {
     return signal(id, context, "WAIT", 0, [`Недостаточно закрытых свечей: нужно ${definition.minimumCandles}, получено ${candles.length}.`], null);

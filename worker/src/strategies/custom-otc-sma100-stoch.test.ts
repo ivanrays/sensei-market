@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import type { Candle } from "../../../src/core/market/types";
+import { evaluateOtcSma100Stoch15x5 } from "./custom-otc-sma100-stoch";
+
+function candle(symbol: string, timeframe: "5s" | "15s", timestamp: number, price: number): Candle {
+  return { symbol, timeframe, timestamp, open: price, high: price + 0.0005, low: price - 0.0005, close: price, volume: 1, tickCount: 1, isClosed: true };
+}
+
+describe("SENSEI OTC SMA100/Stochastic 15s/5s", () => {
+  it("waits until both timeframes have enough closed candles", () => {
+    const entry = Array.from({ length: 19 }, (_, i) => candle("EURUSD_otc", "5s", 1_800_000_000_000 + i * 5_000, 1.1 + i * 0.0001));
+    const trend = Array.from({ length: 101 }, (_, i) => candle("EURUSD_otc", "15s", 1_800_000_000_000 + i * 15_000, 1.1 + i * 0.0001));
+    const result = evaluateOtcSma100Stoch15x5("EURUSD_otc", entry, trend, 1_800_000_200_000);
+    expect(result.direction).toBe("WAIT");
+    expect(result.reasons[0]).toContain("5s=19/20");
+  });
+
+  it("rejects stale multi-timeframe candles", () => {
+    const base = 1_800_000_000_000;
+    const entry = Array.from({ length: 30 }, (_, i) => candle("EURUSD_otc", "5s", base + i * 5_000, 1.1 + i * 0.0001));
+    const trend = Array.from({ length: 110 }, (_, i) => candle("EURUSD_otc", "15s", base + i * 15_000, 1.1 + i * 0.0001));
+    const result = evaluateOtcSma100Stoch15x5("EURUSD_otc", entry, trend, base + 300_000);
+    expect(result.direction).toBe("WAIT");
+    expect(result.reasons).toContain("STALE_MULTI_TIMEFRAME_DATA");
+  });
+});

@@ -21,7 +21,7 @@ function replaceRequired(source, from, to, label) {
 }
 
 function replaceKnownConstant(source, name, allowedValues, replacement, label) {
-  const pattern = new RegExp("const\\\\s+" + name + "\\\\s*=\\\\s*(['\\\"])(.*?)\\\\1\\\\s*;");
+  const pattern = new RegExp("const\\s+" + name + "\\s*=\\s*(['\"])(.*?)\\1\\s*;");
   const match = source.match(pattern);
   if (!match || !allowedValues.includes(match[2])) {
     const context = source.split(String.fromCharCode(10)).filter((line) => line.includes(name)).slice(0, 5).join(" | ");

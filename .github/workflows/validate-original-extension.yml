@@ -9,6 +9,7 @@ name: Validate original MV3 SENSEI port
 # Use literal checks for legacy dashboard brand markup.
 # Run package assertions through a quoted Node heredoc.
 # Print manifest and per-file syntax-check diagnostics for CI.
+# Validate the semantic version with literal dot separators.
 # Skip legacy dashboard fragments absent from SENSEI-branded source.
 # Ensure Pocket UID validation remains single-declaration and enforced.
 on:

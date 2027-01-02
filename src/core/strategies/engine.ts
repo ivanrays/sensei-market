@@ -128,7 +128,9 @@ export function evaluateStrategy(id: string, context: StrategyContext): Strategy
     const direction = bullishTrend && buyCross ? "CALL" : bearishTrend && sellCross ? "PUT" : "WAIT";
     const reasons = [
       `15s SMA100: ${smaNow.toPrecision(7)}; наклон: ${smaNow > smaPrevious ? "вверх" : smaNow < smaPrevious ? "вниз" : "ровный"}`,
-      `15s цена относительно SMA100: ${latestTrend.close > smaNow ? "выше" : latestTrend.close < smaNow ? "ниже" : "на линии"}`,\n      `15s направленная эффективность за 10 свечей: ${(trendEfficiency * 100).toFixed(0)}% (минимум 25% для отсечения флэта)`,\n      `5s Stochastic 14,3,3: K ${kPrevious.toFixed(1)} → ${kCurrent.toFixed(1)}, D ${dCurrent.toFixed(1)}`,
+      `15s цена относительно SMA100: ${latestTrend.close > smaNow ? "выше" : latestTrend.close < smaNow ? "ниже" : "на линии"}`,
+      `15s направленная эффективность за 10 свечей: ${(trendEfficiency * 100).toFixed(0)}% (минимум 25% для отсечения флэта)`,
+      `5s Stochastic 14,3,3: K ${kPrevious.toFixed(1)} → ${kCurrent.toFixed(1)}, D ${dCurrent.toFixed(1)}`,
       buyCross ? "Подтверждено пересечение K вверх уровня 20." : sellCross ? "Подтверждено пересечение K вниз уровня 80." : "Нет нового подтверждённого пересечения порога Stochastic.",
       direction === "WAIT" ? "Направление не совпало с фильтром 15s или вход не подтверждён." : "Тренд и триггер входа совпали."
     ];

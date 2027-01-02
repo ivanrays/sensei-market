@@ -273,12 +273,19 @@ background = replaceRequired(background,
         case 'PT_SIGNAL_SUBSCRIBE': {`,
   "signal delivery diagnostics message");
 
-background = replaceRequired(background,
-  `function isDemoBridgeState(state) {
+{
+  const modeHelper = "function accountModeBridgeState(state) {";
+  if (background.includes(modeHelper)) {
+    if (!background.includes("return accountModeBridgeState(state) === 'DEMO';") || !background.includes("['DEMO', 'GOLD', 'REAL']")) {
+      throw new Error("Existing background account-mode helper is incomplete; refusing to package.");
+    }
+  } else {
+    background = replaceRequired(background,
+      `function isDemoBridgeState(state) {
   const account = state?.account || {};
   return account.isDemo === true || String(account.mode || '').toUpperCase() === 'DEMO';
 }`,
-  `function accountModeBridgeState(state) {
+      `function accountModeBridgeState(state) {
   const mode = String(state?.account?.mode || '').trim().toUpperCase();
   if (['DEMO', 'GOLD', 'REAL'].includes(mode)) return mode;
   return state?.account?.isDemo === true ? 'DEMO' : null;
@@ -287,7 +294,9 @@ background = replaceRequired(background,
 function isDemoBridgeState(state) {
   return accountModeBridgeState(state) === 'DEMO';
 }`,
-  "background GOLD account-mode helper");
+      "background GOLD account-mode helper");
+  }
+}
 background = replaceRequired(background,
   "accountMode: isDemoBridgeState(bridgeState) ? 'DEMO' : 'REAL',",
   "accountMode: accountModeBridgeState(bridgeState) || 'UNKNOWN',",

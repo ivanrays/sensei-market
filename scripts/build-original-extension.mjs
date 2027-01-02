@@ -53,7 +53,7 @@ let server = read("server-client.js");
   server = server.replace(apiBasePattern, "const API_BASE = '" + apiBase + "';");
 }
 {
-  const adminPattern = /const\\s+ADMIN_URL\\s*=\\s*(['"])(https:\\/\\/[^'"]+)\\1\\s*;/;
+  const adminPattern = /const\s+ADMIN_URL\s*=\s*(['"])(https:\/\/[^'"]+)\1\s*;/;
   const match = server.match(adminPattern);
   const allowedAdminHosts = new Set(["admin.pockettraderobot.online", "api.pockettraderobot.online", apiHost]);
   if (!match || !allowedAdminHosts.has(new URL(match[2]).hostname.toLowerCase())) {

@@ -127,14 +127,16 @@ if (!bridge.includes("/api/v1/trading/consume")) {
 }
 const legacyAccountGuard = "    if (state.account.isDemo == null) throw new Error('Не удалось определить режим счёта DEMO/REAL. Переключите счёт в терминале и подключитесь повторно.');";
 const senseiAccountGuard = "    const permittedMode = String(permit.accountMode || '').toUpperCase();";
-if (!bridge.includes(legacyAccountGuard) && !bridge.includes(senseiAccountGuard)) {
-  const context = bridge.split(String.fromCharCode(10)).filter((line) => /permit|accountMode|isDemo|pocketUid|account\.uid/.test(line)).slice(0, 30).join(" | ");
-  throw new Error("Cannot verify source account guard; refusing to replace it blindly. Context: " + (context || "no account guard markers"));
+if (bridge.includes(senseiAccountGuard)) {
+  const requiredGuardMarkers = ["permit.pocketUid", "state.account.uid", "permit.isDemo", "state.account.isDemo", "'GOLD'", "'REAL'", "activeMode"];
+  const missingGuardMarkers = requiredGuardMarkers.filter((marker) => !bridge.includes(marker));
+  if (missingGuardMarkers.length) throw new Error("Existing SENSEI account guard is incomplete; refusing to package. Missing: " + missingGuardMarkers.join(", "));
+} else {
+  bridge = replaceRequired(bridge,
+    legacyAccountGuard,
+    "    const permittedMode = String(permit.accountMode || '').toUpperCase();\n    const activeMode = String(state.account.accountMode || state.account.mode || '').toUpperCase();\n    const permittedDemo = permittedMode === 'DEMO';\n    if (!['DEMO', 'GOLD', 'REAL'].includes(permittedMode) || String(permit.pocketUid ?? '').trim() !== String(state.account.uid ?? '').trim() || permit.isDemo !== permittedDemo || state.account.isDemo !== permittedDemo || (activeMode && activeMode !== permittedMode)) throw new Error('SENSEI: режим или UID счёта изменился либо не совпадает с разрешением сервера. Сделка не отправлена.');",
+    "account-bound DEMO/GOLD/REAL broker execution guard");
 }
-bridge = replaceRequired(bridge,
-  legacyAccountGuard,
-  "    const permittedMode = String(permit.accountMode || '').toUpperCase();\n    const activeMode = String(state.account.accountMode || state.account.mode || '').toUpperCase();\n    const permittedDemo = permittedMode === 'DEMO';\n    if (!['DEMO', 'GOLD', 'REAL'].includes(permittedMode) || String(permit.pocketUid ?? '').trim() !== String(state.account.uid ?? '').trim() || permit.isDemo !== permittedDemo || state.account.isDemo !== permittedDemo || (activeMode && activeMode !== permittedMode)) throw new Error('SENSEI: режим или UID счёта изменился либо не совпадает с разрешением сервера. Сделка не отправлена.');",
-  "account-bound DEMO/GOLD/REAL broker execution guard");
 // GOLD is a distinct Pocket account mode even though Pocket reports isDemo=0.
 bridge = replaceRequired(bridge,
   "  function socketAccountIdentity(socket) {",

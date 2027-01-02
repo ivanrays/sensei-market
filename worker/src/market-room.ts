@@ -577,8 +577,7 @@ export class MarketRoom {
           }));
           const result = evaluateOtcSma100Stoch15x5(asset, candles, trendCandles, effectiveNowMs);
           evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough, reasons: result.reasons, trendCandleCount: trendCandles.length });
-          const configuredDuration = Number((snapshot.strategyDurations as Record<string, unknown> | undefined)?.[strategyId]);
-          const duration = Number.isFinite(configuredDuration) && configuredDuration > 0 ? Math.min(86_400, configuredDuration) : 5;
+          const duration = 5;
           if (result.direction !== "WAIT" && duration === 5 && result.dataThrough > 0) candidates.push({ strategyId, strategyName: "OTC SMA 100 + Stochastic 20/80 (15s/5s)", result, duration });
           continue;
         }

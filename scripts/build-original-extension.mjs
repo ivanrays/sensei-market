@@ -79,7 +79,7 @@ server = replaceKnownConstant(server, "PRIVACY_URL", ["https://api.pockettradero
 server = replaceKnownConstant(server, "TERMS_URL", ["https://api.pockettraderobot.online/terms", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms", "terms URL");
 server = replaceKnownConstant(server, "RISK_URL", ["https://api.pockettraderobot.online/risk", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#risk"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#risk", "risk URL");
 server = replaceKnownConstant(server, "AFFILIATE_DISCLOSURE_URL", ["https://api.pockettraderobot.online/affiliate-disclosure", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate", "affiliate notice URL");
-server = replaceKnownConstant(server, "DEFAULT_WS_URL", ["wss://ws.pockettraderobot.online/ws/v1/signals", wsBase], wsBase, "WebSocket fallback");
+server = replaceKnownConstant(server, "DEFAULT_WS_URL", ["wss://ws.pockettraderobot.online/ws/v1/signals", "wss://sensei-market.ivanrayspocket.workers.dev/api/stream", wsBase], wsBase, "WebSocket fallback");
 if (!server.includes("const bases = [API_BASE];")) {
   server = replaceRequired(server,
     "const bases = [API_BASE, 'https://ws.pockettraderobot.online'];",
@@ -197,7 +197,11 @@ bridge = replaceRequired(bridge,
   const legacyGoldDiagnostic = "    if (!['successupdateBalance', 'updateStream', 'chafor', 'updateHistoryNewFast', 'successopenOrder', 'failopenOrder', 'updateAssets'].includes(event)) return;";
   const senseiGoldDiagnostic = "    if (!['successupdateBalance', 'successgold_update_balance', 'updateGoldOpenedDeals', 'updateGoldClosedDeals', 'updateStream', 'chafor', 'updateHistoryNewFast', 'successopenOrder', 'failopenOrder', 'updateAssets'].includes(event)) return;";
   if (bridge.includes(legacyGoldDiagnostic)) bridge = replaceRequired(bridge, legacyGoldDiagnostic, senseiGoldDiagnostic, "Gold diagnostic event samples");
-  else if (!bridge.includes(senseiGoldDiagnostic)) throw new Error("Cannot safely enable GOLD diagnostic events; expected known source guard not found.");
+  else {
+    const requiredGoldEvents = ["'successgold_update_balance'", "'updateGoldOpenedDeals'", "'updateGoldClosedDeals'"];
+    const missingGoldEvents = requiredGoldEvents.filter((eventName) => !bridge.includes(eventName));
+    if (missingGoldEvents.length) throw new Error("Cannot verify GOLD diagnostic event coverage; missing: " + missingGoldEvents.join(", "));
+  }
 }
 bridge = replaceRequired(bridge,
   "    if (event === 'successupdateBalance') {\n      const balance = extractBalance(payload);\n      const currency = accountEventCurrency(event, payload, meta);\n      if (meta) {\n        if (balance != null) {\n          meta.lastBalance = balance;\n          meta.lastBalanceAt = nowIso();\n        }\n        if (currency) meta.lastCurrency = currency;\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket) {\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n        if (currency) state.account.currency = normalizeCurrencyCode(currency) || currency;\n      }\n    }",

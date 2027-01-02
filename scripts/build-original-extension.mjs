@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 
+// Keep this builder path in the v2.2.46 package workflow trigger so source-archive fixes rebuild the installable ZIP.
+
 const root = path.resolve(process.env.SOURCE_DIR || "source");
 const apiRaw = String(process.env.SENSEI_API_BASE || "").trim();
 if (!apiRaw) throw new Error("SENSEI_API_BASE is required; set it to the deployed SENSEI Worker HTTPS origin.");

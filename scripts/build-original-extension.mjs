@@ -315,10 +315,19 @@ background = replaceRequired(background,
   "accountMode: demoTrade ? 'DEMO' : 'REAL',",
   "accountMode: activeAccountMode,",
   "background permit account mode");
-background = replaceRequired(background,
-  "  const demoTrade = activeAccountMode === 'DEMO';",
-  "  const demoTrade = activeAccountMode === 'DEMO';\n  if (activeAccountMode === 'REAL' && access.realTradingAllowed !== true) return { ok: false, allowed: false, requestId, reason: 'REAL_TRADING_REQUIRES_DEPOSIT', error: humanReason('REAL_TRADING_REQUIRES_DEPOSIT'), ...access };\n  const accountUid = String(bridgeState?.account?.uid ?? '').trim();\n  if (!accountUid) return { ok: false, allowed: false, requestId, reason: 'ACCOUNT_UID_MISSING', error: 'UID торгового счёта не подтверждён. Сделка не отправлена.' };",
-  "background permit exact account UID presence");
+{
+  const accountUidDeclaration = "const accountUid";
+  if (background.includes(accountUidDeclaration)) {
+    if (!background.includes("ACCOUNT_UID_MISSING") || !background.includes("accountUid")) {
+      throw new Error("Existing background UID handling is incomplete; refusing to package.");
+    }
+  } else {
+    background = replaceRequired(background,
+      "  const demoTrade = activeAccountMode === 'DEMO';",
+      "  const demoTrade = activeAccountMode === 'DEMO';\n  if (activeAccountMode === 'REAL' && access.realTradingAllowed !== true) return { ok: false, allowed: false, requestId, reason: 'REAL_TRADING_REQUIRES_DEPOSIT', error: humanReason('REAL_TRADING_REQUIRES_DEPOSIT'), ...access };\n  const accountUid = String(bridgeState?.account?.uid ?? '').trim();\n  if (!accountUid) return { ok: false, allowed: false, requestId, reason: 'ACCOUNT_UID_MISSING', error: 'UID торгового счёта не подтверждён. Сделка не отправлена.' };",
+      "background permit exact account UID presence");
+  }
+}
 background = replaceRequired(background,
   "    accountMode: activeAccountMode,\n    isDemo: demoTrade,",
   "    accountUid,\n    accountMode: activeAccountMode,\n    isDemo: demoTrade,",

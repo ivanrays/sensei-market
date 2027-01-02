@@ -75,3 +75,34 @@ describe("SENSEI expired settlement slot safety", () => {
     expect(builder).not.toContain("settlementPendingTrades.clear()");
   });
 });
+
+
+describe("SENSEI DEMO permit-to-broker execution path", () => {
+  const builder = readFileSync(resolve(process.cwd(), "scripts/build-original-extension.mjs"), "utf8");
+  const marketRoom = readFileSync(resolve(process.cwd(), "worker/src/market-room.ts"), "utf8");
+
+  it("requests a DEMO permit with the authenticated UID and an explicit demo flag", () => {
+    expect(builder).toContain("const demoTrade = activeAccountMode === 'DEMO';");
+    expect(builder).toContain("accountMode: activeAccountMode,");
+    expect(builder).toContain("isDemo: demoTrade,");
+    expect(builder).toContain("const accountUid = String(bridgeState?.account?.uid ?? '').trim()");
+  });
+
+  it("stores and returns DEMO mode and demo flag in the one-time server ticket", () => {
+    expect(marketRoom).toContain("normalizeTradeAccountMode(payload.accountMode, payload.isDemo)");
+    expect(marketRoom).toContain("accountMode, isDemo: accountMode === \"DEMO\"");
+    expect(marketRoom).toContain("accountMode: data.accountMode");
+    expect(marketRoom).toContain("isDemo: data.isDemo");
+  });
+
+  it("sends a DEMO broker order only after ticket, UID, mode and demo-flag checks", () => {
+    expect(builder).toContain("const permittedDemo = permittedMode === 'DEMO';");
+    expect(builder).toContain("permit.isDemo !== permittedDemo");
+    expect(builder).toContain("state.account.isDemo !== permittedDemo");
+  });
+
+  it("does not allow a DEMO ticket to be replayed as GOLD or REAL", () => {
+    expect(marketRoom).toContain("existing.accountMode !== accountMode || existing.pocketUid !== session.pocketUid");
+    expect(builder).toContain("activeMode !== permittedMode");
+  });
+});

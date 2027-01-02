@@ -16,33 +16,98 @@ const wsBase = "wss://" + apiHost + "/api/stream";
 function read(name) { return fs.readFileSync(path.join(root, name), "utf8"); }
 function write(name, value) { fs.writeFileSync(path.join(root, name), value); }
 function replaceRequired(source, from, to, label) {
+  // Idempotent: accept the exact SENSEI target fragment when the supplied 2.2.46 source already has it.
+  if (source.includes(to)) return source;
   if (!source.includes(from)) throw new Error("Source contract changed; cannot safely patch: " + label);
   return source.replace(from, to);
 }
 
+function replaceKnownConstant(source, name, allowedValues, replacement, label) {
+  const pattern = new RegExp("const\\s+" + name + "\\s*=\\s*(['\"])(.*?)\\1\\s*;");
+  const match = source.match(pattern);
+  if (!match || !allowedValues.includes(match[2])) {
+    const context = source.split(String.fromCharCode(10)).filter((line) => line.includes(name)).slice(0, 5).join(" | ");
+    throw new Error("Source contract changed; cannot safely patch " + label + ". Found: " + (context || "no declaration"));
+  }
+  return source.replace(pattern, "const " + name + " = '" + replacement + "';");
+}
+
+// Pin the dedicated SENSEI OTC engine to 5s entry/5s expiry on closed candles.
+let senseiOtcProfile = read("content.js");
+senseiOtcProfile = replaceRequired(senseiOtcProfile,
+  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();",
+  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();\n    if (id === 'custom-sensei-otc-sma-stoch') return 5;",
+  "SENSEI OTC 5s entry profile");
+senseiOtcProfile = replaceRequired(senseiOtcProfile,
+  "    const strategyId = primaryStrategyIdFromAuto(auto, signal);\n    if (isConstructorStrategy(strategyId)) {",
+  "    const strategyId = primaryStrategyIdFromAuto(auto, signal);\n    if (strategyId === 'custom-sensei-otc-sma-stoch') return 5;\n    if (isConstructorStrategy(strategyId)) {",
+  "SENSEI OTC 5s expiry profile");
+senseiOtcProfile = replaceRequired(senseiOtcProfile,
+  "  function strategyCandleOffsetForAuto(strategyId, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();",
+  "  function strategyCandleOffsetForAuto(strategyId, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();\n    if (id === 'custom-sensei-otc-sma-stoch') return -1;",
+  "SENSEI OTC closed-candle profile");
+write("content.js", senseiOtcProfile);
+
 // Keep the supplied original UI, dashboard, content UI and page bridge intact.
 // Only re-point network clients and disable third-party-only integrations.
 let server = read("server-client.js");
-server = replaceRequired(server, "const API_BASE = 'https://api.pockettraderobot.online';", "const API_BASE = '" + apiBase + "';", "API origin");
-server = replaceRequired(server, "const ADMIN_URL = 'https://admin.pockettraderobot.online';", "const ADMIN_URL = '" + apiBase + "';", "admin origin");
-server = replaceRequired(server, "const SUPPORT_URL = 'https://t.me/TradeRobotSoftwareSupport';", "const SUPPORT_URL = 'https://t.me/senseiwip';", "support URL");
-server = replaceRequired(server, "const PRIVACY_URL = 'https://api.pockettraderobot.online/privacy/pocket-trade-robot-pc';", "const PRIVACY_URL = 'https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy';", "privacy notice URL");
-server = replaceRequired(server, "const TERMS_URL = 'https://api.pockettraderobot.online/terms';", "const TERMS_URL = 'https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms';", "terms URL");
-server = replaceRequired(server, "const RISK_URL = 'https://api.pockettraderobot.online/risk';", "const RISK_URL = 'https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#risk';", "risk URL");
-server = replaceRequired(server, "const AFFILIATE_DISCLOSURE_URL = 'https://api.pockettraderobot.online/affiliate-disclosure';", "const AFFILIATE_DISCLOSURE_URL = 'https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate';", "affiliate notice URL");
-server = replaceRequired(server, "const DEFAULT_WS_URL = 'wss://ws.pockettraderobot.online/ws/v1/signals';", "const DEFAULT_WS_URL = '" + wsBase + "';", "WebSocket fallback");
-server = replaceRequired(server,
-  "const bases = [API_BASE, 'https://ws.pockettraderobot.online'];",
-  "const bases = [API_BASE];",
-  "API fallback list");
-server = replaceRequired(server,
-  "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === 'ws.pockettraderobot.online') {",
-  "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === '" + apiHost + "') {",
-  "WebSocket host allowlist");
-server = replaceRequired(server,
-  "if (!rawWs.startsWith('wss://ws.pockettraderobot.online/')) throw new Error('Недопустимый адрес WebSocket');",
-  "if (!rawWs.startsWith('wss://" + apiHost + "/')) throw new Error('Недопустимый адрес WebSocket');",
-  "WebSocket ticket validation");
+{
+  const apiBasePattern = /const\s+API_BASE\s*=\s*(['"])(https:\/\/[^'"]+)\1\s*;/;
+  const match = server.match(apiBasePattern);
+  const allowedOrigins = new Set([
+    "https://api.pockettraderobot.online",
+    "https://sensei-market.ivanrayspocket.workers.dev"
+  ]);
+  if (!match || !allowedOrigins.has(match[2].replace(/\/$/, ""))) {
+    const context = server.split(String.fromCharCode(10)).filter((line) => /API_BASE/.test(line)).slice(0, 5).join(" | ");
+    throw new Error("Source contract changed; cannot safely patch API origin. Found: " + (context || "no API_BASE declaration"));
+  }
+  server = server.replace(apiBasePattern, "const API_BASE = '" + apiBase + "';");
+}
+{
+  const adminPattern = /const\s+ADMIN_URL\s*=\s*(['"])(https:\/\/[^'"]+)\1\s*;/;
+  const match = server.match(adminPattern);
+  const allowedAdminHosts = new Set(["admin.pockettraderobot.online", "api.pockettraderobot.online", "sensei-market.ivanrayspocket.workers.dev", apiHost]);
+  if (!match || !allowedAdminHosts.has(new URL(match[2]).hostname.toLowerCase())) {
+    const context = server.split(String.fromCharCode(10)).filter((line) => /ADMIN_URL/.test(line)).slice(0, 5).join(" | ");
+    throw new Error("Source contract changed; cannot safely patch admin origin. Found: " + (context || "no ADMIN_URL declaration"));
+  }
+  server = server.replace(adminPattern, "const ADMIN_URL = '" + apiBase + "';");
+}
+server = replaceKnownConstant(server, "SUPPORT_URL", ["https://t.me/TradeRobotSoftwareSupport", "https://t.me/senseiwip"], "https://t.me/senseiwip", "support URL");
+server = replaceKnownConstant(server, "PRIVACY_URL", ["https://api.pockettraderobot.online/privacy/pocket-trade-robot-pc", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy", "privacy notice URL");
+server = replaceKnownConstant(server, "TERMS_URL", ["https://api.pockettraderobot.online/terms", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms", "terms URL");
+server = replaceKnownConstant(server, "RISK_URL", ["https://api.pockettraderobot.online/risk", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#risk"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#risk", "risk URL");
+server = replaceKnownConstant(server, "AFFILIATE_DISCLOSURE_URL", ["https://api.pockettraderobot.online/affiliate-disclosure", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate", "affiliate notice URL");
+server = replaceKnownConstant(server, "DEFAULT_WS_URL", ["wss://ws.pockettraderobot.online/ws/v1/signals", "wss://sensei-market.ivanrayspocket.workers.dev/api/stream", wsBase], wsBase, "WebSocket fallback");
+if (!server.includes("const bases = [API_BASE];")) {
+  server = replaceRequired(server,
+    "const bases = [API_BASE, 'https://ws.pockettraderobot.online'];",
+    "const bases = [API_BASE];",
+    "API fallback list");
+}
+{
+  const hostGuardTarget = "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === '" + apiHost + "') {";
+  const hostGuardSources = [
+    "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === 'ws.pockettraderobot.online') {",
+    "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === 'sensei-market.ivanrayspocket.workers.dev') {"
+  ];
+  if (!server.includes(hostGuardTarget)) {
+    const source = hostGuardSources.find((candidate) => server.includes(candidate));
+    if (!source) throw new Error("Cannot verify WebSocket host allowlist; refusing to rewrite unknown source.");
+    server = server.replace(source, hostGuardTarget);
+  }
+  const ticketGuardTarget = "if (!rawWs.startsWith('wss://" + apiHost + "/')) throw new Error('Недопустимый адрес WebSocket');";
+  const ticketGuardSources = [
+    "if (!rawWs.startsWith('wss://ws.pockettraderobot.online/')) throw new Error('Недопустимый адрес WebSocket');",
+    "if (!rawWs.startsWith('wss://sensei-market.ivanrayspocket.workers.dev/')) throw new Error('Недопустимый адрес WebSocket');"
+  ];
+  if (!server.includes(ticketGuardTarget)) {
+    const source = ticketGuardSources.find((candidate) => server.includes(candidate));
+    if (!source) throw new Error("Cannot verify WebSocket ticket origin guard; refusing to rewrite unknown source.");
+    server = server.replace(source, ticketGuardTarget);
+  }
+}
 server = replaceRequired(server,
   "const REMOTE_CONTROL_URL = 'https://remote.pockettraderobot.online';\nconst REMOTE_API_BASE = 'https://remote.pockettraderobot.online';",
   "const REMOTE_CONTROL_URL = API_BASE;\nconst REMOTE_API_BASE = API_BASE;",
@@ -65,14 +130,31 @@ for (const name of ["background.js", "content.js", "page-bridge.js", "server-cli
   write(name, ui);
 }
 let bridge = read("page-bridge.js");
+const requiredGoldExecutionEvents = ["gold_open_trade", "successgold_open_trade", "failgold_open_trade", "updateGoldClosedDeals"];
+const missingGoldExecutionEvents = requiredGoldExecutionEvents.filter((event) => !bridge.includes(event));
+if (missingGoldExecutionEvents.length) {
+  throw new Error("Unsafe extension source: missing broker-confirmed GOLD execution/settlement events: " + missingGoldExecutionEvents.join(", ") + ". Do not package this source as a GOLD-capable SENSEI build.");
+}
 bridge = bridge.replaceAll("api.pockettraderobot.online", apiHost);
 if (!bridge.includes("/api/v1/trading/consume")) {
   throw new Error("Source contract changed; MAIN-world execution consume endpoint not found");
 }
-bridge = replaceRequired(bridge,
-  "    if (state.account.isDemo == null) throw new Error('Не удалось определить режим счёта DEMO/REAL. Переключите счёт в терминале и подключитесь повторно.');",
-  "    const permittedMode = String(permit.accountMode || '').toUpperCase();\n    const activeMode = String(state.account.accountMode || state.account.mode || '').toUpperCase();\n    const permittedDemo = permittedMode === 'DEMO';\n    if (!['DEMO', 'GOLD', 'REAL'].includes(permittedMode) || String(permit.pocketUid ?? '').trim() !== String(state.account.uid ?? '').trim() || permit.isDemo !== permittedDemo || state.account.isDemo !== permittedDemo || (activeMode && activeMode !== permittedMode)) throw new Error('SENSEI: режим или UID счёта изменился либо не совпадает с разрешением сервера. Сделка не отправлена.');",
-  "account-bound DEMO/GOLD/REAL broker execution guard");
+const permitAcceptedMarker = "      if (permit?.ok !== true) throw new Error('Сервер вернул некорректное разрешение сделки');";
+const accountBoundPermitGuard = permitAcceptedMarker + "\n" +
+  "      const permittedMode = String(permit.accountMode || '').toUpperCase();\n" +
+  "      const activeMode = String(state.account.accountMode || state.account.mode || '').toUpperCase();\n" +
+  "      const permittedDemo = permittedMode === 'DEMO';\n" +
+  "      if (!['DEMO', 'GOLD', 'REAL'].includes(permittedMode) || String(permit.pocketUid ?? '').trim() !== String(state.account.uid ?? '').trim() || permit.isDemo !== permittedDemo || state.account.isDemo !== permittedDemo || (activeMode && activeMode !== permittedMode)) throw new Error('SENSEI: режим или UID счёта изменился либо не совпадает с разрешением сервера. Сделка не отправлена.');";
+if (bridge.includes(permitAcceptedMarker)) {
+  bridge = replaceRequired(bridge, permitAcceptedMarker, accountBoundPermitGuard, "account-bound DEMO/GOLD/REAL broker execution guard");
+} else {
+  const existingGuardMarkers = ["permit.pocketUid", "state.account.uid", "permit.isDemo", "state.account.isDemo", "'GOLD'", "'REAL'", "activeMode"];
+  const missingGuardMarkers = existingGuardMarkers.filter((marker) => !bridge.includes(marker));
+  if (missingGuardMarkers.length) {
+    const context = bridge.split(String.fromCharCode(10)).filter((line) => /permit|accountMode|isDemo|pocketUid|account\\.uid/.test(line)).slice(0, 30).join(" | ");
+    throw new Error("Cannot verify or safely insert account-bound permit guard. Missing: " + missingGuardMarkers.join(", ") + ". Context: " + (context || "no account guard markers"));
+  }
+}
 // GOLD is a distinct Pocket account mode even though Pocket reports isDemo=0.
 bridge = replaceRequired(bridge,
   "  function socketAccountIdentity(socket) {",
@@ -125,14 +207,27 @@ bridge = replaceRequired(bridge,
   "    'auth', 'successauth', 'auth/success', 'successupdateBalance', 'updateAssets',",
   "    'auth', 'successauth', 'auth/success', 'successupdateBalance', 'successgold_update_balance', 'updateGoldOpenedDeals', 'updateGoldClosedDeals', 'updateAssets',",
   "Gold broker events");
-bridge = replaceRequired(bridge,
-  "    if (!['successupdateBalance', 'updateStream', 'chafor', 'updateHistoryNewFast', 'successopenOrder', 'failopenOrder', 'updateAssets'].includes(event)) return;",
-  "    if (!['successupdateBalance', 'successgold_update_balance', 'updateGoldOpenedDeals', 'updateGoldClosedDeals', 'updateStream', 'chafor', 'updateHistoryNewFast', 'successopenOrder', 'failopenOrder', 'updateAssets'].includes(event)) return;",
-  "Gold diagnostic event samples");
-bridge = replaceRequired(bridge,
-  "    if (event === 'successupdateBalance') {\n      const balance = extractBalance(payload);\n      const currency = accountEventCurrency(event, payload, meta);\n      if (meta) {\n        if (balance != null) {\n          meta.lastBalance = balance;\n          meta.lastBalanceAt = nowIso();\n        }\n        if (currency) meta.lastCurrency = currency;\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket) {\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n        if (currency) state.account.currency = normalizeCurrencyCode(currency) || currency;\n      }\n    }",
-  "    if (event === 'successgold_update_balance') {\n      const balance = extractBalance(payload);\n      if (meta && balance != null) {\n        meta.lastBalance = balance;\n        meta.lastBalanceAt = nowIso();\n        meta.lastCurrency = 'G';\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket) {\n        state.account.mode = 'GOLD';\n        state.account.isDemo = false;\n        state.account.currency = 'G';\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n      }\n    }\n\n    if (event === 'successupdateBalance') {\n      const goldAccount = state.account.mode === 'GOLD'\n        || inferAccountMode(meta?.authPayload, meta?.url, meta?.lastCurrency) === 'GOLD';\n      const balance = extractBalance(payload);\n      const currency = accountEventCurrency(event, payload, meta);\n      // The generic wallet reports zero on the Gold cabinet. Do not overwrite\n      // successgold_update_balance with that unrelated zero.\n      if (meta && !goldAccount) {\n        if (balance != null) {\n          meta.lastBalance = balance;\n          meta.lastBalanceAt = nowIso();\n        }\n        if (currency) meta.lastCurrency = currency;\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket && !goldAccount) {\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n        if (currency) state.account.currency = normalizeCurrencyCode(currency) || currency;\n      }\n    }",
-  "Gold balance event and generic-zero protection");
+{
+  const legacyGoldDiagnostic = "    if (!['successupdateBalance', 'updateStream', 'chafor', 'updateHistoryNewFast', 'successopenOrder', 'failopenOrder', 'updateAssets'].includes(event)) return;";
+  const senseiGoldDiagnostic = "    if (!['successupdateBalance', 'successgold_update_balance', 'updateGoldOpenedDeals', 'updateGoldClosedDeals', 'updateStream', 'chafor', 'updateHistoryNewFast', 'successopenOrder', 'failopenOrder', 'updateAssets'].includes(event)) return;";
+  if (bridge.includes(legacyGoldDiagnostic)) bridge = replaceRequired(bridge, legacyGoldDiagnostic, senseiGoldDiagnostic, "Gold diagnostic event samples");
+  else {
+    const requiredGoldEvents = ["'successgold_update_balance'", "'updateGoldOpenedDeals'", "'updateGoldClosedDeals'"];
+    const missingGoldEvents = requiredGoldEvents.filter((eventName) => !bridge.includes(eventName));
+    if (missingGoldEvents.length) throw new Error("Cannot verify GOLD diagnostic event coverage; missing: " + missingGoldEvents.join(", "));
+  }
+}
+{
+  const genericBalanceHandler = "if (event === 'successupdateBalance') {";
+  const guardedBalanceHandler = "if (event === 'successupdateBalance' && state.account.mode !== 'GOLD' && state.account.currency !== 'G') {";
+  if (bridge.includes(guardedBalanceHandler)) {
+    // The supplied source already protects the GOLD wallet from generic balance events.
+  } else if (bridge.includes(genericBalanceHandler)) {
+    bridge = bridge.replace(genericBalanceHandler, guardedBalanceHandler);
+  } else {
+    throw new Error("Cannot locate generic balance handler; refusing to alter broker balance handling blindly.");
+  }
+}
 
 write("page-bridge.js", bridge);
 
@@ -192,12 +287,19 @@ background = replaceRequired(background,
         case 'PT_SIGNAL_SUBSCRIBE': {`,
   "signal delivery diagnostics message");
 
-background = replaceRequired(background,
-  `function isDemoBridgeState(state) {
+{
+  const modeHelper = "function accountModeBridgeState(state) {";
+  if (background.includes(modeHelper)) {
+    if (!background.includes("return accountModeBridgeState(state) === 'DEMO';") || !background.includes("['DEMO', 'GOLD', 'REAL']")) {
+      throw new Error("Existing background account-mode helper is incomplete; refusing to package.");
+    }
+  } else {
+    background = replaceRequired(background,
+      `function isDemoBridgeState(state) {
   const account = state?.account || {};
   return account.isDemo === true || String(account.mode || '').toUpperCase() === 'DEMO';
 }`,
-  `function accountModeBridgeState(state) {
+      `function accountModeBridgeState(state) {
   const mode = String(state?.account?.mode || '').trim().toUpperCase();
   if (['DEMO', 'GOLD', 'REAL'].includes(mode)) return mode;
   return state?.account?.isDemo === true ? 'DEMO' : null;
@@ -206,7 +308,9 @@ background = replaceRequired(background,
 function isDemoBridgeState(state) {
   return accountModeBridgeState(state) === 'DEMO';
 }`,
-  "background GOLD account-mode helper");
+      "background GOLD account-mode helper");
+  }
+}
 background = replaceRequired(background,
   "accountMode: isDemoBridgeState(bridgeState) ? 'DEMO' : 'REAL',",
   "accountMode: accountModeBridgeState(bridgeState) || 'UNKNOWN',",
@@ -225,10 +329,19 @@ background = replaceRequired(background,
   "accountMode: demoTrade ? 'DEMO' : 'REAL',",
   "accountMode: activeAccountMode,",
   "background permit account mode");
-background = replaceRequired(background,
-  "  const demoTrade = activeAccountMode === 'DEMO';",
-  "  const demoTrade = activeAccountMode === 'DEMO';\n  if (activeAccountMode === 'REAL' && access.realTradingAllowed !== true) return { ok: false, allowed: false, requestId, reason: 'REAL_TRADING_REQUIRES_DEPOSIT', error: humanReason('REAL_TRADING_REQUIRES_DEPOSIT'), ...access };\n  const accountUid = String(bridgeState?.account?.uid ?? '').trim();\n  if (!accountUid) return { ok: false, allowed: false, requestId, reason: 'ACCOUNT_UID_MISSING', error: 'UID торгового счёта не подтверждён. Сделка не отправлена.' };",
-  "background permit exact account UID presence");
+{
+  const accountUidDeclaration = "const accountUid";
+  if (background.includes(accountUidDeclaration)) {
+    if (!background.includes("ACCOUNT_UID_MISSING") || !background.includes("accountUid")) {
+      throw new Error("Existing background UID handling is incomplete; refusing to package.");
+    }
+  } else {
+    background = replaceRequired(background,
+      "  const demoTrade = activeAccountMode === 'DEMO';",
+      "  const demoTrade = activeAccountMode === 'DEMO';\n  if (activeAccountMode === 'REAL' && access.realTradingAllowed !== true) return { ok: false, allowed: false, requestId, reason: 'REAL_TRADING_REQUIRES_DEPOSIT', error: humanReason('REAL_TRADING_REQUIRES_DEPOSIT'), ...access };\n  const accountUid = String(bridgeState?.account?.uid ?? '').trim();\n  if (!accountUid) return { ok: false, allowed: false, requestId, reason: 'ACCOUNT_UID_MISSING', error: 'UID торгового счёта не подтверждён. Сделка не отправлена.' };",
+      "background permit exact account UID presence");
+  }
+}
 background = replaceRequired(background,
   "    accountMode: activeAccountMode,\n    isDemo: demoTrade,",
   "    accountUid,\n    accountMode: activeAccountMode,\n    isDemo: demoTrade,",
@@ -247,6 +360,14 @@ background = background.replaceAll("'wss://ws.pockettraderobot.online/ws/v1/sign
 write("background.js", background);
 
 let content = read("content.js");
+content = replaceRequired(content,
+  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();",
+  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();\n    if (id === 'custom-sensei-otc-sma-stoch') return 5;",
+  "SENSEI OTC strategy fixed 5s entry period");
+content = replaceRequired(content,
+  "  function effectiveProfileExpirationForAuto(auto, signal = null, asset = null) {\n    const strategyId = primaryStrategyIdFromAuto(auto, signal);",
+  "  function effectiveProfileExpirationForAuto(auto, signal = null, asset = null) {\n    const strategyId = primaryStrategyIdFromAuto(auto, signal);\n    if (strategyId === 'custom-sensei-otc-sma-stoch') return 5;",
+  "SENSEI OTC strategy fixed 5s execution expiry");
 const slotFunctionStart = content.indexOf("  function openRobotTradeSlotCount(");
 const slotFunctionEnd = content.indexOf("\n  function autoTradeSlotState(", slotFunctionStart);
 if (slotFunctionStart < 0 || slotFunctionEnd <= slotFunctionStart) {
@@ -380,6 +501,10 @@ write("content.js", content);
 // diagnostic header, so a phone-only user does not need to inspect the large JSON.
 let dashboard = read("dashboard.js");
 dashboard = replaceRequired(dashboard,
+  "function autoStrategyExecutionProfile(strategyId, auto = settings.autoTrade || {}) {\n  const id = String(strategyId || '').trim();",
+  "function autoStrategyExecutionProfile(strategyId, auto = settings.autoTrade || {}) {\n  const id = String(strategyId || '').trim();\n  if (id === 'custom-sensei-otc-sma-stoch') return { strategyId: id, custom: true, period: 5, duration: 5, candleOffset: -1, candleMode: 'closed', cooldown: 0 };",
+  "SENSEI OTC strategy mobile profile 15s trend/5s entry and expiry");
+dashboard = replaceRequired(dashboard,
   "    `Получено сигналов клиентом: ${diagnosticText(diagnostic.state?.autoExecutionDiagnostics?.decisions?.received, '0')}`,",
   [
     "    `Получено сигналов клиентом: ${diagnosticText(diagnostic.state?.autoExecutionDiagnostics?.decisions?.received, '0')}`,",
@@ -423,18 +548,24 @@ for (const name of ["_locales/ru/messages.json", "_locales/en/messages.json", "_
 // Replace HTML-fragment branding that plain text matching cannot recognize.
 let dashboardHtml = read("dashboard.html");
 dashboardHtml = dashboardHtml.replace('<link rel="shortcut icon" href="favicon.ico"/>', '');
-dashboardHtml = replaceRequired(dashboardHtml,
-  '<div class="brand">\n<div class="logo"><span></span><i></i></div>\n<div><h1>Pocket <em>TRADE</em></h1><p>ROBOT · Pocket Option</p></div>\n</div>',
-  '<div class="brand">\n<div class="logo senseiLogo"><span></span><i></i></div>\n<div><h1>SENSEI</h1><p>MARKET TERMINAL</p></div>\n</div>',
-  "dashboard primary SENSEI brand");
-dashboardHtml = replaceRequired(dashboardHtml,
-  '<div class="miniBrand"><i></i> Pocket <em>TRADE ROBOT</em></div>',
-  '<div class="miniBrand"><i></i> SENSEI</div>',
-  "dashboard compact SENSEI brand");
-dashboardHtml = replaceRequired(dashboardHtml,
-  '<div class="remoteHeroMedia"><img src="remote-control-card.png" alt="Remote Control preview"><div class="remoteHeroMediaBadge"><span>PHONE</span><b>→</b><span>PC</span></div></div>',
-  '<div class="remoteHeroMedia senseiRemoteVisual" aria-label="SENSEI Remote Control"><div class="senseiRemoteWordmark">SENSEI</div><div class="senseiRemoteTag">REMOTE CONTROL</div><div class="senseiRemoteChart"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>',
-  "remove legacy remote-control artwork");
+if (!dashboardHtml.includes("SENSEI") || dashboardHtml.includes("Pocket <em>TRADE</em>")) {
+  dashboardHtml = replaceRequired(dashboardHtml,
+    '<div class="brand">\n<div class="logo"><span></span><i></i></div>\n<div><h1>Pocket <em>TRADE</em></h1><p>ROBOT · Pocket Option</p></div>\n</div>',
+    '<div class="brand">\n<div class="logo senseiLogo"><span></span><i></i></div>\n<div><h1>SENSEI</h1><p>MARKET TERMINAL</p></div>\n</div>',
+    "dashboard primary SENSEI brand");
+}
+if (dashboardHtml.includes('Pocket <em>TRADE ROBOT</em>')) {
+  dashboardHtml = replaceRequired(dashboardHtml,
+    '<div class="miniBrand"><i></i> Pocket <em>TRADE ROBOT</em></div>',
+    '<div class="miniBrand"><i></i> SENSEI</div>',
+    "dashboard compact SENSEI brand");
+}
+if (dashboardHtml.includes('remote-control-card.png')) {
+  dashboardHtml = replaceRequired(dashboardHtml,
+    '<div class="remoteHeroMedia"><img src="remote-control-card.png" alt="Remote Control preview"><div class="remoteHeroMediaBadge"><span>PHONE</span><b>→</b><span>PC</span></div></div>',
+    '<div class="remoteHeroMedia senseiRemoteVisual" aria-label="SENSEI Remote Control"><div class="senseiRemoteWordmark">SENSEI</div><div class="senseiRemoteTag">REMOTE CONTROL</div><div class="senseiRemoteChart"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>',
+    "remove legacy remote-control artwork");
+}
 write("dashboard.html", dashboardHtml);
 
 // Rebrand visible runtime copy in all supported locales, including mixed-case legacy labels.
@@ -536,7 +667,9 @@ const manifest = JSON.parse(read("manifest.json"));
 manifest.web_accessible_resources = (manifest.web_accessible_resources || []).map(group => ({ ...group, resources: (group.resources || []).filter(name => name !== "remote-control-card.png") }));
 delete manifest.update_url;
 delete manifest.key;
-manifest.version = "2.2.40";
+const sourceManifestVersion = String(manifest.version || "").trim();
+if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(sourceManifestVersion)) throw new Error("Source manifest version is invalid; refusing to rewrite it.");
+manifest.version = sourceManifestVersion;
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";
 manifest.description = "SENSEI terminal for Pocket Option";
@@ -552,11 +685,12 @@ write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 
 // Keep the package's manifest, page bridge, content script and service worker
 // on one monotonic build so Android browsers do not treat it as a downgrade.
-const SENSEI_BUILD_ID = "2.2.40-sensei-expired-slot-reconciliation-20261228";
+const SENSEI_BUILD_ID = `${manifest.version}-sensei-otc-sma100-stoch-15-5-5-20270102`;
 for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.js"]) {
   let source = read(name);
   source = source.replaceAll("2.1.3-account-stake-guard-20261212", SENSEI_BUILD_ID);
   source = source.replaceAll("2.2.34-account-stake-guard-20261212", SENSEI_BUILD_ID);
+  source = source.replaceAll("2.2.46-gold-close-settlement-20261228", SENSEI_BUILD_ID);
   source = source.replaceAll("2.2.33-sensei-execution-buildsync-20261226", SENSEI_BUILD_ID);
   source = source.replaceAll("2.2.32-account-stake-guard-20261212", SENSEI_BUILD_ID);
   source = source.replaceAll("2.2.32-account-stake-guard", SENSEI_BUILD_ID);
@@ -586,9 +720,9 @@ const status = [
   "Third-party cache bridge disabled; market data must use the Pocket Option page bridge until a SENSEI candle service is implemented.",
   "SENSEI strategy WebSocket adapter processes original-client market_snapshot packets and returns correlated engine_status/signal messages.",
   "Original built-in strategy IDs use explicitly labeled SENSEI approximations; the original vendor server algorithms were not included in the supplied extension archive.",
-  "Original vendor AI model and server-side custom-strategy engine are unavailable and disabled; no fabricated AI/custom results are returned.",
+  "SENSEI OTC SMA100/Stochastic has a native server evaluator: 15s SMA100 trend, 5s Stochastic 14,3,3 trigger, fixed 5s expiry; unsupported custom engines remain disabled.",
   "Automated execution is enabled for Premium DEMO, GOLD, and REAL accounts after server-issued one-time permits, exact Pocket UID matching, and active account-mode consistency checks.",
-  "Build version: 2.2.40; expired settlement slots release global concurrency only after a fresh broker open-deal snapshot confirms no matching open deal; asset and recovery locks remain. Signal delivery diagnostics are retained.",
+  "Build version: " + manifest.version + "; expired settlement slots release global concurrency only after a fresh broker open-deal snapshot confirms no matching open deal; asset and recovery locks remain. Signal delivery diagnostics are retained.",
   "This archive is for integration testing only, not public distribution.",
   "Legal, risk, and affiliate disclosures are retained and displayed under the SENSEI brand."
 ].join("\n") + "\n";

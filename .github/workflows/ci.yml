@@ -8,9 +8,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Revalidate the latest source adapter and generated package on feature updates.
 on:
   push:
-    branches: [main, pocket-trade-robot-port]
+    branches: [main, pocket-trade-robot-port, feature/sensei-otc-sma100-stoch-15-5-5]
   pull_request:
     branches: [main]
 

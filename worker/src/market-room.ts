@@ -1,4 +1,5 @@
 import { evaluateStrategy, STRATEGIES } from "../../src/core/strategies/engine";
+import { evaluateOtcSma100Stoch15x5, OTC_SMA100_STOCH_ID } from "./strategies/custom-otc-sma100-stoch";
 import { buildSenseiEntitlement, normalizeTradeAccountMode, requiresRealTradingEntitlement } from "./license";
 import { isClosedBucket } from "./candle-history";
 import { evaluateMarketFreshness } from "./market-clock";
@@ -11,6 +12,7 @@ const FRAMES = Object.keys(FRAME_MS) as Timeframe[];
 const FRESH_MS = 15_000;
 function publicStrategyCatalog(): Array<Record<string, unknown>> {
   return [
+    { id: OTC_SMA100_STOCH_ID, title: "OTC SMA 100 + Stochastic 20/80 (15s/5s)", name: "OTC SMA 100 + Stochastic 20/80 (15s/5s)", category: "hybrid", available: true, implemented: true, engineReady: true, compatibilityMode: "native-sensei", description: "15s SMA100 trend filter with 5s Stochastic 14,3,3 trigger; 5s expiry." },
     ...STRATEGIES.map((item) => ({
       id: item.id, title: item.name, name: item.name, category: item.category,
       available: true, implemented: true, engineReady: true,
@@ -529,8 +531,8 @@ export class MarketRoom {
       : [];
     const selectedIds = evaluationIds.length ? evaluationIds : (snapshotIds.length ? snapshotIds : state.strategyIds);
     const strategyIds = [...new Set(selectedIds)].filter((id) => state.strategyIds.includes(id)).slice(0, 12);
-    const knownIds = strategyIds.filter((id) => STRATEGIES.some((item) => item.id === id));
-    const missingStrategyIds = strategyIds.filter((id) => !STRATEGIES.some((item) => item.id === id));
+    const knownIds = strategyIds.filter((id) => id === OTC_SMA100_STOCH_ID || STRATEGIES.some((item) => item.id === id));
+    const missingStrategyIds = strategyIds.filter((id) => id !== OTC_SMA100_STOCH_ID && !STRATEGIES.some((item) => item.id === id));
     const rawCandles = Array.isArray(snapshot.closedCandles) ? snapshot.closedCandles.slice(-500) : [];
     const candles = rawCandles.map((raw) => {
       const candle = raw as Record<string, unknown>;
@@ -562,6 +564,23 @@ export class MarketRoom {
     const candidates: Array<{ strategyId: string; strategyName: string; result: ReturnType<typeof evaluateStrategy>; duration: number }> = [];
     if (timeframe && !staleData) {
       for (const strategyId of knownIds) {
+        if (strategyId === OTC_SMA100_STOCH_ID) {
+          if (timeframe !== "5s") {
+            evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "ENTRY_TIMEFRAME_MUST_BE_5S" });
+            continue;
+          }
+          const stored15 = await this.state.storage.list<StoredCandle>({ prefix: `candle:${asset}:15s:`, reverse: true, limit: 180 });
+          const trendCandles = [...stored15.values()].filter((c) => isClosedBucket(c.time, "15s")).slice(0, 140).reverse().map((c) => ({
+            symbol: asset, timeframe: "15s" as const, timestamp: c.time,
+            open: c.open, high: c.high, low: c.low, close: c.close,
+            volume: c.volume, tickCount: c.tickCount, isClosed: true
+          }));
+          const result = evaluateOtcSma100Stoch15x5(asset, candles, trendCandles, effectiveNowMs);
+          evaluations.push({ asset, strategyId, direction: result.direction, score: result.score, dataThrough: result.dataThrough, reasons: result.reasons, trendCandleCount: trendCandles.length });
+          const duration = 5;
+          if (result.direction !== "WAIT" && duration === 5 && result.dataThrough > 0) candidates.push({ strategyId, strategyName: "OTC SMA 100 + Stochastic 20/80 (15s/5s)", result, duration });
+          continue;
+        }
         const strategy = STRATEGIES.find((item) => item.id === strategyId);
         if (!strategy || !strategy.supportedTimeframes.includes(timeframe)) {
           evaluations.push({ asset, strategyId, direction: "WAIT", score: 0, reason: "UNSUPPORTED_TIMEFRAME" });
@@ -586,13 +605,14 @@ export class MarketRoom {
       if ((state.lastDataThrough.get(signalKey) ?? 0) >= result.dataThrough) continue;
       state.lastDataThrough.set(signalKey, result.dataThrough);
       const signalId = "snt_" + asset + "_" + strategyId + "_" + result.dataThrough;
+      const signalTtlMs = strategyId === OTC_SMA100_STOCH_ID ? 7_000 : 20_000;
       const signal = {
         id: signalId, signalId, asset, symbol: asset, direction: result.direction, action: result.direction.toLowerCase(),
         strategyId, strategy: strategyName, sourceStrategyId: strategyId, sourceStrategyIds: [strategyId],
         confidence: result.score, score: result.score, period, timeframe, chartTimeframe: timeframe,
         duration, expiration: duration, signalExpiration: duration, recommendedExpirySeconds: result.suggestedExpirySeconds,
         timestamp: result.evaluatedAt, createdAt: new Date(result.evaluatedAt).toISOString(),
-        expiresAt: new Date(result.evaluatedAt + 20_000).toISOString(), executionDeadlineMs: result.evaluatedAt + 20_000,
+        expiresAt: new Date(result.evaluatedAt + signalTtlMs).toISOString(), executionDeadlineMs: result.evaluatedAt + signalTtlMs,
         dataThrough: result.dataThrough, snapshotId, snapshotKey, subscriptionRevision: snapshotRevision,
         localConfigRevision: Number(snapshot.localConfigRevision) || 0, reasons: result.reasons
       };

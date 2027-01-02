@@ -525,18 +525,24 @@ for (const name of ["_locales/ru/messages.json", "_locales/en/messages.json", "_
 // Replace HTML-fragment branding that plain text matching cannot recognize.
 let dashboardHtml = read("dashboard.html");
 dashboardHtml = dashboardHtml.replace('<link rel="shortcut icon" href="favicon.ico"/>', '');
-dashboardHtml = replaceRequired(dashboardHtml,
-  '<div class="brand">\n<div class="logo"><span></span><i></i></div>\n<div><h1>Pocket <em>TRADE</em></h1><p>ROBOT · Pocket Option</p></div>\n</div>',
-  '<div class="brand">\n<div class="logo senseiLogo"><span></span><i></i></div>\n<div><h1>SENSEI</h1><p>MARKET TERMINAL</p></div>\n</div>',
-  "dashboard primary SENSEI brand");
-dashboardHtml = replaceRequired(dashboardHtml,
-  '<div class="miniBrand"><i></i> Pocket <em>TRADE ROBOT</em></div>',
-  '<div class="miniBrand"><i></i> SENSEI</div>',
-  "dashboard compact SENSEI brand");
-dashboardHtml = replaceRequired(dashboardHtml,
-  '<div class="remoteHeroMedia"><img src="remote-control-card.png" alt="Remote Control preview"><div class="remoteHeroMediaBadge"><span>PHONE</span><b>→</b><span>PC</span></div></div>',
-  '<div class="remoteHeroMedia senseiRemoteVisual" aria-label="SENSEI Remote Control"><div class="senseiRemoteWordmark">SENSEI</div><div class="senseiRemoteTag">REMOTE CONTROL</div><div class="senseiRemoteChart"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>',
-  "remove legacy remote-control artwork");
+if (!dashboardHtml.includes('<h1>SENSEI</h1><p>MARKET TERMINAL</p>')) {
+  dashboardHtml = replaceRequired(dashboardHtml,
+    '<div class="brand">\n<div class="logo"><span></span><i></i></div>\n<div><h1>Pocket <em>TRADE</em></h1><p>ROBOT · Pocket Option</p></div>\n</div>',
+    '<div class="brand">\n<div class="logo senseiLogo"><span></span><i></i></div>\n<div><h1>SENSEI</h1><p>MARKET TERMINAL</p></div>\n</div>',
+    "dashboard primary SENSEI brand");
+}
+if (!dashboardHtml.includes('<div class="miniBrand"><i></i> SENSEI</div>')) {
+  dashboardHtml = replaceRequired(dashboardHtml,
+    '<div class="miniBrand"><i></i> Pocket <em>TRADE ROBOT</em></div>',
+    '<div class="miniBrand"><i></i> SENSEI</div>',
+    "dashboard compact SENSEI brand");
+}
+if (!dashboardHtml.includes("senseiRemoteVisual")) {
+  dashboardHtml = replaceRequired(dashboardHtml,
+    '<div class="remoteHeroMedia"><img src="remote-control-card.png" alt="Remote Control preview"><div class="remoteHeroMediaBadge"><span>PHONE</span><b>→</b><span>PC</span></div></div>',
+    '<div class="remoteHeroMedia senseiRemoteVisual" aria-label="SENSEI Remote Control"><div class="senseiRemoteWordmark">SENSEI</div><div class="senseiRemoteTag">REMOTE CONTROL</div><div class="senseiRemoteChart"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>',
+    "remove legacy remote-control artwork");
+}
 write("dashboard.html", dashboardHtml);
 
 // Rebrand visible runtime copy in all supported locales, including mixed-case legacy labels.

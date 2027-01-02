@@ -1,4 +1,4 @@
-name: Build original SENSEI extension v2.2.40 safe expired-slot reconciliation
+name: Build original SENSEI extension v2.2.46 package validation
 
 on:
   workflow_dispatch:

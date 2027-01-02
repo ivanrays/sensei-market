@@ -16,6 +16,8 @@ const wsBase = "wss://" + apiHost + "/api/stream";
 function read(name) { return fs.readFileSync(path.join(root, name), "utf8"); }
 function write(name, value) { fs.writeFileSync(path.join(root, name), value); }
 function replaceRequired(source, from, to, label) {
+  // Idempotent: accept the exact SENSEI target fragment when the supplied 2.2.46 source already has it.
+  if (source.includes(to)) return source;
   if (!source.includes(from)) throw new Error("Source contract changed; cannot safely patch: " + label);
   return source.replace(from, to);
 }

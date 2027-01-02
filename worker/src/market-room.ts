@@ -11,7 +11,8 @@ const FRAME_MS: Record<Timeframe, number> = { "5s": 5_000, "15s": 15_000, "30s":
 const FRAMES = Object.keys(FRAME_MS) as Timeframe[];
 const FRESH_MS = 15_000;
 function publicStrategyCatalog(): Array<Record<string, unknown>> {
-  return [\n    { id: OTC_SMA100_STOCH_ID, title: "OTC SMA 100 + Stochastic 20/80 (15s/5s)", name: "OTC SMA 100 + Stochastic 20/80 (15s/5s)", category: "hybrid", available: true, implemented: true, engineReady: true, compatibilityMode: "native-sensei", description: "15s SMA100 trend filter with 5s Stochastic 14,3,3 trigger; 5s expiry." },
+  return [
+    { id: OTC_SMA100_STOCH_ID, title: "OTC SMA 100 + Stochastic 20/80 (15s/5s)", name: "OTC SMA 100 + Stochastic 20/80 (15s/5s)", category: "hybrid", available: true, implemented: true, engineReady: true, compatibilityMode: "native-sensei", description: "15s SMA100 trend filter with 5s Stochastic 14,3,3 trigger; 5s expiry." },
     ...STRATEGIES.map((item) => ({
       id: item.id, title: item.name, name: item.name, category: item.category,
       available: true, implemented: true, engineReady: true,
@@ -530,8 +531,8 @@ export class MarketRoom {
       : [];
     const selectedIds = evaluationIds.length ? evaluationIds : (snapshotIds.length ? snapshotIds : state.strategyIds);
     const strategyIds = [...new Set(selectedIds)].filter((id) => state.strategyIds.includes(id)).slice(0, 12);
-    const knownIds = strategyIds.filter((id) => STRATEGIES.some((item) => item.id === id));
-    const missingStrategyIds = strategyIds.filter((id) => !STRATEGIES.some((item) => item.id === id));
+    const knownIds = strategyIds.filter((id) => id === OTC_SMA100_STOCH_ID || STRATEGIES.some((item) => item.id === id));
+    const missingStrategyIds = strategyIds.filter((id) => id !== OTC_SMA100_STOCH_ID && !STRATEGIES.some((item) => item.id === id));
     const rawCandles = Array.isArray(snapshot.closedCandles) ? snapshot.closedCandles.slice(-500) : [];
     const candles = rawCandles.map((raw) => {
       const candle = raw as Record<string, unknown>;

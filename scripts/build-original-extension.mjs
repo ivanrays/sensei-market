@@ -204,14 +204,14 @@ bridge = replaceRequired(bridge,
   }
 }
 {
-  const legacyBalanceHandler = "    if (event === 'successupdateBalance') {";
-  const existingGoldProtection = ["successgold_update_balance", "goldAccount", "Do not overwrite"];
-  const alreadyProtected = existingGoldProtection.every((marker) => bridge.includes(marker));
-  if (!alreadyProtected) {
-    bridge = replaceRequired(bridge,
-      "    if (event === 'successupdateBalance') {\n      const balance = extractBalance(payload);\n      const currency = accountEventCurrency(event, payload, meta);\n      if (meta) {\n        if (balance != null) {\n          meta.lastBalance = balance;\n          meta.lastBalanceAt = nowIso();\n        }\n        if (currency) meta.lastCurrency = currency;\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket) {\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n        if (currency) state.account.currency = normalizeCurrencyCode(currency) || currency;\n      }\n    }",
-      "    if (event === 'successgold_update_balance') {\n      const balance = extractBalance(payload);\n      if (meta && balance != null) {\n        meta.lastBalance = balance;\n        meta.lastBalanceAt = nowIso();\n        meta.lastCurrency = 'G';\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket) {\n        state.account.mode = 'GOLD';\n        state.account.isDemo = false;\n        state.account.currency = 'G';\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n      }\n    }\n\n    if (event === 'successupdateBalance') {\n      const goldAccount = state.account.mode === 'GOLD'\n        || inferAccountMode(meta?.authPayload, meta?.url, meta?.lastCurrency) === 'GOLD';\n      const balance = extractBalance(payload);\n      const currency = accountEventCurrency(event, payload, meta);\n      // The generic wallet reports zero on the Gold cabinet. Do not overwrite\n      // successgold_update_balance with that unrelated zero.\n      if (meta && !goldAccount) {\n        if (balance != null) {\n          meta.lastBalance = balance;\n          meta.lastBalanceAt = nowIso();\n        }\n        if (currency) meta.lastCurrency = currency;\n      }\n      if (manualConnectionRequested && socket === activeTradingSocket && !goldAccount) {\n        if (balance != null) {\n          state.account.balance = balance;\n          state.account.balanceUpdatedAt = nowIso();\n        }\n        if (currency) state.account.currency = normalizeCurrencyCode(currency) || currency;\n      }\n    }",
-      "Gold balance event and generic-zero protection");
+  const genericBalanceHandler = "if (event === 'successupdateBalance') {";
+  const guardedBalanceHandler = "if (event === 'successupdateBalance' && state.account.mode !== 'GOLD' && state.account.currency !== 'G') {";
+  if (bridge.includes(guardedBalanceHandler)) {
+    // The supplied source already protects the GOLD wallet from generic balance events.
+  } else if (bridge.includes(genericBalanceHandler)) {
+    bridge = bridge.replace(genericBalanceHandler, guardedBalanceHandler);
+  } else {
+    throw new Error("Cannot locate generic balance handler; refusing to alter broker balance handling blindly.");
   }
 }
 

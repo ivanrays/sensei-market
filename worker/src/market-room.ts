@@ -605,13 +605,14 @@ export class MarketRoom {
       if ((state.lastDataThrough.get(signalKey) ?? 0) >= result.dataThrough) continue;
       state.lastDataThrough.set(signalKey, result.dataThrough);
       const signalId = "snt_" + asset + "_" + strategyId + "_" + result.dataThrough;
+      const signalTtlMs = strategyId === OTC_SMA100_STOCH_ID ? 7_000 : 20_000;
       const signal = {
         id: signalId, signalId, asset, symbol: asset, direction: result.direction, action: result.direction.toLowerCase(),
         strategyId, strategy: strategyName, sourceStrategyId: strategyId, sourceStrategyIds: [strategyId],
         confidence: result.score, score: result.score, period, timeframe, chartTimeframe: timeframe,
         duration, expiration: duration, signalExpiration: duration, recommendedExpirySeconds: result.suggestedExpirySeconds,
         timestamp: result.evaluatedAt, createdAt: new Date(result.evaluatedAt).toISOString(),
-        expiresAt: new Date(result.evaluatedAt + 20_000).toISOString(), executionDeadlineMs: result.evaluatedAt + 20_000,
+        expiresAt: new Date(result.evaluatedAt + signalTtlMs).toISOString(), executionDeadlineMs: result.evaluatedAt + signalTtlMs,
         dataThrough: result.dataThrough, snapshotId, snapshotKey, subscriptionRevision: snapshotRevision,
         localConfigRevision: Number(snapshot.localConfigRevision) || 0, reasons: result.reasons
       };

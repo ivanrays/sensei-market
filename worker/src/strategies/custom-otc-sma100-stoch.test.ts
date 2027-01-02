@@ -54,4 +54,19 @@ describe("SENSEI OTC SMA100/Stochastic 15s/5s", () => {
     expect(result.direction).toBe("PUT");
     expect(result.suggestedExpirySeconds).toBe(5);
   });
+
+  it("blocks a stochastic trigger when the 15s SMA100 trend is flat", () => {
+    const base = 1_800_000_000_000;
+    const trend = Array.from({ length: 110 }, (_, i) => ({
+      ...candle("EURUSD_otc", "15s", base + 80_000 + i * 15_000, 1.1),
+      high: 1.10001, low: 1.09999,
+    }));
+    const entry = Array.from({ length: 20 }, (_, i) => ({
+      ...candle("EURUSD_otc", "5s", base + 1_620_000 + i * 5_000, i >= 17 ? 30 : 10),
+      high: 100, low: 0,
+    }));
+    const result = evaluateOtcSma100Stoch15x5("EURUSD_otc", entry, trend, base + 1_716_000);
+    expect(result.direction).toBe("WAIT");
+    expect(result.reasons).toContain("FLAT_15S_TREND");
+  });
 });

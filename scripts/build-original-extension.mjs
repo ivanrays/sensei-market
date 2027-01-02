@@ -40,8 +40,13 @@ write("content.js", senseiOtcProfile);
 // Only re-point network clients and disable third-party-only integrations.
 let server = read("server-client.js");
 {
-  const apiBasePattern = /const\s+API_BASE\s*=\s*(['"])https:\/\/api\.pockettraderobot\.online(?:\/[^'"]*)?\1\s*;/;
-  if (!apiBasePattern.test(server)) {
+  const apiBasePattern = /const\s+API_BASE\s*=\s*(['"])(https:\/\/[^'"]+)\1\s*;/;
+  const match = server.match(apiBasePattern);
+  const allowedOrigins = new Set([
+    "https://api.pockettraderobot.online",
+    "https://sensei-market.ivanrayspocket.workers.dev"
+  ]);
+  if (!match || !allowedOrigins.has(match[2].replace(/\/$/, ""))) {
     const context = server.split(String.fromCharCode(10)).filter((line) => /API_BASE/.test(line)).slice(0, 5).join(" | ");
     throw new Error("Source contract changed; cannot safely patch API origin. Found: " + (context || "no API_BASE declaration"));
   }

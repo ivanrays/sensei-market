@@ -65,6 +65,11 @@ for (const name of ["background.js", "content.js", "page-bridge.js", "server-cli
   write(name, ui);
 }
 let bridge = read("page-bridge.js");
+const requiredGoldExecutionEvents = ["gold_open_trade", "successgold_open_trade", "failgold_open_trade", "updateGoldClosedDeals"];
+const missingGoldExecutionEvents = requiredGoldExecutionEvents.filter((event) => !bridge.includes(event));
+if (missingGoldExecutionEvents.length) {
+  throw new Error("Unsafe extension source: missing broker-confirmed GOLD execution/settlement events: " + missingGoldExecutionEvents.join(", ") + ". Do not package this source as a GOLD-capable SENSEI build.");
+}
 bridge = bridge.replaceAll("api.pockettraderobot.online", apiHost);
 if (!bridge.includes("/api/v1/trading/consume")) {
   throw new Error("Source contract changed; MAIN-world execution consume endpoint not found");

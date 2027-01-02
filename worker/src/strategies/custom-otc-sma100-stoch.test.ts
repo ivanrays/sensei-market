@@ -18,7 +18,7 @@ describe("SENSEI OTC SMA100/Stochastic 15s/5s", () => {
   it("rejects stale multi-timeframe candles", () => {
     const base = 1_800_000_000_000;
     const entry = Array.from({ length: 30 }, (_, i) => candle("EURUSD_otc", "5s", base + i * 5_000, 1.1 + i * 0.0001));
-    const trend = Array.from({ length: 110 }, (_, i) => candle("EURUSD_otc", "15s", base + i * 15_000, 1.1 + i * 0.0001));
+    const trendStart = base + 145_000 - 109 * 15_000;\n    const trend = Array.from({ length: 110 }, (_, i) => candle("EURUSD_otc", "15s", trendStart + i * 15_000, 1.1 + i * 0.0001));
     const result = evaluateOtcSma100Stoch15x5("EURUSD_otc", entry, trend, base + 300_000);
     expect(result.direction).toBe("WAIT");
     expect(result.reasons).toContain("STALE_MULTI_TIMEFRAME_DATA");

@@ -557,7 +557,7 @@ export class MarketRoom {
     const contextCandles = rawContextCandles.slice(-250).map((raw) => {
       const candle = raw as Record<string, unknown>;
       const rawTime = candle.timestamp ?? candle.time ?? candle.t;
-      let timestamp = typeof rawTime === "string" && !/^\\d+(?:\\.\\d+)?$/.test(rawTime) ? Date.parse(rawTime) : Number(rawTime);
+      let timestamp = typeof rawTime === "string" && !/^\d+(?:\.\d+)?$/.test(rawTime) ? Date.parse(rawTime) : Number(rawTime);
       if (timestamp > 0 && timestamp < 1_000_000_000_000) timestamp *= 1000;
       return {
         symbol: asset, timeframe: "15s" as Timeframe, timestamp,

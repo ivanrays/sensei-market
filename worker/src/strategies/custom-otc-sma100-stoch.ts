@@ -60,7 +60,7 @@ export function evaluateOtcSma100Stoch15x5(
 
   const stochasticValues = stochastic(entry);
   if (stochasticValues.k.length < 2 || stochasticValues.d.length < 2) return wait("STOCHASTIC_NOT_READY");
-  const previousK = stochasticValues.k[stochasticValues.k.length - 1];
+  const currentK = stochasticValues.k[stochasticValues.k.length - 1];
   const previousD = stochasticValues.d[stochasticValues.d.length - 2];
   const currentD = stochasticValues.d[stochasticValues.d.length - 1];
   const price = lastTrend.close;
@@ -71,8 +71,8 @@ export function evaluateOtcSma100Stoch15x5(
   if (flat) return wait("FLAT_15S_TREND");
   const bullish = price > currentSma && slope > 0;
   const bearish = price < currentSma && slope < 0;
-  const buyCross = previousD <= 20 && currentD > 20 && previousK <= 30;
-  const sellCross = previousD >= 80 && currentD < 80 && previousK >= 70;
+  const buyCross = previousD <= 20 && currentD > 20 && currentK <= 30;
+  const sellCross = previousD >= 80 && currentD < 80 && currentK >= 70;
 
   let direction: "CALL" | "PUT" | "WAIT" = "WAIT";
   if (bullish && buyCross) direction = "CALL";
@@ -80,7 +80,7 @@ export function evaluateOtcSma100Stoch15x5(
 
   const reasons = [
     `15s SMA100=${currentSma.toPrecision(7)}; цена ${price > currentSma ? "выше" : price < currentSma ? "ниже" : "на SMA"}.`,
-    `SMA100 slope=${slope.toPrecision(5)}; Stochastic %K=${previousK.toFixed(1)}, %D=${currentD.toFixed(1)}.`,
+    `SMA100 slope=${slope.toPrecision(5)}; Stochastic %K=${currentK.toFixed(1)}, %D=${currentD.toFixed(1)}.`,
     "Экспирация 5 секунд; сигнал только по закрытым свечам.",
   ];
   return {

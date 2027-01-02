@@ -10,7 +10,7 @@ function sma(values: number[], period: number): number | null {
   return slice.reduce((sum, value) => sum + value, 0) / period;
 }
 
-function stochastic(candles: Candle[], period = 14): number[] {
+function stochastic(candles: Candle[], period = 14): { k: number[]; d: number[] } {
   const raw: number[] = [];
   for (let i = period - 1; i < candles.length; i += 1) {
     const window = candles.slice(i - period + 1, i + 1);
@@ -19,12 +19,16 @@ function stochastic(candles: Candle[], period = 14): number[] {
     const range = highest - lowest;
     raw.push(range > 0 ? ((candles[i].close - lowest) / range) * 100 : 50);
   }
-  // %K smoothing 3, then %D smoothing 3. Signal trigger uses smoothed %K.
-  const k = raw.map((_, i) => {
-    const values = raw.slice(Math.max(0, i - 2), i + 1);
-    return values.length === 3 ? values.reduce((a, b) => a + b, 0) / 3 : Number.NaN;
-  }).filter(Number.isFinite);
-  return k;
+  // Slow %K = SMA(3) of raw %K; %D = SMA(3) of slow %K.
+  const k: number[] = [];
+  for (let i = 2; i < raw.length; i += 1) {
+    k.push((raw[i - 2] + raw[i - 1] + raw[i]) / 3);
+  }
+  const d: number[] = [];
+  for (let i = 2; i < k.length; i += 1) {
+    d.push((k[i - 2] + k[i - 1] + k[i]) / 3);
+  }
+  return { k, d };
 }
 
 export function evaluateOtcSma100Stoch15x5(
@@ -54,20 +58,21 @@ export function evaluateOtcSma100Stoch15x5(
   const previousSma = sma(trendCloses.slice(0, -1), 100);
   if (currentSma === null || previousSma === null) return wait("SMA100_NOT_READY");
 
-  const k = stochastic(entry);
-  if (k.length < 2) return wait("STOCHASTIC_NOT_READY");
-  const previousK = k[k.length - 2];
-  const currentK = k[k.length - 1];
+  const stochasticValues = stochastic(entry);
+  if (stochasticValues.k.length < 2 || stochasticValues.d.length < 2) return wait("STOCHASTIC_NOT_READY");
+  const previousK = stochasticValues.k[stochasticValues.k.length - 1];
+  const previousD = stochasticValues.d[stochasticValues.d.length - 2];
+  const currentD = stochasticValues.d[stochasticValues.d.length - 1];
   const price = lastTrend.close;
   const slope = currentSma - previousSma;
   const trendRange = Math.max(...trend.slice(-20).map((c) => c.high)) - Math.min(...trend.slice(-20).map((c) => c.low));
-  const flat = trendRange > 0 && Math.abs(slope) < trendRange * 0.0005;
+  const flat = trendRange <= 0 || Math.abs(slope) < trendRange * 0.02;
 
   if (flat) return wait("FLAT_15S_TREND");
   const bullish = price > currentSma && slope > 0;
   const bearish = price < currentSma && slope < 0;
-  const buyCross = previousK <= 20 && currentK > 20 && currentK <= 30;
-  const sellCross = previousK >= 80 && currentK < 80 && currentK >= 70;
+  const buyCross = previousD <= 20 && currentD > 20 && previousK <= 30;
+  const sellCross = previousD >= 80 && currentD < 80 && previousK >= 70;
 
   let direction: "CALL" | "PUT" | "WAIT" = "WAIT";
   if (bullish && buyCross) direction = "CALL";
@@ -75,7 +80,7 @@ export function evaluateOtcSma100Stoch15x5(
 
   const reasons = [
     `15s SMA100=${currentSma.toPrecision(7)}; цена ${price > currentSma ? "выше" : price < currentSma ? "ниже" : "на SMA"}.`,
-    `SMA100 slope=${slope.toPrecision(5)}; Stochastic %K ${previousK.toFixed(1)} → ${currentK.toFixed(1)}.`,
+    `SMA100 slope=${slope.toPrecision(5)}; Stochastic %K=${previousK.toFixed(1)}, %D=${currentD.toFixed(1)}.`,
     "Экспирация 5 секунд; сигнал только по закрытым свечам.",
   ];
   return {

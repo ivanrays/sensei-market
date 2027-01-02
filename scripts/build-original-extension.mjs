@@ -21,20 +21,20 @@ function replaceRequired(source, from, to, label) {
 }
 
 // Pin the dedicated SENSEI OTC engine to 5s entry/5s expiry on closed candles.
-let otcProfileContent = read("content.js");
-otcProfileContent = replaceRequired(otcProfileContent,
+let senseiOtcProfile = read("content.js");
+senseiOtcProfile = replaceRequired(senseiOtcProfile,
   "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();",
   "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();\n    if (id === 'custom-sensei-otc-sma-stoch') return 5;",
   "SENSEI OTC 5s entry profile");
-otcProfileContent = replaceRequired(otcProfileContent,
+senseiOtcProfile = replaceRequired(senseiOtcProfile,
   "    const strategyId = primaryStrategyIdFromAuto(auto, signal);\n    if (isConstructorStrategy(strategyId)) {",
   "    const strategyId = primaryStrategyIdFromAuto(auto, signal);\n    if (strategyId === 'custom-sensei-otc-sma-stoch') return 5;\n    if (isConstructorStrategy(strategyId)) {",
   "SENSEI OTC 5s expiry profile");
-otcProfileContent = replaceRequired(otcProfileContent,
+senseiOtcProfile = replaceRequired(senseiOtcProfile,
   "  function strategyCandleOffsetForAuto(strategyId, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();",
   "  function strategyCandleOffsetForAuto(strategyId, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();\n    if (id === 'custom-sensei-otc-sma-stoch') return -1;",
   "SENSEI OTC closed-candle profile");
-write("content.js", otcProfileContent);
+write("content.js", senseiOtcProfile);
 
 // Keep the supplied original UI, dashboard, content UI and page bridge intact.
 // Only re-point network clients and disable third-party-only integrations.
@@ -267,12 +267,12 @@ background = replaceRequired(background,
 background = background.replaceAll("'wss://ws.pockettraderobot.online/ws/v1/signals'", "'" + wsBase + "'");
 write("background.js", background);
 
-let otcProfileContent = read("content.js");
-otcProfileContent = replaceRequired(otcProfileContent,
+let content = read("content.js");
+content = replaceRequired(content,
   "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();",
   "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();\n    if (id === 'custom-sensei-otc-sma-stoch') return 5;",
   "SENSEI OTC strategy fixed 5s entry period");
-otcProfileContent = replaceRequired(otcProfileContent,
+content = replaceRequired(content,
   "  function effectiveProfileExpirationForAuto(auto, signal = null, asset = null) {\n    const strategyId = primaryStrategyIdFromAuto(auto, signal);",
   "  function effectiveProfileExpirationForAuto(auto, signal = null, asset = null) {\n    const strategyId = primaryStrategyIdFromAuto(auto, signal);\n    if (strategyId === 'custom-sensei-otc-sma-stoch') return 5;",
   "SENSEI OTC strategy fixed 5s execution expiry");
@@ -325,20 +325,20 @@ const reconciledSlotFunction = `  function openRobotTradeSlotCount(auto = settin
     }
     return localSlotCount + unmatchedBroker;
   }`;
-otcProfileContent = replaceRequired(otcProfileContent, originalSlotFunction, reconciledSlotFunction, "expired settlement slot reconciliation");
-otcProfileContent = replaceRequired(otcProfileContent,
+content = replaceRequired(content, originalSlotFunction, reconciledSlotFunction, "expired settlement slot reconciliation");
+content = replaceRequired(content,
   "    // The official transport runs in the service worker and previously bypassed",
   "    if (accountMode === 'GOLD') throw new Error('Счёт GOLD требует подтверждённого WebSocket терминала Pocket Option; официальный DEMO/REAL транспорт для GOLD не используется.');\n\n    // The official transport runs in the service worker and previously bypassed",
   "prevent GOLD from being routed to official DEMO/REAL wallets");
-otcProfileContent = replaceRequired(otcProfileContent,
+content = replaceRequired(content,
   "payload: { requestId: signalId, source: 'autotrade', asset, strategyId, action, amount, duration, period: executionPeriod, analysisPeriod: executionPeriod, accountMode:",
   "payload: { requestId: signalId, executionDeadlineMs: executionSignal?.executionDeadlineMs ?? null, source: 'autotrade', asset, strategyId, action, amount, duration, period: executionPeriod, analysisPeriod: executionPeriod, accountMode:",
   "bounded server signal deadline on permit request");
-otcProfileContent = replaceRequired(otcProfileContent,
+content = replaceRequired(content,
   "        executionTicket: permission.executionTicket,\n        asset,",
   "        executionTicket: permission.executionTicket,\n        executionDeadlineMs: executionSignal?.executionDeadlineMs ?? null,\n        asset,",
   "bounded server signal deadline on broker execution");
-otcProfileContent = replaceRequired(otcProfileContent,
+content = replaceRequired(content,
   `          case 'PO_GET_DIAGNOSTICS':
             sendResponse({
               ok: true,
@@ -373,7 +373,7 @@ otcProfileContent = replaceRequired(otcProfileContent,
                     count: Number(latestState?.trades?.lastOpenSnapshotCount) || 0
                   },`,
   "signal delivery diagnostics export");
-otcProfileContent = replaceRequired(otcProfileContent,
+content = replaceRequired(content,
   `              }
             });
             return;
@@ -387,23 +387,23 @@ otcProfileContent = replaceRequired(otcProfileContent,
             sendResponse({ ok: false, error: 'UNKNOWN_MESSAGE' });`,
   "diagnostics block closing contract");
 
-otcProfileContent = replaceRequired(otcProfileContent,
+content = replaceRequired(content,
   "if (!latestState?.connection?.connected || !account?.uid || !['DEMO','REAL'].includes(accountMode)) throw new Error('Счёт DEMO/REAL не подтверждён');",
   "if (!latestState?.connection?.connected || !account?.uid || !['DEMO','GOLD','REAL'].includes(accountMode)) throw new Error('Счёт DEMO/GOLD/REAL не подтверждён');",
   "GOLD trade command account mode");
-otcProfileContent = replaceRequired(otcProfileContent,
+content = replaceRequired(content,
   "enabled: true,\n    baseUrl: 'https://cache.pockettraderobot.online'",
   "enabled: false,\n    baseUrl: ''",
   "third-party candle cache client");
-otcProfileContent = replaceRequired(otcProfileContent,
+content = replaceRequired(content,
   "  const floor = ({ RUB: 100, USD: 1 })[code];",
   "  const floor = ({ RUB: 100, USD: 1, G: 1 })[code];",
   "Gold account minimum stake");
-otcProfileContent = replaceRequired(otcProfileContent,
+content = replaceRequired(content,
   "  if (!/^[A-Z]{3,5}$/.test(code)) return { ok: false, code: 'currency_unknown', currency: null, minimum: null };",
   "  if (!/^(?:[A-Z]{3,5}|G)$/.test(code)) return { ok: false, code: 'currency_unknown', currency: null, minimum: null };",
   "Gold account currency validation");
-write("content.js", otcProfileContent);
+write("content.js", content);
 
 // Surface signal delivery and unresolved broker-confirmation locks in the compact
 // diagnostic header, so a phone-only user does not need to inspect the large JSON.
@@ -591,7 +591,8 @@ const SENSEI_BUILD_ID = `${manifest.version}-sensei-otc-sma100-stoch-15-5-5-2027
 for (const name of ["background.js", "content.js", "page-bridge.js", "server-client.js", "dashboard.js"]) {
   let source = read(name);
   source = source.replaceAll("2.1.3-account-stake-guard-20261212", SENSEI_BUILD_ID);
-  source = source.replaceAll("2.2.34-account-stake-guard-20261212", SENSEI_BUILD_ID);\n  source = source.replaceAll("2.2.46-gold-close-settlement-20261228", SENSEI_BUILD_ID);
+  source = source.replaceAll("2.2.34-account-stake-guard-20261212", SENSEI_BUILD_ID);
+  source = source.replaceAll("2.2.46-gold-close-settlement-20261228", SENSEI_BUILD_ID);
   source = source.replaceAll("2.2.33-sensei-execution-buildsync-20261226", SENSEI_BUILD_ID);
   source = source.replaceAll("2.2.32-account-stake-guard-20261212", SENSEI_BUILD_ID);
   source = source.replaceAll("2.2.32-account-stake-guard", SENSEI_BUILD_ID);

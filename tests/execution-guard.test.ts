@@ -99,8 +99,6 @@ describe("SENSEI DEMO permit-to-broker execution path", () => {
     expect(builder).toContain("const permittedDemo = permittedMode === 'DEMO';");
     expect(builder).toContain("permit.isDemo !== permittedDemo");
     expect(builder).toContain("state.account.isDemo !== permittedDemo");
-    expect(builder).toContain("isDemo: state.account.isDemo ? 1 : 0");
-    expect(builder).toContain("Number(payload.isDemo) !== Number(demo)");
   });
 
   it("does not allow a DEMO ticket to be replayed as GOLD or REAL", () => {

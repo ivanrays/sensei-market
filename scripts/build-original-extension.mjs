@@ -20,6 +20,16 @@ function replaceRequired(source, from, to, label) {
   return source.replace(from, to);
 }
 
+function replaceKnownConstant(source, name, allowedValues, replacement, label) {
+  const pattern = new RegExp("const\\\\s+" + name + "\\\\s*=\\\\s*(['\\\"])(.*?)\\\\1\\\\s*;");
+  const match = source.match(pattern);
+  if (!match || !allowedValues.includes(match[2])) {
+    const context = source.split(String.fromCharCode(10)).filter((line) => line.includes(name)).slice(0, 5).join(" | ");
+    throw new Error("Source contract changed; cannot safely patch " + label + ". Found: " + (context || "no declaration"));
+  }
+  return source.replace(pattern, "const " + name + " = '" + replacement + "';");
+}
+
 // Pin the dedicated SENSEI OTC engine to 5s entry/5s expiry on closed candles.
 let senseiOtcProfile = read("content.js");
 senseiOtcProfile = replaceRequired(senseiOtcProfile,
@@ -62,12 +72,12 @@ let server = read("server-client.js");
   }
   server = server.replace(adminPattern, "const ADMIN_URL = '" + apiBase + "';");
 }
-server = replaceRequired(server, "const SUPPORT_URL = 'https://t.me/TradeRobotSoftwareSupport';", "const SUPPORT_URL = 'https://t.me/senseiwip';", "support URL");
-server = replaceRequired(server, "const PRIVACY_URL = 'https://api.pockettraderobot.online/privacy/pocket-trade-robot-pc';", "const PRIVACY_URL = 'https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy';", "privacy notice URL");
-server = replaceRequired(server, "const TERMS_URL = 'https://api.pockettraderobot.online/terms';", "const TERMS_URL = 'https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms';", "terms URL");
-server = replaceRequired(server, "const RISK_URL = 'https://api.pockettraderobot.online/risk';", "const RISK_URL = 'https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#risk';", "risk URL");
-server = replaceRequired(server, "const AFFILIATE_DISCLOSURE_URL = 'https://api.pockettraderobot.online/affiliate-disclosure';", "const AFFILIATE_DISCLOSURE_URL = 'https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate';", "affiliate notice URL");
-server = replaceRequired(server, "const DEFAULT_WS_URL = 'wss://ws.pockettraderobot.online/ws/v1/signals';", "const DEFAULT_WS_URL = '" + wsBase + "';", "WebSocket fallback");
+server = replaceKnownConstant(server, "SUPPORT_URL", ["https://t.me/TradeRobotSoftwareSupport", "https://t.me/senseiwip"], "https://t.me/senseiwip", "support URL");
+server = replaceKnownConstant(server, "PRIVACY_URL", ["https://api.pockettraderobot.online/privacy/pocket-trade-robot-pc", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy", "privacy notice URL");
+server = replaceKnownConstant(server, "TERMS_URL", ["https://api.pockettraderobot.online/terms", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms", "terms URL");
+server = replaceKnownConstant(server, "RISK_URL", ["https://api.pockettraderobot.online/risk", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#risk"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#risk", "risk URL");
+server = replaceKnownConstant(server, "AFFILIATE_DISCLOSURE_URL", ["https://api.pockettraderobot.online/affiliate-disclosure", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate", "affiliate notice URL");
+server = replaceKnownConstant(server, "DEFAULT_WS_URL", ["wss://ws.pockettraderobot.online/ws/v1/signals", wsBase], wsBase, "WebSocket fallback");
 server = replaceRequired(server,
   "const bases = [API_BASE, 'https://ws.pockettraderobot.online'];",
   "const bases = [API_BASE];",

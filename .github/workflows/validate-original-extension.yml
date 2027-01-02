@@ -7,6 +7,7 @@ name: Validate original MV3 SENSEI port
 # Revalidate branding for source archives that already contain SENSEI UI.
 # Accept SENSEI-branded source layouts without requiring legacy HTML markup.
 # Use literal checks for legacy dashboard brand markup.
+# Run package assertions through a quoted Node heredoc.
 # Skip legacy dashboard fragments absent from SENSEI-branded source.
 # Ensure Pocket UID validation remains single-declaration and enforced.
 on:

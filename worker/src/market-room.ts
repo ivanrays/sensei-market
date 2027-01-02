@@ -549,9 +549,11 @@ export class MarketRoom {
       && candle.low <= Math.min(candle.open,candle.close));
     candles.sort((a, b) => a.timestamp - b.timestamp);
     const rawContextCandlesValue = snapshot.contextCandles as Record<string, unknown> | unknown[] | undefined;
+    const contextCandlesObject = rawContextCandlesValue && !Array.isArray(rawContextCandlesValue)
+      ? rawContextCandlesValue as Record<string, unknown> : undefined;
     const rawContextCandles = Array.isArray(rawContextCandlesValue)
       ? rawContextCandlesValue
-      : Array.isArray(rawContextCandlesValue?.["15s"]) ? rawContextCandlesValue["15s"] as unknown[] : [];
+      : Array.isArray(contextCandlesObject?.["15s"]) ? contextCandlesObject["15s"] as unknown[] : [];
     const contextCandles = rawContextCandles.slice(-250).map((raw) => {
       const candle = raw as Record<string, unknown>;
       const rawTime = candle.timestamp ?? candle.time ?? candle.t;

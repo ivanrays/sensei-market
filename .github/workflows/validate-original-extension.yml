@@ -10,6 +10,7 @@ name: Validate original MV3 SENSEI port
 # Run package assertions through a quoted Node heredoc.
 # Print manifest and per-file syntax-check diagnostics for CI.
 # Validate the semantic version with literal dot separators.
+# Revalidate both production and isolated test WebSocket origin rewrites.
 # Skip legacy dashboard fragments absent from SENSEI-branded source.
 # Ensure Pocket UID validation remains single-declaration and enforced.
 on:

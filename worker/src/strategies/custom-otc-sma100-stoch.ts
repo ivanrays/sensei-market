@@ -50,8 +50,21 @@ export function evaluateOtcSma100Stoch15x5(
   if (entry.length < 20 || trend.length < 101 || !lastEntry || !lastTrend) {
     return wait(`Недостаточно истории: 5s=${entry.length}/20, 15s=${trend.length}/101.`);
   }
-  if (now - lastEntry.timestamp > 12_000 || now - lastTrend.timestamp > 35_000) {
-    return wait("STALE_MULTI_TIMEFRAME_DATA");
+  if (entry.some((c) => c.timeframe !== "5s" || c.symbol !== symbol)
+    || trend.some((c) => c.timeframe !== "15s" || c.symbol !== symbol)) {
+    return wait("INVALID_MULTI_TIMEFRAME_CANDLE_IDENTITY");
+  }
+  if (now - lastEntry.timestamp > 12_000 || now - lastTrend.timestamp > 35_000
+    || lastEntry.timestamp > now + 5_000 || lastTrend.timestamp > now + 5_000
+    || lastTrend.timestamp > lastEntry.timestamp + 15_000) {
+    return wait("STALE_OR_FUTURE_MULTI_TIMEFRAME_DATA");
+  }
+  const hasGap = (items: Candle[], seconds: number, count: number) => {
+    const recent = items.slice(-count);
+    return recent.some((c, i) => i > 0 && c.timestamp - recent[i - 1].timestamp !== seconds * 1_000);
+  };
+  if (hasGap(entry, 5, 20) || hasGap(trend, 15, 101)) {
+    return wait("GAPPED_MULTI_TIMEFRAME_HISTORY");
   }
   const trendCloses = trend.map((c) => c.close);
   const currentSma = sma(trendCloses, 100);

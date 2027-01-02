@@ -16,6 +16,12 @@ function trendCandles(up: boolean): Candle[] {
   });
 }
 
+function flatTrendCandles(): Candle[] {
+  return Array.from({ length: 101 }, (_, index) =>
+    candle("15s", ENTRY_END - 15_000 - (100 - index) * 15_000, 150),
+  );
+}
+
 function entryCandles(crossUp: boolean, finalCloseOverride?: number): Candle[] {
   return Array.from({ length: 18 }, (_, index) => {
     const isLast = index === 17;
@@ -48,6 +54,10 @@ describe("SENSEI Precision 15/5", () => {
   it("rejects late threshold crosses beyond the configured K limits", () => {
     expect(evaluate(true, true, trendCandles(true), 109.5).direction).toBe("WAIT");
     expect(evaluate(false, false, trendCandles(false), 100.5).direction).toBe("WAIT");
+  });
+
+  it("filters sideways 15s markets even when the 5s trigger appears", () => {
+    expect(evaluate(true, true, flatTrendCandles()).direction).toBe("WAIT");
   });
 
   it("requires the separate 15s candle context", () => {

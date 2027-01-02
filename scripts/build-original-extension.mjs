@@ -23,16 +23,16 @@ function replaceRequired(source, from, to, label) {
 // Pin the dedicated SENSEI OTC engine to 5s entry/5s expiry on closed candles.
 let content = read("content.js");
 content = replaceRequired(content,
-  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\\n    const id = String(strategyId || '').trim();",
-  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\\n    const id = String(strategyId || '').trim();\\n    if (id === 'custom-sensei-otc-sma-stoch') return 5;",
+  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();",
+  "  function effectiveProfilePeriodForStrategy(strategyId, requestedPeriod = 60, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();\n    if (id === 'custom-sensei-otc-sma-stoch') return 5;",
   "SENSEI OTC 5s entry profile");
 content = replaceRequired(content,
-  "    const strategyId = primaryStrategyIdFromAuto(auto, signal);\\n    if (isConstructorStrategy(strategyId)) {",
-  "    const strategyId = primaryStrategyIdFromAuto(auto, signal);\\n    if (strategyId === 'custom-sensei-otc-sma-stoch') return 5;\\n    if (isConstructorStrategy(strategyId)) {",
+  "    const strategyId = primaryStrategyIdFromAuto(auto, signal);\n    if (isConstructorStrategy(strategyId)) {",
+  "    const strategyId = primaryStrategyIdFromAuto(auto, signal);\n    if (strategyId === 'custom-sensei-otc-sma-stoch') return 5;\n    if (isConstructorStrategy(strategyId)) {",
   "SENSEI OTC 5s expiry profile");
 content = replaceRequired(content,
-  "  function strategyCandleOffsetForAuto(strategyId, auto = settings.autoTrade || {}) {\\n    const id = String(strategyId || '').trim();",
-  "  function strategyCandleOffsetForAuto(strategyId, auto = settings.autoTrade || {}) {\\n    const id = String(strategyId || '').trim();\\n    if (id === 'custom-sensei-otc-sma-stoch') return -1;",
+  "  function strategyCandleOffsetForAuto(strategyId, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();",
+  "  function strategyCandleOffsetForAuto(strategyId, auto = settings.autoTrade || {}) {\n    const id = String(strategyId || '').trim();\n    if (id === 'custom-sensei-otc-sma-stoch') return -1;",
   "SENSEI OTC closed-candle profile");
 write("content.js", content);
 
@@ -570,7 +570,7 @@ manifest.web_accessible_resources = (manifest.web_accessible_resources || []).ma
 delete manifest.update_url;
 delete manifest.key;
 const sourceManifestVersion = String(manifest.version || "").trim();
-if (!/^\\d+\\.\\d+\\.\\d+$/.test(sourceManifestVersion)) throw new Error("Source manifest version is invalid; refusing to rewrite it.");
+if (!/^[0-9]+\\.[0-9]+\\.[0-9]+$/.test(sourceManifestVersion)) throw new Error("Source manifest version is invalid; refusing to rewrite it.");
 manifest.version = sourceManifestVersion;
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";

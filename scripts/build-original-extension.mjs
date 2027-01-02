@@ -78,10 +78,12 @@ server = replaceKnownConstant(server, "TERMS_URL", ["https://api.pockettraderobo
 server = replaceKnownConstant(server, "RISK_URL", ["https://api.pockettraderobot.online/risk", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#risk"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#risk", "risk URL");
 server = replaceKnownConstant(server, "AFFILIATE_DISCLOSURE_URL", ["https://api.pockettraderobot.online/affiliate-disclosure", "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate"], "https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#affiliate", "affiliate notice URL");
 server = replaceKnownConstant(server, "DEFAULT_WS_URL", ["wss://ws.pockettraderobot.online/ws/v1/signals", wsBase], wsBase, "WebSocket fallback");
-server = replaceRequired(server,
-  "const bases = [API_BASE, 'https://ws.pockettraderobot.online'];",
-  "const bases = [API_BASE];",
-  "API fallback list");
+if (!server.includes("const bases = [API_BASE];")) {
+  server = replaceRequired(server,
+    "const bases = [API_BASE, 'https://ws.pockettraderobot.online'];",
+    "const bases = [API_BASE];",
+    "API fallback list");
+}
 server = replaceRequired(server,
   "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === 'ws.pockettraderobot.online') {",
   "if (url.protocol === 'wss:' && url.hostname.toLowerCase() === '" + apiHost + "') {",

@@ -531,13 +531,13 @@ if (!dashboardHtml.includes("SENSEI") || dashboardHtml.includes("Pocket <em>TRAD
     '<div class="brand">\n<div class="logo senseiLogo"><span></span><i></i></div>\n<div><h1>SENSEI</h1><p>MARKET TERMINAL</p></div>\n</div>',
     "dashboard primary SENSEI brand");
 }
-if (!dashboardHtml.includes('<div class="miniBrand"><i></i> SENSEI</div>')) {
+if (dashboardHtml.includes('Pocket <em>TRADE ROBOT</em>')) {
   dashboardHtml = replaceRequired(dashboardHtml,
     '<div class="miniBrand"><i></i> Pocket <em>TRADE ROBOT</em></div>',
     '<div class="miniBrand"><i></i> SENSEI</div>',
     "dashboard compact SENSEI brand");
 }
-if (!dashboardHtml.includes("senseiRemoteVisual")) {
+if (dashboardHtml.includes('remote-control-card.png')) {
   dashboardHtml = replaceRequired(dashboardHtml,
     '<div class="remoteHeroMedia"><img src="remote-control-card.png" alt="Remote Control preview"><div class="remoteHeroMediaBadge"><span>PHONE</span><b>→</b><span>PC</span></div></div>',
     '<div class="remoteHeroMedia senseiRemoteVisual" aria-label="SENSEI Remote Control"><div class="senseiRemoteWordmark">SENSEI</div><div class="senseiRemoteTag">REMOTE CONTROL</div><div class="senseiRemoteChart"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>',

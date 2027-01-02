@@ -570,7 +570,7 @@ manifest.web_accessible_resources = (manifest.web_accessible_resources || []).ma
 delete manifest.update_url;
 delete manifest.key;
 const sourceManifestVersion = String(manifest.version || "").trim();
-if (!/^[0-9]+\\.[0-9]+\\.[0-9]+$/.test(sourceManifestVersion)) throw new Error("Source manifest version is invalid; refusing to rewrite it.");
+if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(sourceManifestVersion)) throw new Error("Source manifest version is invalid; refusing to rewrite it.");
 manifest.version = sourceManifestVersion;
 manifest.name = "SENSEI Pocket Terminal";
 manifest.short_name = "SENSEI";

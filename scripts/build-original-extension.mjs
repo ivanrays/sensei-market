@@ -525,7 +525,7 @@ for (const name of ["_locales/ru/messages.json", "_locales/en/messages.json", "_
 // Replace HTML-fragment branding that plain text matching cannot recognize.
 let dashboardHtml = read("dashboard.html");
 dashboardHtml = dashboardHtml.replace('<link rel="shortcut icon" href="favicon.ico"/>', '');
-if (!dashboardHtml.includes('<h1>SENSEI</h1><p>MARKET TERMINAL</p>')) {
+if (!dashboardHtml.includes("SENSEI") || /Pocket\\s*<em>TRADE<\\/em>/i.test(dashboardHtml)) {
   dashboardHtml = replaceRequired(dashboardHtml,
     '<div class="brand">\n<div class="logo"><span></span><i></i></div>\n<div><h1>Pocket <em>TRADE</em></h1><p>ROBOT · Pocket Option</p></div>\n</div>',
     '<div class="brand">\n<div class="logo senseiLogo"><span></span><i></i></div>\n<div><h1>SENSEI</h1><p>MARKET TERMINAL</p></div>\n</div>',

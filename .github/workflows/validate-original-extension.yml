@@ -2,7 +2,7 @@ name: Validate original MV3 SENSEI port
 
 on:
   push:
-    branches: [pocket-trade-robot-port]
+    branches: [pocket-trade-robot-port, feature/sensei-otc-sma100-stoch-15-5-5]
   pull_request:
     branches: [main]
 

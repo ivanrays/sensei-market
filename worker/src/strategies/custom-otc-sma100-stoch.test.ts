@@ -32,7 +32,7 @@ describe("SENSEI OTC SMA100/Stochastic 15s/5s", () => {
       return { ...candle("EURUSD_otc", "15s", base + 80_000 + i * 15_000, price), high: price + 0.00001, low: price - 0.00001 };
     });
     const entry = Array.from({ length: 20 }, (_, i) => ({
-      ...candle("EURUSD_otc", "5s", base + 1_620_000 + i * 5_000, i >= 17 ? 30 : 10),
+      ...candle("EURUSD_otc", "5s", base + 1_620_000 + i * 5_000, i === 19 ? 50 : 10),
       high: 100, low: 0,
     }));
     const result = evaluateOtcSma100Stoch15x5("EURUSD_otc", entry, trend, base + 1_716_000);
@@ -47,7 +47,7 @@ describe("SENSEI OTC SMA100/Stochastic 15s/5s", () => {
       return { ...candle("EURUSD_otc", "15s", base + 80_000 + i * 15_000, price), high: price + 0.00001, low: price - 0.00001 };
     });
     const entry = Array.from({ length: 20 }, (_, i) => ({
-      ...candle("EURUSD_otc", "5s", base + 1_620_000 + i * 5_000, i >= 17 ? 70 : 90),
+      ...candle("EURUSD_otc", "5s", base + 1_620_000 + i * 5_000, i === 19 ? 50 : 90),
       high: 100, low: 0,
     }));
     const result = evaluateOtcSma100Stoch15x5("EURUSD_otc", entry, trend, base + 1_716_000);

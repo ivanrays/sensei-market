@@ -52,7 +52,16 @@ let server = read("server-client.js");
   }
   server = server.replace(apiBasePattern, "const API_BASE = '" + apiBase + "';");
 }
-server = replaceRequired(server, "const ADMIN_URL = 'https://admin.pockettraderobot.online';", "const ADMIN_URL = '" + apiBase + "';", "admin origin");
+{
+  const adminPattern = /const\\s+ADMIN_URL\\s*=\\s*(['"])(https:\\/\\/[^'"]+)\\1\\s*;/;
+  const match = server.match(adminPattern);
+  const allowedAdminHosts = new Set(["admin.pockettraderobot.online", "api.pockettraderobot.online", apiHost]);
+  if (!match || !allowedAdminHosts.has(new URL(match[2]).hostname.toLowerCase())) {
+    const context = server.split(String.fromCharCode(10)).filter((line) => /ADMIN_URL/.test(line)).slice(0, 5).join(" | ");
+    throw new Error("Source contract changed; cannot safely patch admin origin. Found: " + (context || "no ADMIN_URL declaration"));
+  }
+  server = server.replace(adminPattern, "const ADMIN_URL = '" + apiBase + "';");
+}
 server = replaceRequired(server, "const SUPPORT_URL = 'https://t.me/TradeRobotSoftwareSupport';", "const SUPPORT_URL = 'https://t.me/senseiwip';", "support URL");
 server = replaceRequired(server, "const PRIVACY_URL = 'https://api.pockettraderobot.online/privacy/pocket-trade-robot-pc';", "const PRIVACY_URL = 'https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#privacy';", "privacy notice URL");
 server = replaceRequired(server, "const TERMS_URL = 'https://api.pockettraderobot.online/terms';", "const TERMS_URL = 'https://github.com/ivanrays/sensei-market/blob/pocket-trade-robot-port/docs/LEGAL_NOTICE.md#terms';", "terms URL");
